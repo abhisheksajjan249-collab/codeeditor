@@ -12,11 +12,11 @@ export enum Permission {
 // Author can view the dashboard and edit documents.
 // SuperAdmin has all permissions defined here.
 export const RolePermissions: Record<Role, Permission[]> = {
-  [Role.SuperAdmin]: [
-    Permission.ManageUsers,
-    Permission.ViewDashboard,
-    Permission.EditDocuments,
-  ],
+  // [Role.SuperAdmin]: [
+  //   Permission.ManageUsers,
+  //   Permission.ViewDashboard,
+  //   Permission.EditDocuments,
+  // ],
 
   [Role.Admin]: [
     Permission.ManageUsers,
