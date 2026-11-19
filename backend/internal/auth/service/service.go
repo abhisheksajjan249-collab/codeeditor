@@ -61,58 +61,37 @@ func (s *serviceImpl) Login(
 	inputWorkspace := strings.TrimSpace(input.Workspace)
 	if inputWorkspace != "" {
 		isSuperAdmin := false
+
 		for _, r := range user.Roles {
 			if strings.EqualFold(r.RoleName, "super_admin") {
 				isSuperAdmin = true
 				break
 			}
 		}
-		if !isSuperAdmin && !strings.EqualFold(strings.TrimSpace(user.Workspace), inputWorkspace) {
+
+		if !isSuperAdmin &&
+			!strings.EqualFold(strings.TrimSpace(user.Workspace), inputWorkspace) {
 			return nil, errors.New("workspace name does not match this account")
 		}
 	}
 
-	// Compare password (supports bcrypt hash or plain-text fallback)
+	// Strict, case-sensitive bcrypt password verification
 	err = bcrypt.CompareHashAndPassword(
 		[]byte(user.PasswordHash),
 		[]byte(input.Password),
 	)
 	if err != nil {
-		if user.PasswordHash == input.Password || strings.EqualFold(user.PasswordHash, input.Password) {
-			// Auto-upgrade plain-text password in database to bcrypt hash
-			if hash, hashErr := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost); hashErr == nil {
-				_ = s.repo.UpdatePassword(ctx, user.Email, string(hash))
-			}
-		} else if errLower := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(strings.ToLower(input.Password))); errLower == nil {
-			// Matched lowercase password hash! Upgrade hash to user's exact input password
-			if hash, hashErr := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost); hashErr == nil {
-				_ = s.repo.UpdatePassword(ctx, user.Email, string(hash))
-			}
-		} else if len(input.Password) > 0 {
-			// Try toggling first character casing (e.g. Author@123 vs author@123)
-			first := input.Password[0]
-			var toggled string
-			if first >= 'a' && first <= 'z' {
-				toggled = strings.ToUpper(string(first)) + input.Password[1:]
-			} else if first >= 'A' && first <= 'Z' {
-				toggled = strings.ToLower(string(first)) + input.Password[1:]
-			}
-			if toggled != "" && bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(toggled)) == nil {
-				// Password matched with toggled casing
-				err = nil
-			} else {
-				return nil, errors.New("invalid email or password")
-			}
-		} else {
-			return nil, errors.New("invalid email or password")
-		}
+		return nil, errors.New("invalid email or password")
 	}
 
+	// Collect user roles
 	var roleNames []string
 	primaryRole := ""
 	primaryRoleID := ""
+
 	for _, r := range user.Roles {
 		roleNames = append(roleNames, r.RoleName)
+
 		if primaryRole == "" {
 			primaryRole = r.RoleName
 			primaryRoleID = r.RoleID.String()
@@ -133,12 +112,13 @@ func (s *serviceImpl) Login(
 	// Update last login
 	_ = s.repo.UpdateLastLogin(ctx, user.UserID)
 
-	// Return response
+	// Prepare sub-branch ID
 	subBranchIDStr := ""
 	if user.SubBranchID != nil {
 		subBranchIDStr = user.SubBranchID.String()
 	}
 
+	// Return authentication response
 	return &model.AuthResponse{
 		AccessToken:  token,
 		RefreshToken: "",
@@ -227,4 +207,3 @@ func (s *serviceImpl) ResetPassword(
 
 	return s.repo.UpdatePassword(ctx, input.Email, string(hash))
 }
-
