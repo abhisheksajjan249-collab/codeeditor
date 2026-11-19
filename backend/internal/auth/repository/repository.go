@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 
 	"parexelbackend/internal/auth/model"
@@ -57,6 +58,53 @@ func (r *repository) CreateUser(ctx context.Context, user *model.User) error {
 		return err
 	}
 	return nil
+}
+
+func (r *repository) GetUserByEmail(
+	ctx context.Context,
+	email string,
+) (*model.User, error) {
+
+	query := `
+        SELECT
+            user_id,
+            email,
+            password_hash,
+            is_active
+        FROM user_login
+        WHERE LOWER(TRIM(email)) = LOWER(TRIM($1))
+        LIMIT 1
+    `
+
+	user := &model.User{}
+
+	err := r.db.QueryRowContext(
+		ctx,
+		query,
+		email,
+	).Scan(
+		&user.UserID,
+		&user.Email,
+		&user.PasswordHash,
+		&user.IsActive,
+	)
+
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, shared.ErrUserNotFound
+		}
+		return nil, fmt.Errorf("failed to fetch login user: %w", err)
+	}
+
+	// Fetch roles separately
+	roles, err := r.GetRolesByUserID(ctx, user.UserID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch user roles: %w", err)
+	}
+
+	user.Roles = roles
+
+	return user, nil
 }
 
 func (r *repository) GetUserByEmailID(ctx context.Context, email string) (*model.User, error) {
@@ -141,4 +189,3 @@ func (r *repository) UpdatePassword(ctx context.Context, email string, passwordH
 	}
 	return nil
 }
-

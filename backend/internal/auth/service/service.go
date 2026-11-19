@@ -20,7 +20,7 @@ import (
 type Service interface {
 	Login(
 		ctx context.Context,
-		input model.LoginInput,
+		input *model.LoginInput,
 	) (*model.AuthResponse, error)
 
 	GetWorkspaceByEmail(ctx context.Context, email string) (string, error)
@@ -43,48 +43,38 @@ type serviceImpl struct {
 
 func (s *serviceImpl) Login(
 	ctx context.Context,
-	input model.LoginInput,
+	input *model.LoginInput,
 ) (*model.AuthResponse, error) {
 
+	// Validate input
+	email := strings.TrimSpace(input.Email)
+
+	if email == "" || input.Password == "" {
+		return nil, errors.New("invalid email or password")
+	}
+
 	// Get user by email
-	user, err := s.repo.GetUserByEmail(ctx, input.Email)
+	user, err := s.repo.GetUserByEmail(ctx, email)
 	if err != nil {
 		return nil, errors.New("invalid email or password")
 	}
 
-	// Check if account is active
+	// Check account status
 	if user.IsActive == 0 {
 		return nil, errors.New("account is inactive")
 	}
 
-	// Validate workspace if provided
-	inputWorkspace := strings.TrimSpace(input.Workspace)
-	if inputWorkspace != "" {
-		isSuperAdmin := false
-
-		for _, r := range user.Roles {
-			if strings.EqualFold(r.RoleName, "super_admin") {
-				isSuperAdmin = true
-				break
-			}
-		}
-
-		if !isSuperAdmin &&
-			!strings.EqualFold(strings.TrimSpace(user.Workspace), inputWorkspace) {
-			return nil, errors.New("workspace name does not match this account")
-		}
-	}
-
-	// Strict, case-sensitive bcrypt password verification
+	// Verify password
 	err = bcrypt.CompareHashAndPassword(
 		[]byte(user.PasswordHash),
 		[]byte(input.Password),
 	)
+
 	if err != nil {
 		return nil, errors.New("invalid email or password")
 	}
 
-	// Collect user roles
+	// Collect roles
 	var roleNames []string
 	primaryRole := ""
 	primaryRoleID := ""
@@ -98,13 +88,14 @@ func (s *serviceImpl) Login(
 		}
 	}
 
-	// Generate JWT with role
+	// Generate JWT
 	token, err := authjwt.GenerateTokenWithRole(
 		user.UserID.String(),
 		primaryRoleID,
 		primaryRole,
 		24*time.Hour,
 	)
+
 	if err != nil {
 		return nil, err
 	}
@@ -112,28 +103,14 @@ func (s *serviceImpl) Login(
 	// Update last login
 	_ = s.repo.UpdateLastLogin(ctx, user.UserID)
 
-	// Prepare sub-branch ID
-	subBranchIDStr := ""
-	if user.SubBranchID != nil {
-		subBranchIDStr = user.SubBranchID.String()
-	}
-
-	// Return authentication response
+	// Return response
 	return &model.AuthResponse{
 		AccessToken:  token,
 		RefreshToken: "",
 		User: model.UserResponse{
-			UserID:        user.UserID.String(),
-			Workspace:     user.Workspace,
-			WorkspaceCode: user.WorkspaceCode,
-			FullName:      user.FullName,
-			ContactNumber: user.ContactNumber,
-			Email:         user.Email,
-			Roles:         roleNames,
-			BranchID:      user.BranchID,
-			BranchName:    user.BranchName,
-			SubBranchID:   subBranchIDStr,
-			SubBranchName: user.SubBranchName,
+			UserID: user.UserID.String(),
+			Email:  user.Email,
+			Roles:  roleNames,
 		},
 	}, nil
 }

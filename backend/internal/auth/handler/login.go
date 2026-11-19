@@ -24,7 +24,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	log.Printf("[LOGIN DEBUG] Received login request for email: %q", input.Email)
 
 	// Call service layer
-	resp, err := h.service.Login(r.Context(), input)
+	resp, err := h.service.Login(r.Context(), &input)
 	if err != nil {
 		utils.WriteJSON(w, http.StatusUnauthorized, shared.APIResponse{Success: false, Message: err.Error()})
 		return
