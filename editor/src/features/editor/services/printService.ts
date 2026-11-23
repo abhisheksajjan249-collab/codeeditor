@@ -58,11 +58,24 @@ export const printService = {
       if (index === pageElements.length - 1) clone.classList.add("print-last-page");
 
       clone.querySelectorAll(
-        "[data-editor-ui], [data-table-control], .print\\:hidden, .absolute.-left-12, [data-no-print]"
+        "[data-editor-ui], [data-table-control], [data-hf-label], .print\\:hidden, .absolute.-left-12, [data-no-print]"
       ).forEach((element) => element.remove());
       clone.querySelectorAll("[contenteditable]").forEach((element) => {
         element.removeAttribute("contenteditable");
         element.removeAttribute("suppresscontenteditablewarning");
+      });
+
+      // Remove header/footer editing guides, outlines, and backgrounds from the print clone
+      clone.querySelectorAll<HTMLElement>("[data-hf-container]").forEach((el) => {
+        el.classList.remove(
+          "border-b", "border-t", "border-dashed", "border-sky-500", "border-sky-400",
+          "bg-sky-50/20", "dark:bg-sky-950/20", "ring-1", "ring-sky-300/30",
+          "shadow-xs", "cursor-pointer", "select-text", "select-none"
+        );
+        el.style.border = "none";
+        el.style.backgroundColor = "transparent";
+        el.style.boxShadow = "none";
+        el.style.outline = "none";
       });
 
       // Canvas drawings are not copied by cloneNode. Snapshot them for print.

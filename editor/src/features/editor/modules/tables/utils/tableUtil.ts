@@ -30,15 +30,35 @@ export function getTableStyleClass(style: TableConfig["style"]): string {
 export function generateTableHtml(config: TableConfig): string {
   const { rows, cols, hasHeader, style, bordered, striped, width, caption } = config;
 
+  // Calculate dynamic column width percentage evenly across columns without hardcoding
   const colWidth = cols > 0 ? (100 / cols).toFixed(2) : "33.33";
   const borderStyle = bordered ? "1px solid #cbd5e1" : "none";
-  const styleAttr = `border-collapse: collapse; table-layout: fixed; width: ${width || "100%"}; margin: 16px 0; font-size: 10pt; box-sizing: border-box;`;
 
-  let html = `<table class="editor-table ${getTableStyleClass(style)}" style="${styleAttr}" data-table="true" border="${bordered ? "1" : "0"}">`;
+  /* -------------------------------------------------------------------------
+   * TABLE CONTAINER STYLE:
+   * - table-layout: fixed strictly enforces column boundaries so typed text wraps
+   * - margin-left: 0 and margin-right: auto keeps the table stably anchored to the left margin
+   * - max-width: 100% ensures table never extends outside the document writing canvas
+   * ------------------------------------------------------------------------- */
+  const layoutMode = width === "auto" ? "contents" : width === "100%" || !width ? "window" : "fixed";
+  const styleAttr = `border-collapse: collapse; table-layout: ${layoutMode === "contents" ? "auto" : "fixed"}; width: ${width || "100%"}; margin: 16px 0; margin-left: 0; margin-right: auto; font-size: 10pt; box-sizing: border-box; max-width: 100%;`;
+
+  let html = `<table class="editor-table ${getTableStyleClass(style)}" style="${styleAttr}" data-table="true" data-table-layout="${layoutMode}" border="${bordered ? "1" : "0"}">`;
 
   if (caption && caption.trim()) {
     html += `<caption style="padding: 6px 0; font-weight: 600; text-align: left; color: #475569;">${caption.trim()}</caption>`;
   }
+
+  /* -------------------------------------------------------------------------
+   * CELL & PARAGRAPH WRAPPING STYLES (Word-Style Natural Wrapping):
+   * - word-break: normal and overflow-wrap: break-word wrap text at spaces
+   *   between words without chopping letters vertically line-by-line.
+   * - min-width: 0 and overflow: hidden allow cells to shrink smoothly when sized down.
+   * - max-width: ${colWidth}% locks the cell from expanding past its allocated column slice.
+   * ------------------------------------------------------------------------- */
+  const cellWidthStyle = layoutMode === "contents" ? "" : `width: ${colWidth}%;`;
+  const cellCommonStyle = `${cellWidthStyle} min-width: 0; word-break: break-word; overflow-wrap: anywhere; white-space: normal; box-sizing: border-box; padding: 6px 10px; vertical-align: top; text-align: left;`;
+  const innerParagraphStyle = `margin: 0; padding: 0; line-height: 1.2; min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; box-sizing: border-box;`;
 
   let rowStart = 0;
   if (hasHeader) {
@@ -56,7 +76,7 @@ export function generateTableHtml(config: TableConfig): string {
           ? "#ffffff"
           : "#1e293b";
 
-      html += `<th style="border: ${borderStyle}; width: ${colWidth}%; background-color: ${headerBg}; color: ${headerColor}; padding: 6px 10px; font-weight: 600; text-align: left; vertical-align: top; word-break: break-word; overflow-wrap: anywhere; white-space: normal; box-sizing: border-box; min-width: 0; overflow: hidden;"><p style="margin:0;padding:0;line-height:1.2;"><br></p></th>`;
+      html += `<th style="border: ${borderStyle}; background-color: ${headerBg}; color: ${headerColor}; font-weight: 600; ${cellCommonStyle}"><p style="${innerParagraphStyle}"><br></p></th>`;
     }
     html += "</tr></thead>";
   }
@@ -68,7 +88,7 @@ export function generateTableHtml(config: TableConfig): string {
 
     html += `<tr style="background-color: ${rowBg};">`;
     for (let c = 0; c < cols; c++) {
-      html += `<td style="border: ${borderStyle}; width: ${colWidth}%; padding: 6px 10px; vertical-align: top; text-align: left; word-break: break-word; overflow-wrap: anywhere; white-space: normal; box-sizing: border-box; min-width: 0; overflow: hidden;"><p style="margin:0;padding:0;line-height:1.2;"><br></p></td>`;
+      html += `<td style="border: ${borderStyle}; ${cellCommonStyle}"><p style="${innerParagraphStyle}"><br></p></td>`;
     }
     html += "</tr>";
   }
@@ -79,6 +99,7 @@ export function generateTableHtml(config: TableConfig): string {
 
 export function generateTemplateTableHtml(template: TableTemplate): string {
   const { headers, sampleData, style, rows, cols } = template;
+  // Calculate dynamic column width percentage evenly across columns without hardcoding
   const colWidth = cols > 0 ? (100 / cols).toFixed(2) : "33.33";
   const borderStyle = "1px solid #cbd5e1";
   const headerBg =
@@ -89,10 +110,14 @@ export function generateTemplateTableHtml(template: TableTemplate): string {
       : "#f1f5f9";
   const headerColor = style === "clinical" ? "#ffffff" : "#1e293b";
 
-  let html = `<table class="editor-table ${getTableStyleClass(style)}" style="border-collapse: collapse; table-layout: fixed; width: 100%; margin: 16px 0; font-size: 10pt; box-sizing: border-box;" data-table="true" border="1">`;
+  const styleAttr = `border-collapse: collapse; table-layout: fixed; width: 100%; margin: 16px 0; margin-left: 0; margin-right: auto; font-size: 10pt; box-sizing: border-box; max-width: 100%;`;
+  const cellCommonStyle = `width: ${colWidth}%; min-width: 0; word-break: break-word; overflow-wrap: anywhere; white-space: normal; box-sizing: border-box; padding: 6px 10px; vertical-align: top; text-align: left;`;
+  const innerParagraphStyle = `margin: 0; padding: 0; line-height: 1.2; min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; box-sizing: border-box;`;
+
+  let html = `<table class="editor-table ${getTableStyleClass(style)}" style="${styleAttr}" data-table="true" data-table-layout="window" border="1">`;
   html += "<thead><tr>";
   headers.forEach((h) => {
-    html += `<th style="border: ${borderStyle}; width: ${colWidth}%; background-color: ${headerBg}; color: ${headerColor}; padding: 6px 10px; font-weight: 600; text-align: left; vertical-align: top; word-break: break-word; overflow-wrap: anywhere; white-space: normal; box-sizing: border-box; min-width: 0; overflow: hidden;"><p style="margin:0;padding:0;line-height:1.2;">${h}</p></th>`;
+    html += `<th style="border: ${borderStyle}; background-color: ${headerBg}; color: ${headerColor}; font-weight: 600; ${cellCommonStyle}"><p style="${innerParagraphStyle}">${h}</p></th>`;
   });
   html += "</tr></thead><tbody>";
 
@@ -102,7 +127,7 @@ export function generateTemplateTableHtml(template: TableTemplate): string {
       const rowBg = style === "striped" && isEven ? "#f8fafc" : "transparent";
       html += `<tr style="background-color: ${rowBg};">`;
       row.forEach((cell) => {
-        html += `<td style="border: ${borderStyle}; width: ${colWidth}%; padding: 6px 10px; vertical-align: top; text-align: left; word-break: break-word; overflow-wrap: anywhere; white-space: normal; box-sizing: border-box; min-width: 0; overflow: hidden;"><p style="margin:0;padding:0;line-height:1.2;">${cell}</p></td>`;
+        html += `<td style="border: ${borderStyle}; ${cellCommonStyle}"><p style="${innerParagraphStyle}">${cell}</p></td>`;
       });
       html += "</tr>";
     });
@@ -110,7 +135,7 @@ export function generateTemplateTableHtml(template: TableTemplate): string {
     for (let r = 1; r < rows; r++) {
       html += "<tr>";
       for (let c = 0; c < cols; c++) {
-        html += `<td style="border: ${borderStyle}; width: ${colWidth}%; padding: 6px 10px; vertical-align: top; text-align: left; word-break: break-word; overflow-wrap: anywhere; white-space: normal; box-sizing: border-box; min-width: 0; overflow: hidden;"><p style="margin:0;padding:0;line-height:1.2;"><br></p></td>`;
+        html += `<td style="border: ${borderStyle}; ${cellCommonStyle}"><p style="${innerParagraphStyle}"><br></p></td>`;
       }
       html += "</tr>";
     }

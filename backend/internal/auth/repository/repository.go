@@ -67,12 +67,17 @@ func (r *repository) GetUserByEmail(
 
 	query := `
         SELECT
-            user_id,
-            email,
-            password_hash,
-            is_active
-        FROM user_login
-        WHERE LOWER(TRIM(email)) = LOWER(TRIM($1))
+            u.user_id,
+            u.email,
+            u.password_hash,
+            u.is_active,
+            COALESCE(NULLIF(p.full_name, ''), NULLIF(au.full_name, ''), '') AS full_name,
+            COALESCE(sb.workspace_name, sb.workspace_code, '') AS workspace
+        FROM user_login u
+        LEFT JOIN sub_branches sb ON sb.sub_branch_id = u.sub_branch_id
+        LEFT JOIN user_profiles p ON p.user_id = u.user_id
+        LEFT JOIN added_users au ON au.user_id = u.user_id
+        WHERE LOWER(TRIM(u.email)) = LOWER(TRIM($1))
         LIMIT 1
     `
 
@@ -87,6 +92,8 @@ func (r *repository) GetUserByEmail(
 		&user.Email,
 		&user.PasswordHash,
 		&user.IsActive,
+		&user.FullName,
+		&user.Workspace,
 	)
 
 	if err != nil {

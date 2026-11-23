@@ -99,4 +99,16 @@
     -webkit-column-break-after: always !important;
     page-break-after: column !important;
   }
+
+  /* Header and Footer print styles */
+  [data-hf-label] {
+    display: none !important;
+  }
+
+  [data-hf-container] {
+    border: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    outline: none !important;
+  }
 }

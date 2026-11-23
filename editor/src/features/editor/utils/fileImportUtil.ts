@@ -63,37 +63,118 @@ export async function parseUploadedFile(file: File): Promise<ParsedDocument> {
   if (!supported.has(extension)) throw new Error(`The .${extension || "unknown"} format is not supported.`);
 
   try {
-    if (extension === "docx") {
-      const { html, pages, pageLayout, pageLayouts } = await parseDocxBuffer(await file.arrayBuffer());
-      if (!html.trim()) throw new Error("The DOCX contains no importable content.");
-      return {
-        title: cleanTitle,
-        html,
-        pages,
-        pageLayout,
-        pageLayouts,
-      };
+    const arrayBuffer = await file.arrayBuffer();
+    const bytes = new Uint8Array(arrayBuffer);
+
+    // 1. Detect ZIP archive (OpenXML DOCX) by magic bytes (PK\x03\x04 or PK\x05\x06 or PK\x07\x08)
+    const isZip =
+      bytes.length >= 4 &&
+      bytes[0] === 0x50 &&
+      bytes[1] === 0x4b &&
+      (bytes[2] === 0x03 || bytes[2] === 0x05 || bytes[2] === 0x07);
+
+    // 2. Detect OLE2 Compound Document (Word 97-2003 binary .doc) by magic bytes (\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1)
+    const isOle2 =
+      bytes.length >= 8 &&
+      bytes[0] === 0xd0 &&
+      bytes[1] === 0xcf &&
+      bytes[2] === 0x11 &&
+      bytes[3] === 0xe0 &&
+      bytes[4] === 0xa1 &&
+      bytes[5] === 0xb1 &&
+      bytes[6] === 0x1a &&
+      bytes[7] === 0xe1;
+
+    // 3. Detect HTML/XML disguised as doc or html
+    const headSnippet = new TextDecoder("utf-8", { fatal: false })
+      .decode(bytes.subarray(0, 500))
+      .trimStart()
+      .toLowerCase();
+    const isHtmlOrXml =
+      headSnippet.startsWith("<!doctype") ||
+      headSnippet.startsWith("<html") ||
+      headSnippet.startsWith("<?xml") ||
+      headSnippet.includes("<w:worddocument");
+
+    if (extension === "docx" || extension === "doc" || isZip || isOle2) {
+      if (isZip || extension === "docx") {
+        try {
+          const { html, pages, pageLayout, pageLayouts } = await parseDocxBuffer(arrayBuffer);
+          const safeHtml = html.trim() ? html.trim() : "<p><br/></p>";
+          const safePages = pages && pages.length > 0 ? pages : [safeHtml];
+          return {
+            title: cleanTitle,
+            html: safeHtml,
+            pages: safePages,
+            pageLayout,
+            pageLayouts,
+          };
+        } catch (docxErr) {
+          if (!isOle2 && !isHtmlOrXml && extension === "docx") {
+            throw docxErr;
+          }
+          console.warn("Failed parsing as DOCX, trying legacy/HTML fallbacks:", docxErr);
+        }
+      }
+
+      if (isOle2 || extension === "doc") {
+        try {
+          const { html, pages } = parseLegacyDocBuffer(arrayBuffer);
+          if (html && html.trim() && html !== "<p><br/></p>") {
+            return {
+              title: cleanTitle,
+              html,
+              pages: pages.length ? pages : [html],
+            };
+          }
+        } catch (oleErr) {
+          console.warn("Legacy DOC parse failed, attempting HTML/text fallback:", oleErr);
+        }
+      }
+
+      if (isHtmlOrXml) {
+        const text = new TextDecoder("utf-8").decode(arrayBuffer);
+        const { html, pages } = parseHtmlText(text);
+        return { title: cleanTitle, html, pages };
+      }
+
+      // Check if binary / corrupted
+      const hasNullBytes = bytes.subarray(0, Math.min(bytes.length, 4096)).includes(0);
+      if (hasNullBytes) {
+        throw new Error(
+          "The Word document could not be read or is corrupted. Please ensure it is a valid .docx or .doc file."
+        );
+      }
+
+      const text = new TextDecoder("utf-8").decode(arrayBuffer);
+      const { html, pages } = parsePlainText(text);
+      return { title: cleanTitle, html, pages };
     }
 
     if (extension === "html" || extension === "htm") {
-      const text = await file.text();
+      const text = new TextDecoder("utf-8").decode(arrayBuffer);
       const { html, pages } = parseHtmlText(text);
       return { title: cleanTitle, html, pages };
     }
 
     if (extension === "json") {
-      const text = await file.text();
+      const text = new TextDecoder("utf-8").decode(arrayBuffer);
       const { html, pages } = parseJsonText(text);
       return { title: cleanTitle, html, pages };
     }
 
     if (extension === "md" || extension === "markdown") {
-      const text = await file.text();
+      const text = new TextDecoder("utf-8").decode(arrayBuffer);
       const { html, pages } = parseMarkdownText(text);
       return { title: cleanTitle, html, pages };
     }
 
-    const text = await file.text();
+    // txt, text, rtf
+    const hasNullBytes = bytes.subarray(0, Math.min(bytes.length, 4096)).includes(0);
+    if (hasNullBytes) {
+      throw new Error("The file contains binary data and cannot be read as plain text.");
+    }
+    const text = new TextDecoder("utf-8").decode(arrayBuffer);
     const { html, pages } = parsePlainText(text);
     return { title: cleanTitle, html, pages };
   } catch (err) {
@@ -223,23 +304,50 @@ async function parseDocxBuffer(buffer: ArrayBuffer): Promise<{
   const zip = await JSZip.loadAsync(buffer);
   const documentFile = zip.file("word/document.xml");
   if (!documentFile) throw new Error("This DOCX does not contain a Word document body.");
-  const documentXml = new DOMParser().parseFromString(await documentFile.async("text"), "application/xml");
-  if (documentXml.querySelector("parsererror")) throw new Error("The DOCX document XML is invalid.");
-  const body = documentXml.getElementsByTagNameNS("*", "body")[0];
+  const rawXml = await documentFile.async("text");
+  const cleanXml = rawXml.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
+  let documentXml = new DOMParser().parseFromString(cleanXml, "application/xml");
+  if (documentXml.querySelector("parsererror")) {
+    const escapedXml = cleanXml.replace(/&(?!(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/g, "&amp;");
+    const retryDoc = new DOMParser().parseFromString(escapedXml, "application/xml");
+    if (!retryDoc.querySelector("parsererror")) {
+      documentXml = retryDoc;
+    } else {
+      const htmlDoc = new DOMParser().parseFromString(cleanXml, "text/html");
+      const foundBody = htmlDoc.getElementsByTagName("w:body")[0] || htmlDoc.querySelector("body");
+      if (foundBody) {
+        documentXml = htmlDoc as unknown as Document;
+      } else {
+        throw new Error("The DOCX document XML is invalid.");
+      }
+    }
+  }
+  const body =
+    documentXml.getElementsByTagNameNS("*", "body")[0] ||
+    documentXml.getElementsByTagName("w:body")[0] ||
+    documentXml.getElementsByTagName("body")[0];
   if (!body) throw new Error("This DOCX does not contain a Word document body.");
 
   const relationships = new Map<string, WordRelationship>();
   const relFile = zip.file("word/_rels/document.xml.rels");
   if (relFile) {
-    const relXml = new DOMParser().parseFromString(await relFile.async("text"), "application/xml");
-    for (const rel of Array.from(relXml.getElementsByTagName("Relationship"))) {
-      const id = rel.getAttribute("Id");
-      const target = rel.getAttribute("Target");
-      if (id && target) relationships.set(id, {
-        target,
-        external: rel.getAttribute("TargetMode") === "External",
-        type: rel.getAttribute("Type") ?? "",
-      });
+    try {
+      const rawRelXml = await relFile.async("text");
+      const cleanRelXml = rawRelXml.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
+      const relXml = new DOMParser().parseFromString(cleanRelXml, "application/xml");
+      if (!relXml.querySelector("parsererror")) {
+        for (const rel of Array.from(relXml.getElementsByTagName("Relationship"))) {
+          const id = rel.getAttribute("Id");
+          const target = rel.getAttribute("Target");
+          if (id && target) relationships.set(id, {
+            target,
+            external: rel.getAttribute("TargetMode") === "External",
+            type: rel.getAttribute("Type") ?? "",
+          });
+        }
+      }
+    } catch (e) {
+      console.warn("Failed to parse document.xml.rels:", e);
     }
   }
 
@@ -258,11 +366,21 @@ async function parseDocxBuffer(buffer: ArrayBuffer): Promise<{
   const sectionProperties = Array.from(body.children).find((node) => node.localName === "sectPr");
   const sectionParts = await renderWordSections(body, zip, relationships, resolveTarget, listFormats, listCounters, wordStyles);
   const html = sectionParts.map((part) => part.html).join("").trim();
-  if (!html) throw new Error("The DOCX contains no importable paragraphs or tables.");
+  const safeHtml = html || "<p><br/></p>";
+
   const settingsFile = zip.file("word/settings.xml");
-  const settingsXml = settingsFile
-    ? new DOMParser().parseFromString(await settingsFile.async("text"), "application/xml")
-    : undefined;
+  let settingsXml: Document | undefined;
+  if (settingsFile) {
+    try {
+      const cleanSettingsXml = (await settingsFile.async("text")).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
+      const sDoc = new DOMParser().parseFromString(cleanSettingsXml, "application/xml");
+      if (!sDoc.querySelector("parsererror")) {
+        settingsXml = sDoc;
+      }
+    } catch {
+      // ignore
+    }
+  }
   const mirroredMargins = Boolean(settingsXml?.getElementsByTagNameNS("*", "mirrorMargins").length);
   const pages: string[] = [];
   const pageLayouts: ImportedPageLayout[] = [];
@@ -280,14 +398,18 @@ async function parseDocxBuffer(buffer: ArrayBuffer): Promise<{
       defaultLayout;
     layout.sectionKey = `docx-section-${sectionIndex + 1}`;
     if (section) {
-      layout.headerHtml = await readWordHeaderFooter(zip, section, "headerReference", relationships, resolveTarget, wordStyles) ?? previousHeader;
-      layout.footerHtml = await readWordHeaderFooter(zip, section, "footerReference", relationships, resolveTarget, wordStyles) ?? previousFooter;
-      layout.firstHeaderHtml = await readWordHeaderFooter(zip, section, "headerReference", relationships, resolveTarget, wordStyles, "first") ?? layout.headerHtml;
-      layout.firstFooterHtml = await readWordHeaderFooter(zip, section, "footerReference", relationships, resolveTarget, wordStyles, "first") ?? layout.footerHtml;
-      layout.evenHeaderHtml = await readWordHeaderFooter(zip, section, "headerReference", relationships, resolveTarget, wordStyles, "even") ?? layout.headerHtml;
-      layout.evenFooterHtml = await readWordHeaderFooter(zip, section, "footerReference", relationships, resolveTarget, wordStyles, "even") ?? layout.footerHtml;
-      layout.differentFirstPage = Boolean(directChild(section, "titlePg"));
-      layout.differentOddEven = Boolean(settingsXml?.getElementsByTagNameNS("*", "evenAndOddHeaders").length);
+      try {
+        layout.headerHtml = await readWordHeaderFooter(zip, section, "headerReference", relationships, resolveTarget, wordStyles) ?? previousHeader;
+        layout.footerHtml = await readWordHeaderFooter(zip, section, "footerReference", relationships, resolveTarget, wordStyles) ?? previousFooter;
+        layout.firstHeaderHtml = await readWordHeaderFooter(zip, section, "headerReference", relationships, resolveTarget, wordStyles, "first") ?? layout.headerHtml;
+        layout.firstFooterHtml = await readWordHeaderFooter(zip, section, "footerReference", relationships, resolveTarget, wordStyles, "first") ?? layout.footerHtml;
+        layout.evenHeaderHtml = await readWordHeaderFooter(zip, section, "headerReference", relationships, resolveTarget, wordStyles, "even") ?? layout.headerHtml;
+        layout.evenFooterHtml = await readWordHeaderFooter(zip, section, "footerReference", relationships, resolveTarget, wordStyles, "even") ?? layout.footerHtml;
+        layout.differentFirstPage = Boolean(directChild(section, "titlePg"));
+        layout.differentOddEven = Boolean(settingsXml?.getElementsByTagNameNS("*", "evenAndOddHeaders").length);
+      } catch (hfErr) {
+        console.warn("Failed reading section headers/footers:", hfErr);
+      }
     }
     previousHeader = layout.headerHtml;
     previousFooter = layout.footerHtml;
@@ -299,9 +421,215 @@ async function parseDocxBuffer(buffer: ArrayBuffer): Promise<{
       pageLayouts.push(layout);
     }
   }
-  if (pages.length === 0) pages.push(...splitHtmlIntoPages(html));
+  if (pages.length === 0) pages.push(...splitHtmlIntoPages(safeHtml));
   const pageLayout = pageLayouts[0] ?? getWordPageLayout(sectionProperties, mirroredMargins);
-  return { html, pages, pageLayout, pageLayouts: pageLayouts.length ? pageLayouts : undefined };
+  return { html: safeHtml, pages, pageLayout, pageLayouts: pageLayouts.length ? pageLayouts : undefined };
+}
+
+/**
+ * Reads legacy binary Word documents (.doc / Word 97-2003 OLE2 Compound Document format).
+ * Extracts clean paragraphs from the WordDocument stream without binary corruption.
+ */
+function parseLegacyDocBuffer(buffer: ArrayBuffer): {
+  html: string;
+  pages: string[];
+  pageLayout?: ImportedPageLayout;
+} {
+  const bytes = new Uint8Array(buffer);
+  const view = new DataView(buffer);
+
+  let extractedText = "";
+  try {
+    const sectorShift = view.getUint16(0x1e, true) || 9;
+    const sectorSize = 1 << sectorShift;
+    const numFatSectors = view.getUint32(0x2c, true);
+    const firstDirSector = view.getUint32(0x30, true);
+
+    // Read FAT entries
+    const fat: number[] = [];
+    for (let i = 0; i < 109 && i < numFatSectors; i++) {
+      const fatSec = view.getUint32(0x4c + i * 4, true);
+      if (fatSec >= 0xfffffffd) break;
+      const offset = 512 + fatSec * sectorSize;
+      if (offset + sectorSize <= buffer.byteLength) {
+        for (let j = 0; j < sectorSize / 4; j++) {
+          fat.push(view.getUint32(offset + j * 4, true));
+        }
+      }
+    }
+
+    // Read Directory entries chain
+    let dirSec = firstDirSector;
+    const dirChunks: Uint8Array[] = [];
+    let hops = 0;
+    while (dirSec < 0xfffffffc && dirSec < fat.length && hops < 1000) {
+      const offset = 512 + dirSec * sectorSize;
+      if (offset + sectorSize <= buffer.byteLength) {
+        dirChunks.push(bytes.subarray(offset, offset + sectorSize));
+      }
+      dirSec = fat[dirSec];
+      hops++;
+    }
+
+    let allDir: Uint8Array;
+    if (dirChunks.length === 1) {
+      allDir = dirChunks[0];
+    } else {
+      const totalLen = dirChunks.reduce((acc, c) => acc + c.length, 0);
+      allDir = new Uint8Array(totalLen);
+      let curr = 0;
+      for (const c of dirChunks) {
+        allDir.set(c, curr);
+        curr += c.length;
+      }
+    }
+
+    const numEntries = Math.floor(allDir.length / 128);
+    let wordDocSec = -1;
+    let wordDocSize = 0;
+    const dirView = new DataView(allDir.buffer, allDir.byteOffset, allDir.byteLength);
+
+    for (let i = 0; i < numEntries; i++) {
+      const entryOffset = i * 128;
+      const nameLen = dirView.getUint16(entryOffset + 0x40, true);
+      if (nameLen === 0 || nameLen > 64) continue;
+      const nameChars: number[] = [];
+      for (let c = 0; c < Math.floor((nameLen - 2) / 2); c++) {
+        nameChars.push(dirView.getUint16(entryOffset + c * 2, true));
+      }
+      const name = String.fromCharCode(...nameChars);
+      const startSec = dirView.getUint32(entryOffset + 0x74, true);
+      const size = dirView.getUint32(entryOffset + 0x78, true);
+      if (name === "WordDocument") {
+        wordDocSec = startSec;
+        wordDocSize = size;
+        break;
+      }
+    }
+
+    if (wordDocSec >= 0 && wordDocSize > 0) {
+      let curSec = wordDocSec;
+      const streamChunks: Uint8Array[] = [];
+      let streamHops = 0;
+      while (curSec < 0xfffffffc && curSec < fat.length && streamHops < 5000) {
+        const offset = 512 + curSec * sectorSize;
+        if (offset + sectorSize <= buffer.byteLength) {
+          streamChunks.push(bytes.subarray(offset, offset + sectorSize));
+        }
+        curSec = fat[curSec];
+        streamHops++;
+      }
+
+      const totalStreamLen = streamChunks.reduce((acc, c) => acc + c.length, 0);
+      const wordStream = new Uint8Array(Math.min(totalStreamLen, wordDocSize));
+      let streamPos = 0;
+      for (const c of streamChunks) {
+        const toCopy = Math.min(c.length, wordStream.length - streamPos);
+        if (toCopy <= 0) break;
+        wordStream.set(c.subarray(0, toCopy), streamPos);
+        streamPos += toCopy;
+      }
+
+      if (wordStream.length > 0x4c) {
+        const wordView = new DataView(wordStream.buffer, wordStream.byteOffset, wordStream.byteLength);
+        const wIdent = wordView.getUint16(0, true);
+        if (wIdent === 0xa5ec) {
+          const ccpText = wordView.getUint32(0x18, true);
+          const fcMin = wordView.getUint32(0x4c, true);
+          if (fcMin > 0 && fcMin < wordStream.length && ccpText > 0) {
+            const isUtf16 = fcMin + ccpText * 2 <= wordStream.length && wordStream[fcMin + 1] === 0;
+            if (isUtf16) {
+              extractedText = new TextDecoder("utf-16le").decode(
+                wordStream.subarray(fcMin, fcMin + ccpText * 2)
+              );
+            } else if (fcMin + ccpText <= wordStream.length) {
+              extractedText = new TextDecoder("windows-1252").decode(
+                wordStream.subarray(fcMin, fcMin + ccpText)
+              );
+            }
+          }
+        }
+      }
+    }
+  } catch (oleErr) {
+    console.warn("OLE2 stream parsing failed, using stream text scanner:", oleErr);
+  }
+
+  if (!extractedText.trim()) {
+    extractedText = extractTextRunsFromBinary(bytes);
+  }
+
+  const rawParagraphs = extractedText
+    .split(/[\r\n\x0c]+/)
+    .map((p) => p.replace(/[\x00-\x08\x0b\x0e-\x1f]/g, "").trim())
+    .filter((p) => {
+      if (!p || p.length < 1) return false;
+      if (
+        p.startsWith("Normal.dot") ||
+        p.startsWith("Microsoft Word") ||
+        p === "Normal" ||
+        p === "Default Paragraph Font" ||
+        p === "Root Entry" ||
+        p === "WordDocument"
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+  const html =
+    rawParagraphs.length > 0
+      ? rawParagraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("")
+      : "<p><br/></p>";
+
+  const pages = splitHtmlIntoPages(html);
+
+  return {
+    html,
+    pages: pages.length > 0 ? pages : ["<p><br/></p>"],
+  };
+}
+
+function extractTextRunsFromBinary(bytes: Uint8Array): string {
+  const result: string[] = [];
+  let i = 0;
+  while (i < bytes.length - 1) {
+    if (bytes[i + 1] === 0 && bytes[i] >= 32 && bytes[i] <= 126) {
+      const start = i;
+      while (
+        i < bytes.length - 1 &&
+        bytes[i + 1] === 0 &&
+        ((bytes[i] >= 32 && bytes[i] <= 126) ||
+          bytes[i] === 9 ||
+          bytes[i] === 10 ||
+          bytes[i] === 13)
+      ) {
+        i += 2;
+      }
+      if (i - start >= 6) {
+        const slice = bytes.subarray(start, i);
+        result.push(new TextDecoder("utf-16le").decode(slice));
+      }
+    } else if (bytes[i] >= 32 && bytes[i] <= 126) {
+      const start = i;
+      while (
+        i < bytes.length &&
+        ((bytes[i] >= 32 && bytes[i] <= 126) ||
+          bytes[i] === 9 ||
+          bytes[i] === 10 ||
+          bytes[i] === 13)
+      ) {
+        i++;
+      }
+      if (i - start >= 6) {
+        const slice = bytes.subarray(start, i);
+        result.push(new TextDecoder("windows-1252").decode(slice));
+      }
+    } else {
+      i++;
+    }
+  }
+  return result.join("\n");
 }
 
 type WordRelationship = { target: string; external: boolean; type: string };

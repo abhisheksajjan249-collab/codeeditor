@@ -11,7 +11,7 @@ import type { ReactNode, RefObject } from "react";
 
 import type { StyleToken } from "@/features/editor/modules/styles/types/styles.types";
 import { updateHeadingNumbers } from "../modules/styles/utils/headingNumbering";
-import { useDocumentModel, type PageModel } from "../store/documentModel";
+import { useDocumentModel, type PageModel, type SectionModel } from "../store/documentModel";
 import { loadGoogleFont } from "../modules/document/api/fontapi";
 
 interface SavedSelectionData {
@@ -932,6 +932,49 @@ export function EditorProvider({
     [docModel, editorRef]
   );
 
+  const syncHfElementToSection = useCallback((hfEl: HTMLElement) => {
+    if (!docModel) return;
+    const pageId = hfEl.getAttribute("data-page-id");
+    const hfType = hfEl.getAttribute("data-hf-type") as "header" | "footer";
+    if (!pageId || !hfType) return;
+    const model = docModel.model;
+    const pageIdx = model.pages.findIndex((p) => p.id === pageId);
+    const page = pageIdx >= 0 ? model.pages[pageIdx] : model.pages[0];
+    const secId = page?.sectionId || model.sections[0]?.id;
+    const sec = model.sections.find((s) => s.id === secId);
+    if (!sec) return;
+
+    const sectionPages = model.pages.filter((p) => p.sectionId === secId);
+    const isFirstPage = (sectionPages[0]?.id === pageId) || pageIdx === 0;
+    const isEvenPage = (pageIdx + 1) % 2 === 0;
+    const patch: Partial<SectionModel> = {};
+
+    if (hfType === "header") {
+      if (sec.differentFirstPage && isFirstPage) {
+        patch.firstHeader = hfEl.innerText;
+        patch.firstHeaderHtml = hfEl.innerHTML;
+      } else if (sec.differentOddEven && isEvenPage) {
+        patch.evenHeader = hfEl.innerText;
+        patch.evenHeaderHtml = hfEl.innerHTML;
+      } else {
+        patch.header = hfEl.innerText;
+        patch.headerHtml = hfEl.innerHTML;
+      }
+    } else {
+      if (sec.differentFirstPage && isFirstPage) {
+        patch.firstFooter = hfEl.innerText;
+        patch.firstFooterHtml = hfEl.innerHTML;
+      } else if (sec.differentOddEven && isEvenPage) {
+        patch.evenFooter = hfEl.innerText;
+        patch.evenFooterHtml = hfEl.innerHTML;
+      } else {
+        patch.footer = hfEl.innerText;
+        patch.footerHtml = hfEl.innerHTML;
+      }
+    }
+    docModel.updateSection(sec.id, patch);
+  }, [docModel]);
+
   const applyFontSize = useCallback((size: string | number) => {
     restoreEditorSelection();
     const sel = window.getSelection();
@@ -1024,6 +1067,8 @@ export function EditorProvider({
       if (pageId) {
         recordSnapshot(pageId, startPageEl.innerHTML, undefined, `Font Size: ${sizePt}`);
       }
+    } else if (isHeaderOrFooter) {
+      syncHfElementToSection(startPageEl);
     }
 
     requestAnimationFrame(() => {
@@ -1117,6 +1162,8 @@ export function EditorProvider({
       if (pageId) {
         recordSnapshot(pageId, startPageEl.innerHTML, undefined, `Font: ${font}`);
       }
+    } else if (isHeaderOrFooter) {
+      syncHfElementToSection(startPageEl);
     }
 
     requestAnimationFrame(() => {
@@ -1186,6 +1233,8 @@ export function EditorProvider({
         if (pageId) {
           recordSnapshot(pageId, startPageEl.innerHTML, undefined, command);
         }
+      } else if (isHeaderOrFooter) {
+        syncHfElementToSection(startPageEl);
       }
 
       requestAnimationFrame(() => {
@@ -1462,6 +1511,41 @@ export function EditorProvider({
   };
 
   const insertHTML = (html: string) => {
+    const sel = window.getSelection();
+    let hfEl: HTMLElement | null = null;
+    if (sel && sel.rangeCount > 0) {
+      const anc = sel.getRangeAt(0).commonAncestorContainer;
+      const el = anc.nodeType === Node.ELEMENT_NODE ? (anc as HTMLElement) : anc.parentElement;
+      hfEl = el?.closest<HTMLElement>('[contenteditable="true"][data-hf-type]') || null;
+    }
+    if (!hfEl && document.activeElement) {
+      hfEl = (document.activeElement as HTMLElement).closest<HTMLElement>('[contenteditable="true"][data-hf-type]');
+    }
+
+    if (hfEl) {
+      hfEl.focus();
+      let inserted = false;
+      try {
+        inserted = document.execCommand("insertHTML", false, html);
+      } catch {
+        // execCommand failed
+      }
+      if (!inserted) {
+        const span = document.createElement("span");
+        span.innerHTML = html;
+        if (sel && sel.rangeCount > 0) {
+          const r = sel.getRangeAt(0);
+          r.deleteContents();
+          r.insertNode(span);
+        } else {
+          hfEl.appendChild(span);
+        }
+      }
+      hfEl.dispatchEvent(new Event("input", { bubbles: true }));
+      syncHfElementToSection(hfEl);
+      return;
+    }
+
     const el = editorRef.current;
     if (el) {
       el.focus();

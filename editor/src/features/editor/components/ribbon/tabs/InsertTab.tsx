@@ -39,6 +39,7 @@ import RibbonButton from "../controls/RibbonButton";
 import RibbonDivider from "../controls/RibbonDivider";
 
 import { useDocumentModel } from "../../../store/documentModel";
+import { useHeaderFooter } from "@/features/editor/modules/document/context/HeaderFooterContext";
 
 
 export default function InsertTab() {
@@ -50,6 +51,7 @@ export default function InsertTab() {
     removePage,
     updateSection,
   } = useDocumentModel();
+  const { enterHeaderFooterMode } = useHeaderFooter();
 
   // Format modal dialog state
   const [formatModalOpen, setFormatModalOpen] = useState(false);
@@ -67,31 +69,57 @@ export default function InsertTab() {
   // Page Number Handlers
   // ------------------------------------------------------------------------
   const handleSetHeaderPageNumber = (alignment: "left" | "center" | "right") => {
-    if (activeSectionId) {
-      updateSection(activeSectionId, {
-        pageNumberPosition: "header",
+    if (activeSectionId && activeSection) {
+      const pageNumHtml = `<p style="margin:0; text-align:${alignment};"><span data-field="page-number">1</span></p>`;
+      const patch = {
+        header: "1",
+        headerHtml: pageNumHtml,
+        firstHeader: activeSection.differentFirstPage ? activeSection.firstHeader : "1",
+        firstHeaderHtml: activeSection.differentFirstPage ? activeSection.firstHeaderHtml : pageNumHtml,
+        evenHeader: activeSection.differentOddEven ? activeSection.evenHeader : "1",
+        evenHeaderHtml: activeSection.differentOddEven ? activeSection.evenHeaderHtml : pageNumHtml,
+        showPageNumbers: false,
+        pageNumberPosition: "header" as const,
         pageNumberAlignment: alignment,
-        showPageNumbers: true,
-      });
+      };
+      updateSection(activeSectionId, patch);
+      enterHeaderFooterMode("header", activeSectionId, currentPageObj?.id);
     }
   };
 
   const handleSetFooterPageNumber = (alignment: "left" | "center" | "right") => {
-    if (activeSectionId) {
-      updateSection(activeSectionId, {
-        pageNumberPosition: "footer",
+    if (activeSectionId && activeSection) {
+      const pageNumHtml = `<p style="margin:0; text-align:${alignment};"><span data-field="page-number">1</span></p>`;
+      const patch = {
+        footer: "1",
+        footerHtml: pageNumHtml,
+        firstFooter: activeSection.differentFirstPage ? activeSection.firstFooter : "1",
+        firstFooterHtml: activeSection.differentFirstPage ? activeSection.firstFooterHtml : pageNumHtml,
+        evenFooter: activeSection.differentOddEven ? activeSection.evenFooter : "1",
+        evenFooterHtml: activeSection.differentOddEven ? activeSection.evenFooterHtml : pageNumHtml,
+        showPageNumbers: false,
+        pageNumberPosition: "footer" as const,
         pageNumberAlignment: alignment,
-        showPageNumbers: true,
-      });
+      };
+      updateSection(activeSectionId, patch);
+      enterHeaderFooterMode("footer", activeSectionId, currentPageObj?.id);
     }
   };
 
 
   const handleRemovePageNumbers = () => {
-    if (activeSectionId) {
+    if (activeSectionId && activeSection) {
+      const stripPageNum = (html?: string) =>
+        (html || "").replace(/<span[^>]*data-field="page-number"[^>]*>.*?<\/span>/gi, "").replace(/<span[^>]*data-field="total-pages"[^>]*>.*?<\/span>/gi, "");
       updateSection(activeSectionId, {
         showPageNumbers: false,
         pageNumberPosition: undefined,
+        headerHtml: stripPageNum(activeSection.headerHtml),
+        footerHtml: stripPageNum(activeSection.footerHtml),
+        firstHeaderHtml: stripPageNum(activeSection.firstHeaderHtml),
+        firstFooterHtml: stripPageNum(activeSection.firstFooterHtml),
+        evenHeaderHtml: stripPageNum(activeSection.evenHeaderHtml),
+        evenFooterHtml: stripPageNum(activeSection.evenFooterHtml),
       });
     }
   };
@@ -119,14 +147,14 @@ export default function InsertTab() {
   };
 
   const isTopActive = (alignment: "left" | "center" | "right") =>
-    Boolean(activeSection?.showPageNumbers) &&
     activeSection?.pageNumberPosition === "header" &&
-    activeSection?.pageNumberAlignment === alignment;
+    activeSection?.pageNumberAlignment === alignment &&
+    Boolean(activeSection?.headerHtml?.includes('data-field="page-number"'));
 
   const isBottomActive = (alignment: "left" | "center" | "right") =>
-    Boolean(activeSection?.showPageNumbers) &&
     activeSection?.pageNumberPosition === "footer" &&
-    activeSection?.pageNumberAlignment === alignment;
+    activeSection?.pageNumberAlignment === alignment &&
+    Boolean(activeSection?.footerHtml?.includes('data-field="page-number"'));
 
   // ------------------------------------------------------------------------
   // Other Insert Handlers

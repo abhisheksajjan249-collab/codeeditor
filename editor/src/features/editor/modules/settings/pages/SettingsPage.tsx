@@ -37,33 +37,41 @@ function SettingsPageContent() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
+  const rawSavedName = settings.userName && settings.userName !== "Bhumika C" ? settings.userName : "";
+  const rawSavedFirst = settings.firstName && settings.firstName !== "Bhumika" ? settings.firstName : "";
+  const rawSavedLast = settings.lastName && settings.lastName !== "C" ? settings.lastName : "";
+  const savedCombined = `${rawSavedFirst} ${rawSavedLast}`.trim();
+
   const userFullName =
     user?.name ||
-    settings.userName ||
-    `${settings.firstName} ${settings.lastName}` ||
-    "Bhumika C";
-  const nameParts = userFullName.trim().split(/\s+/);
-  const userFirstName = nameParts[0] || "Bhumika";
-  const userLastName = nameParts.slice(1).join(" ") || "C";
-  const userEmail = user?.email || settings.userEmail || "bhumika@parexel.com";
-  const userRole = user?.role || settings.userRole || "Medical Writer";
+    rawSavedName ||
+    savedCombined ||
+    user?.email?.split("@")[0] ||
+    "User";
+  const nameParts = userFullName.trim().split(/\s+/).filter(Boolean);
+  const userFirstName = nameParts[0] || (user?.name ? user.name.split(" ")[0] : "User");
+  const userLastName = nameParts.slice(1).join(" ") || "";
+  const userEmail = user?.email || (settings.userEmail && settings.userEmail !== "bhumika@parexel.com" ? settings.userEmail : "") || "";
+  const userRole = user?.role || (settings.userRole && settings.userRole !== "Medical Writer" ? settings.userRole : "Author");
   const userDepartment =
-    user?.workspace || settings.userDepartment || "Clinical Research";
+    user?.workspace || (settings.userDepartment && settings.userDepartment !== "Clinical Research" ? settings.userDepartment : "General");
   const userDesignation =
-    settings.userDesignation ||
-    (user?.role ? `${user.role}` : "Medical Writer");
+    (settings.userDesignation && settings.userDesignation !== "Medical Writer" && settings.userDesignation !== "Senior Clinical Document Lead" ? settings.userDesignation : "") ||
+    (user?.role ? `${user.role}` : "Author");
   const employeeId = user?.id
     ? user.id.startsWith("PX-")
       ? user.id
       : `PX-${user.id.slice(-5).toUpperCase()}`
-    : settings.employeeId || "PX-89401";
+    : (settings.employeeId && settings.employeeId !== "PX-89401" ? settings.employeeId : "PX-00001");
   const displayInitials =
     userFullName
+      .trim()
       .split(/\s+/)
+      .filter(Boolean)
       .map((n) => n[0])
       .join("")
       .slice(0, 2)
-      .toUpperCase() || "BC";
+      .toUpperCase() || "U";
 
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -663,7 +671,7 @@ function SettingsPageContent() {
                   {settings.avatarUrl ? (
                     <img
                       src={settings.avatarUrl}
-                      alt={settings.userName || "Profile"}
+                      alt={userFullName}
                       className="h-full w-full object-cover rounded-full"
                     />
                   ) : (
@@ -895,7 +903,7 @@ function SettingsPageContent() {
               {settings.avatarUrl ? (
                 <img
                   src={settings.avatarUrl}
-                  alt={settings.userName || "Profile"}
+                  alt={userFullName}
                   className="h-full w-full object-cover rounded-full"
                 />
               ) : (
@@ -907,10 +915,10 @@ function SettingsPageContent() {
             </div>
 
             <h4 className="text-sm font-bold text-foreground dark:text-primary-foreground">
-              {settings.userName || `${settings.firstName} ${settings.lastName}`}
+              {userFullName}
             </h4>
             <p className="text-xs text-muted-foreground dark:text-muted-foreground mt-0.5">
-              {settings.userDesignation || "Senior Clinical Document Lead"}
+              {userDesignation}
             </p>
 
             {/* Photo Action Buttons */}

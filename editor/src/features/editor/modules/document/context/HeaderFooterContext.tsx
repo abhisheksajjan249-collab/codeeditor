@@ -79,6 +79,7 @@ export function HeaderFooterProvider({ children }: { children: ReactNode }) {
 
         const el = document.querySelector(selector) as HTMLElement | null;
         if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
           const sel = window.getSelection();
           const alreadyInside =
             el.contains(document.activeElement) ||
@@ -146,10 +147,18 @@ export function HeaderFooterProvider({ children }: { children: ReactNode }) {
         if (firstPageInSec) {
           setActivePageId(firstPageInSec.id);
           setActivePage(firstPageInSec.id);
+          setTimeout(() => {
+            const selector = `[data-hf-container="${activeHFType}"][data-page-id="${firstPageInSec.id}"] [contenteditable="true"]`;
+            const el = document.querySelector(selector) as HTMLElement | null;
+            if (el) {
+              el.scrollIntoView({ behavior: "smooth", block: "center" });
+              el.focus();
+            }
+          }, 50);
         }
       }
     }
-  }, [activeSectionId, model.sections, model.pages, setActivePage]);
+  }, [activeSectionId, model.sections, model.pages, setActivePage, activeHFType]);
 
   const goToNextSection = useCallback(() => {
     const sections = model.sections || [];
@@ -164,10 +173,18 @@ export function HeaderFooterProvider({ children }: { children: ReactNode }) {
         if (firstPageInSec) {
           setActivePageId(firstPageInSec.id);
           setActivePage(firstPageInSec.id);
+          setTimeout(() => {
+            const selector = `[data-hf-container="${activeHFType}"][data-page-id="${firstPageInSec.id}"] [contenteditable="true"]`;
+            const el = document.querySelector(selector) as HTMLElement | null;
+            if (el) {
+              el.scrollIntoView({ behavior: "smooth", block: "center" });
+              el.focus();
+            }
+          }, 50);
         }
       }
     }
-  }, [activeSectionId, model.sections, model.pages, setActivePage]);
+  }, [activeSectionId, model.sections, model.pages, setActivePage, activeHFType]);
 
   return (
     <HeaderFooterContext.Provider

@@ -13,6 +13,7 @@ Responsibilities:
 
 import { LogOut } from "lucide-react";
 import { useAuth } from "@/features/auth/hooks/useAuth";
+import { useSettingsContext } from "@/features/editor/modules/settings";
 import { ROUTE_PATHS } from "@/app/router/routePaths";
 import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
@@ -22,6 +23,7 @@ export default function UserProfile() {
   const [open, setOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const { user, logout } = useAuth();
+  const { settings } = useSettingsContext();
 
   const handleLogout = () => {
     logout();
@@ -47,14 +49,19 @@ export default function UserProfile() {
     };
   }, [open]);
 
-  const userName = user?.name || "Bhumika C";
-  const userRole = user?.role || "Medical Writer";
+  const userName =
+    user?.name ||
+    (settings.userName && settings.userName !== "Bhumika C" ? settings.userName : "") ||
+    user?.email?.split("@")[0] ||
+    "User";
+  const userRole = user?.role || (settings.userRole && settings.userRole !== "Medical Writer" ? settings.userRole : "Author");
   const initials = userName
-    .split(" ")
+    .split(/\s+/)
+    .filter(Boolean)
     .map((n) => n[0])
     .join("")
     .slice(0, 2)
-    .toUpperCase() || "BC";
+    .toUpperCase() || "U";
 
   return (
     <div ref={dropdownRef} className="relative">
@@ -94,9 +101,14 @@ export default function UserProfile() {
             text-[#102A43]
             font-bold
             text-[10px]
+            overflow-hidden
           "
         >
-          {initials}
+          {settings.avatarUrl ? (
+            <img src={settings.avatarUrl} alt={userName} className="h-full w-full object-cover rounded-full" />
+          ) : (
+            initials
+          )}
         </div>
 
         <div className="hidden md:flex flex-col leading-none text-left">

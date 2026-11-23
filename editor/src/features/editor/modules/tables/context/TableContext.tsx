@@ -14,7 +14,7 @@ import type { TableConfig, TableTemplate } from "../types";
 import { DEFAULT_TABLE_CONFIG } from "../constants";
 import { generateTableHtml, generateTemplateTableHtml } from "../utils";
 import { useEditor } from "@/features/editor/context/EditorContext";
-import { useDocumentModel } from "@/features/editor/store/documentModel";
+import { useDocumentModel, type SectionModel } from "@/features/editor/store/documentModel";
 
 export interface ActiveCellFormat {
   verticalAlign: "top" | "middle" | "bottom";
@@ -50,6 +50,7 @@ export interface TableContextValue {
   activeCellFormat: ActiveCellFormat;
   autoFitWindow: () => void;
   autoFitContent: () => void;
+  fixedColumnWidth: () => void;
   distributeColumns: () => void;
   distributeRows: () => void;
 }
@@ -66,18 +67,17 @@ function placeCaretInCell(cell: HTMLElement) {
     const sel = window.getSelection();
     if (!sel) return;
     const target = cell.querySelector("p") || cell.firstChild || cell;
-    const range = document.createRange();
-    range.selectNodeContents(target);
-    range.collapse(true);
-    sel.removeAllRanges();
-    sel.addRange(range);
-
     const editable = cell.closest('[contenteditable="true"]') as HTMLElement | null;
     if (editable) {
       editable.focus();
     } else {
       cell.focus();
     }
+    const range = document.createRange();
+    range.selectNodeContents(target);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
   } catch {
     // ignore
   }
@@ -147,7 +147,7 @@ export function TableProvider({
   initialConfig?: TableConfig;
 }) {
   const { insertHTML, editorRef, zoom } = useEditor();
-  const { setPageHtml, activePage, model } = useDocumentModel();
+  const { setPageHtml, activePage, model, updateSection } = useDocumentModel();
   const [config, setConfig] = useState<TableConfig>(initialConfig);
 
   const lastActiveCellRef = useRef<HTMLTableCellElement | null>(null);
@@ -451,21 +451,103 @@ export function TableProvider({
 
   const executeInsertTable = (html: string) => {
     const pageId = activePage || model.pages[0]?.id;
-    const pageSection = pageId ? document.querySelector(`section[data-page-id="${pageId}"]`) : null;
-    const activeEditor =
-      (pageSection?.querySelector('[contenteditable="true"]') as HTMLElement | null) ||
-      editorRef.current ||
-      (document.querySelector('[contenteditable="true"]') as HTMLElement | null);
-
     const marker = `data-new-tbl-${Date.now()}`;
     const markedHtml = html.includes("<table")
       ? html.replace("<table", `<table ${marker}="true"`)
       : html;
 
+    // Check if user is currently inside a Header or Footer
     const sel = window.getSelection();
+    let hfEl: HTMLElement | null = null;
+    if (sel && sel.rangeCount > 0) {
+      const anc = sel.getRangeAt(0).commonAncestorContainer;
+      const el = anc.nodeType === Node.ELEMENT_NODE ? (anc as HTMLElement) : anc.parentElement;
+      hfEl = el?.closest<HTMLElement>('[contenteditable="true"][data-hf-type]') || null;
+    }
+    if (!hfEl && document.activeElement) {
+      hfEl = (document.activeElement as HTMLElement).closest<HTMLElement>('[contenteditable="true"][data-hf-type]');
+    }
+
+    if (hfEl) {
+      const hfType = hfEl.getAttribute("data-hf-type") as "header" | "footer";
+      const hfPageId = hfEl.getAttribute("data-page-id") || pageId;
+      hfEl.focus();
+      let inserted = false;
+      if (sel && sel.rangeCount > 0 && hfEl.contains(sel.anchorNode)) {
+        try {
+          inserted = document.execCommand("insertHTML", false, markedHtml);
+        } catch {
+          inserted = false;
+        }
+      }
+      if (!inserted) {
+        hfEl.insertAdjacentHTML("beforeend", markedHtml);
+      }
+      hfEl.dispatchEvent(new Event("input", { bubbles: true }));
+
+      // Sync to SectionModel
+      const pageIdx = model.pages.findIndex((p) => p.id === hfPageId);
+      const targetPage = pageIdx >= 0 ? model.pages[pageIdx] : model.pages[0];
+      const targetSecId = targetPage?.sectionId || model.sections[0]?.id;
+      const targetSec = model.sections.find((s) => s.id === targetSecId);
+      if (targetSec && updateSection) {
+        const sectionPages = model.pages.filter((p) => p.sectionId === targetSec.id);
+        const isFirstPage = (sectionPages[0]?.id === hfPageId) || pageIdx === 0;
+        const isEvenPage = (pageIdx + 1) % 2 === 0;
+        const patch: Partial<SectionModel> = {};
+        if (hfType === "header") {
+          if (targetSec.differentFirstPage && isFirstPage) {
+            patch.firstHeader = hfEl.innerText;
+            patch.firstHeaderHtml = hfEl.innerHTML;
+          } else if (targetSec.differentOddEven && isEvenPage) {
+            patch.evenHeader = hfEl.innerText;
+            patch.evenHeaderHtml = hfEl.innerHTML;
+          } else {
+            patch.header = hfEl.innerText;
+            patch.headerHtml = hfEl.innerHTML;
+          }
+        } else {
+          if (targetSec.differentFirstPage && isFirstPage) {
+            patch.firstFooter = hfEl.innerText;
+            patch.firstFooterHtml = hfEl.innerHTML;
+          } else if (targetSec.differentOddEven && isEvenPage) {
+            patch.evenFooter = hfEl.innerText;
+            patch.evenFooterHtml = hfEl.innerHTML;
+          } else {
+            patch.footer = hfEl.innerText;
+            patch.footerHtml = hfEl.innerHTML;
+          }
+        }
+        updateSection(targetSec.id, patch);
+      }
+
+      setTimeout(() => {
+        const newTable = hfEl?.querySelector(`table[${marker}="true"]`) as HTMLTableElement | null;
+        if (newTable) {
+          newTable.removeAttribute(marker);
+          lastActiveTableRef.current = newTable;
+          const firstCell = newTable.querySelector("td, th") as HTMLTableCellElement | null;
+          if (firstCell) {
+            lastActiveCellRef.current = firstCell;
+            placeCaretInCell(firstCell);
+          }
+        }
+      }, 50);
+      return;
+    }
+
+    const pageSection = pageId ? document.querySelector(`section[data-page-id="${pageId}"]`) : null;
+    const activeEditor =
+      (pageSection?.querySelector('[data-editor-page][contenteditable="true"]') as HTMLElement | null) ||
+      (pageSection?.querySelector('[contenteditable="true"]:not([data-hf-type])') as HTMLElement | null) ||
+      editorRef.current ||
+      (document.querySelector('[data-editor-page][contenteditable="true"]') as HTMLElement | null) ||
+      (document.querySelector('[contenteditable="true"]') as HTMLElement | null);
+
+    const bodySel = window.getSelection();
     let hasRangeInActive = false;
-    if (sel && sel.rangeCount > 0 && activeEditor) {
-      const common = sel.getRangeAt(0).commonAncestorContainer;
+    if (bodySel && bodySel.rangeCount > 0 && activeEditor) {
+      const common = bodySel.getRangeAt(0).commonAncestorContainer;
       if (activeEditor.contains(common)) {
         hasRangeInActive = true;
       }
@@ -567,13 +649,16 @@ export function TableProvider({
       const td = document.createElement("td");
       td.style.border = "1px solid #cbd5e1";
       td.style.width = `${colWidth}%`;
+      td.style.maxWidth = `${colWidth}%`;
+      td.style.minWidth = "0px";
       td.style.padding = "8px 12px";
       td.style.verticalAlign = "top";
       td.style.textAlign = "left";
       td.style.wordBreak = "break-word";
       td.style.overflowWrap = "anywhere";
+      td.style.overflow = "visible";
       td.style.boxSizing = "border-box";
-      td.innerHTML = "&nbsp;";
+      td.innerHTML = "<p style='margin:0;padding:0;min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:break-word;box-sizing:border-box;'><br></p>";
       newTr.appendChild(td);
     }
 
@@ -607,13 +692,16 @@ export function TableProvider({
       const td = document.createElement("td");
       td.style.border = "1px solid #cbd5e1";
       td.style.width = `${colWidth}%`;
+      td.style.maxWidth = `${colWidth}%`;
+      td.style.minWidth = "0px";
       td.style.padding = "8px 12px";
       td.style.verticalAlign = "top";
       td.style.textAlign = "left";
       td.style.wordBreak = "break-word";
       td.style.overflowWrap = "anywhere";
+      td.style.overflow = "visible";
       td.style.boxSizing = "border-box";
-      td.innerHTML = "&nbsp;";
+      td.innerHTML = "<p style='margin:0;padding:0;min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:break-word;box-sizing:border-box;'><br></p>";
       newTr.appendChild(td);
     }
 
@@ -653,8 +741,11 @@ export function TableProvider({
       newCell.style.wordBreak = "break-word";
       newCell.style.overflowWrap = "anywhere";
       newCell.style.whiteSpace = "normal";
+      newCell.style.minWidth = "0px";
+      newCell.style.maxWidth = newColWidth;
+      newCell.style.overflow = "visible";
       newCell.style.boxSizing = "border-box";
-      newCell.innerHTML = "&nbsp;";
+      newCell.innerHTML = "<p style='margin:0;padding:0;min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:break-word;box-sizing:border-box;'><br></p>";
       if (isHeader) {
         newCell.style.backgroundColor = "#f1f5f9";
         newCell.style.fontWeight = "600";
@@ -713,8 +804,11 @@ export function TableProvider({
       newCell.style.wordBreak = "break-word";
       newCell.style.overflowWrap = "anywhere";
       newCell.style.whiteSpace = "normal";
+      newCell.style.minWidth = "0px";
+      newCell.style.maxWidth = newColWidth;
+      newCell.style.overflow = "visible";
       newCell.style.boxSizing = "border-box";
-      newCell.innerHTML = "&nbsp;";
+      newCell.innerHTML = "<p style='margin:0;padding:0;min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:break-word;box-sizing:border-box;'><br></p>";
       if (isHeader) {
         newCell.style.backgroundColor = "#f1f5f9";
         newCell.style.fontWeight = "600";
@@ -1399,20 +1493,23 @@ export function TableProvider({
     const { table } = findActiveTarget();
     if (!table) return;
 
+    table.setAttribute("data-table-layout", "window");
     table.style.width = "100%";
-    table.style.minWidth = "100%";
+    table.style.minWidth = "0px";
     table.style.maxWidth = "100%";
     table.style.tableLayout = "fixed";
 
     const numCols = Math.max(
-      ...Array.from(table.rows).map((r) => r.cells.length),
+      ...Array.from(table.rows).map((row) =>
+        Array.from(row.cells).reduce((count, cell) => count + Math.max(1, cell.colSpan), 0)
+      ),
       1
     );
-    const colWidth = (100 / numCols).toFixed(2) + "%";
-
     Array.from(table.rows).forEach((row) => {
       Array.from(row.cells).forEach((cell) => {
-        cell.style.width = colWidth;
+        cell.style.width = `${((100 / numCols) * Math.max(1, cell.colSpan)).toFixed(2)}%`;
+        cell.style.maxWidth = "";
+        cell.style.minWidth = "0px";
       });
     });
 
@@ -1423,24 +1520,69 @@ export function TableProvider({
     const { table } = findActiveTarget();
     if (!table) return;
 
+    table.setAttribute("data-table-layout", "contents");
     table.style.width = "auto";
-    table.style.minWidth = "unset";
+    table.style.minWidth = "0px";
     table.style.maxWidth = "100%";
     table.style.tableLayout = "auto";
 
     Array.from(table.rows).forEach((row) => {
       Array.from(row.cells).forEach((cell) => {
-        cell.style.width = "auto";
+        cell.style.width = "";
+        cell.style.maxWidth = "";
+        cell.style.minWidth = "0px";
       });
     });
 
     notifyDomChange(table);
   };
 
+  const fixedColumnWidth = () => {
+    const { table } = findActiveTarget();
+    if (!table) return;
+
+    table.setAttribute("data-table-layout", "fixed");
+    table.style.tableLayout = "fixed";
+    table.style.maxWidth = "100%";
+
+    const scale = (zoom || 100) / 100;
+    const tableWidth = Math.round(table.getBoundingClientRect().width / scale);
+    table.style.width = `${tableWidth}px`;
+
+    const firstRow = table.rows[0];
+    if (firstRow) {
+      const colWidths: number[] = [];
+      Array.from(firstRow.cells).forEach((cell) => {
+        const w = Math.round(cell.getBoundingClientRect().width / scale);
+        colWidths.push(Math.max(20, w));
+      });
+
+      Array.from(table.rows).forEach((row) => {
+        let colIdx = 0;
+        Array.from(row.cells).forEach((cell) => {
+          const span = cell.colSpan || 1;
+          if (span === 1 && colWidths[colIdx]) {
+            cell.style.width = `${colWidths[colIdx]}px`;
+            cell.style.maxWidth = `${colWidths[colIdx]}px`;
+          }
+          cell.style.minWidth = "0px";
+          cell.style.whiteSpace = "normal";
+          cell.style.overflowWrap = "anywhere";
+          cell.style.wordBreak = "break-word";
+          colIdx += span;
+        });
+      });
+    }
+
+    notifyDomChange(table);
+    window.dispatchEvent(new CustomEvent("table:updated"));
+  };
+
   const distributeColumns = () => {
     const { table } = findActiveTarget();
     if (!table) return;
 
+    table.setAttribute("data-table-layout", "fixed");
     table.style.tableLayout = "fixed";
     const numCols = Math.max(
       ...Array.from(table.rows).map((r) => r.cells.length),
@@ -1538,6 +1680,7 @@ export function TableProvider({
       activeCellFormat,
       autoFitWindow,
       autoFitContent,
+      fixedColumnWidth,
       distributeColumns,
       distributeRows,
     }),

@@ -11,8 +11,8 @@
 import type { TableConfig, TableTemplate } from "../types";
 
 export const DEFAULT_TABLE_CONFIG: TableConfig = {
-  rows: 3,
-  cols: 3,
+  rows: 2,
+  cols: 2,
   hasHeader: false,
   style: "default",
   bordered: true,

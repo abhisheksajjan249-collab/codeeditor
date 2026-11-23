@@ -92,6 +92,7 @@ export function TableContextMenu({
     toggleCellTextDirection,
     autoFitWindow,
     autoFitContent,
+    fixedColumnWidth,
     distributeColumns,
     distributeRows,
   } = useTable();
@@ -139,11 +140,26 @@ export function TableContextMenu({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        onClose();
+        // Only close context menu if no child dialog is active
+        if (!propertiesDialogOpen && !bordersDialogOpen) {
+          onClose();
+        }
       }
     };
 
     const handlePointerDownOutside = (e: MouseEvent | TouchEvent) => {
+      // Prevent context menu from closing when interacting inside active table dialogs
+      if (propertiesDialogOpen || bordersDialogOpen) {
+        return;
+      }
+      const targetElement = e.target as Element | null;
+      if (
+        targetElement?.closest('[role="dialog"]') ||
+        targetElement?.closest('[data-radix-portal]') ||
+        targetElement?.closest('[data-editor-ui]')
+      ) {
+        return;
+      }
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         onClose();
       }
@@ -156,7 +172,7 @@ export function TableContextMenu({
       document.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("pointerdown", handlePointerDownOutside, true);
     };
-  }, [open, onClose]);
+  }, [open, onClose, propertiesDialogOpen, bordersDialogOpen]);
 
   // Restore selection before formatting actions
   const restoreSelection = useCallback(() => {
@@ -394,22 +410,25 @@ export function TableContextMenu({
     );
   };
 
+  const isDialogOpen = bordersDialogOpen || propertiesDialogOpen;
+
   return createPortal(
     <>
-      <div
-        ref={menuRef}
-        data-editor-ui="true"
-        data-table-control="true"
-        className="fixed z-50 min-w-55 rounded-xl border border-secondary/90 bg-card/95 p-1.5 text-xs text-foreground shadow-2xl backdrop-blur-md dark:border-muted dark:bg-[#09121D]/95 dark:text-muted select-none print:hidden"
-        style={{
-          top: `${menuPos.top}px`,
-          left: `${menuPos.left}px`,
-        }}
-        onMouseDown={(e) => {
-          // Prevent losing text selection when clicking inside the context menu
-          e.preventDefault();
-        }}
-      >
+      {!isDialogOpen && (
+        <div
+          ref={menuRef}
+          data-editor-ui="true"
+          data-table-control="true"
+          className="fixed z-50 min-w-55 rounded-xl border border-secondary/90 bg-card/95 p-1.5 text-xs text-foreground shadow-2xl backdrop-blur-md dark:border-muted dark:bg-[#09121D]/95 dark:text-muted select-none print:hidden"
+          style={{
+            top: `${menuPos.top}px`,
+            left: `${menuPos.left}px`,
+          }}
+          onMouseDown={(e) => {
+            // Prevent losing text selection when clicking inside the context menu
+            e.preventDefault();
+          }}
+        >
         {/* =======================================================
             GROUP 1: CLIPBOARD
         ======================================================= */}
@@ -895,7 +914,7 @@ export function TableContextMenu({
               </button>
               <button
                 type="button"
-                onClick={() => runTableAction(distributeColumns)}
+                onClick={() => runTableAction(fixedColumnWidth)}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted dark:hover:bg-muted/80 cursor-pointer"
               >
                 <span>Fixed Column Width</span>
@@ -1117,6 +1136,7 @@ export function TableContextMenu({
           )}
         </div>
       </div>
+      )}
 
       {/* Borders & Shading Dialog */}
       {bordersDialogOpen && (

@@ -96,6 +96,9 @@ export interface SectionModel {
   };
   pageNumberStart?: number;
   linkToPrevious?: boolean;
+  headerLinkToPrevious?: boolean;
+  footerLinkToPrevious?: boolean;
+  showPageNumberOnFirstPage?: boolean;
   headerTopDistance?: number;
   footerBottomDistance?: number;
 
@@ -389,26 +392,50 @@ function syncActiveDomToDoc(doc: DocumentModel): DocumentModel {
 
   if (activeHeader || activeFooter) {
     const pageId = activeHeader?.getAttribute("data-page-id") || activeFooter?.getAttribute("data-page-id");
-    const page = doc.pages.find((p) => p.id === pageId) || doc.pages[0];
+    const pageIndex = doc.pages.findIndex((p) => p.id === pageId);
+    const page = pageIndex >= 0 ? doc.pages[pageIndex] : doc.pages[0];
     const secId = page?.sectionId || doc.sections[0]?.id;
     if (secId) {
+      const targetSec = doc.sections.find((s) => s.id === secId) || doc.sections[0];
+      const sectionPages = doc.pages.filter((p) => p.sectionId === secId);
+      const isFirstPage = (sectionPages[0]?.id === page?.id) || pageIndex === 0;
+      const isEvenPage = (pageIndex + 1) % 2 === 0;
+
       nextSections = doc.sections.map((sec) => {
         if (sec.id !== secId && sec.linkToPrevious === false) return sec;
-        return {
-          ...sec,
-          ...(activeHeader
-            ? {
-                header: activeHeader.innerText,
-                headerHtml: activeHeader.innerHTML,
-              }
-            : {}),
-          ...(activeFooter
-            ? {
-                footer: activeFooter.innerText,
-                footerHtml: activeFooter.innerHTML,
-              }
-            : {}),
-        };
+
+        const updated: SectionModel = { ...sec };
+        if (activeHeader) {
+          const hText = activeHeader.innerText;
+          const hHtml = activeHeader.innerHTML;
+          if (targetSec.differentFirstPage && isFirstPage) {
+            updated.firstHeader = hText;
+            updated.firstHeaderHtml = hHtml;
+          } else if (targetSec.differentOddEven && isEvenPage) {
+            updated.evenHeader = hText;
+            updated.evenHeaderHtml = hHtml;
+          } else {
+            updated.header = hText;
+            updated.headerHtml = hHtml;
+          }
+        }
+
+        if (activeFooter) {
+          const fText = activeFooter.innerText;
+          const fHtml = activeFooter.innerHTML;
+          if (targetSec.differentFirstPage && isFirstPage) {
+            updated.firstFooter = fText;
+            updated.firstFooterHtml = fHtml;
+          } else if (targetSec.differentOddEven && isEvenPage) {
+            updated.evenFooter = fText;
+            updated.evenFooterHtml = fHtml;
+          } else {
+            updated.footer = fText;
+            updated.footerHtml = fHtml;
+          }
+        }
+
+        return updated;
       });
       changed = true;
     }

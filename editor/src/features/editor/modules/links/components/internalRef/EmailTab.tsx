@@ -12,7 +12,7 @@
  */
 
 import { useState } from 'react';
-import { Mail, Send, AlertCircle, CheckCircle2, Type, FileText,ArrowRight  } from 'lucide-react';
+import { Mail, AlertCircle, CheckCircle2, Type, FileText, ArrowRight } from 'lucide-react';
 import { buildGmailWebUri } from '../../utils/emailParser';
 
 interface EmailTabProps {

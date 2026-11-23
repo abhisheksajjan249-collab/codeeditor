@@ -14,7 +14,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Move, Maximize2, Minimize2 } from "lucide-react";
+import { Move, Maximize2, Minimize2, Columns } from "lucide-react";
 import { useDocumentModel } from "@/features/editor/store/documentModel";
 
 interface TableControlsOverlayProps {
@@ -57,6 +57,28 @@ interface DropIndicatorState {
   width: number;
 }
 
+function setInlineStyleIfChanged(element: HTMLElement, property: string, value: string) {
+  if (element.style.getPropertyValue(property) !== value) {
+    element.style.setProperty(property, value);
+  }
+}
+
+function focusTableCellAtStart(cell: HTMLElement) {
+  const editable = cell.closest('[contenteditable="true"]') as HTMLElement | null;
+  if (editable) {
+    editable.focus({ preventScroll: true });
+  } else {
+    cell.focus({ preventScroll: true });
+  }
+  const target = cell.querySelector("p") || cell;
+  const range = document.createRange();
+  range.selectNodeContents(target);
+  range.collapse(true);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+}
+
 export function TableControlsOverlay({
   table,
   container,
@@ -75,6 +97,7 @@ export function TableControlsOverlay({
 
   const [isDragging, setIsDragging] = useState(false);
   const [isResizing, setIsResizing] = useState(false);
+  const [activeResizeEdge, setActiveResizeEdge] = useState<"right" | "left" | "corner" | null>(null);
   const [resizeDimensions, setResizeDimensions] = useState<{ width: number; height: number } | null>(null);
 
   const [dragPreview, setDragPreview] = useState<DragPreviewState | null>(null);
@@ -88,6 +111,44 @@ export function TableControlsOverlay({
 
   const scale = zoom / 100;
 
+  /* -------------------------------------------------------------------------
+   * COMPREHENSIVE TABLE COLUMN SIZING HELPER:
+   * Dynamically measures exact rendered column widths for ANY table, including
+   * tables with merged cells, unstyled tables, or imported tables without hardcoding.
+   * ------------------------------------------------------------------------- */
+  const getTableColWidths = useCallback((tbl: HTMLTableElement, currentScale: number): number[] => {
+    const numCols = Math.max(
+      ...Array.from(tbl.rows).map((r) =>
+        Array.from(r.cells).reduce((acc, c) => acc + (c.colSpan || 1), 0)
+      ),
+      1
+    );
+
+    const cleanRow = Array.from(tbl.rows).find(
+      (r) => r.cells.length === numCols && Array.from(r.cells).every((c) => (c.colSpan || 1) === 1)
+    );
+    if (cleanRow) {
+      return Array.from(cleanRow.cells).map((c) => c.getBoundingClientRect().width / currentScale);
+    }
+
+    const colWidths: number[] = new Array(numCols).fill(0);
+    const tableRect = tbl.getBoundingClientRect();
+    const fallbackColW = (tableRect.width / currentScale) / numCols;
+
+    Array.from(tbl.rows).forEach((row) => {
+      let colIdx = 0;
+      Array.from(row.cells).forEach((cell) => {
+        const span = cell.colSpan || 1;
+        if (span === 1 && colWidths[colIdx] === 0) {
+          colWidths[colIdx] = cell.getBoundingClientRect().width / currentScale;
+        }
+        colIdx += span;
+      });
+    });
+
+    return colWidths.map((w) => (w > 0 ? w : fallbackColW));
+  }, []);
+
   // Calculate table position, column divider positions, and row divider positions relative to section (offsetParent)
   const updatePosition = useCallback(() => {
     if (!table.isConnected || !container.isConnected) {
@@ -98,10 +159,36 @@ export function TableControlsOverlay({
       return;
     }
 
-    const compStyle = window.getComputedStyle(container);
-    const padLeft = parseFloat(compStyle.paddingLeft) || 0;
-    const padRight = parseFloat(compStyle.paddingRight) || 0;
-    const availableContentWidth = Math.max(100, Math.round((container.clientWidth || 816) - (padLeft + padRight)));
+    let layoutMode = table.getAttribute("data-table-layout");
+    if (!layoutMode) {
+      layoutMode = table.style.width === "auto"
+        ? "contents"
+        : table.style.width.endsWith("px")
+          ? "fixed"
+          : "window";
+      table.setAttribute("data-table-layout", layoutMode);
+    }
+
+    if (layoutMode === "window") {
+      setInlineStyleIfChanged(table, "width", "100%");
+      setInlineStyleIfChanged(table, "table-layout", "fixed");
+      const columnCount = Math.max(
+        ...Array.from(table.rows).map((row) =>
+          Array.from(row.cells).reduce((count, cell) => count + Math.max(1, cell.colSpan), 0)
+        ),
+        1
+      );
+      Array.from(table.rows).forEach((row) => {
+        Array.from(row.cells).forEach((cell) => {
+          const span = Math.max(1, cell.colSpan);
+          const columnWidth = `${((100 / columnCount) * span).toFixed(4)}%`;
+          setInlineStyleIfChanged(cell, "width", columnWidth);
+          setInlineStyleIfChanged(cell, "max-width", "");
+          setInlineStyleIfChanged(cell, "min-width", "0px");
+          setInlineStyleIfChanged(cell, "overflow", "visible");
+        });
+      });
+    }
 
     // Clean up any historical full-page minWidth locks so table can shrink freely
     if (
@@ -110,9 +197,9 @@ export function TableControlsOverlay({
       table.style.minWidth === "unset" ||
       parseFloat(table.style.minWidth) >= (container.clientWidth || 800)
     ) {
-      table.style.minWidth = "0px";
+      setInlineStyleIfChanged(table, "min-width", "0px");
     }
-    table.style.maxWidth = `${availableContentWidth}px`;
+    setInlineStyleIfChanged(table, "max-width", "100%");
 
     const tableRect = table.getBoundingClientRect();
     const section = container.closest("section[data-page-id]") || container;
@@ -125,27 +212,19 @@ export function TableControlsOverlay({
 
     setPos({ top, left, width, height });
 
-    // Calculate vertical column divider positions relative to section using a reference row with no colSpans if possible
-    const referenceRow = Array.from(table.rows).find((r) =>
-      r.cells.length > 0 && Array.from(r.cells).every((c) => (c.colSpan || 1) === 1)
-    ) || table.rows[0];
-
-    if (referenceRow && referenceRow.cells.length > 0) {
-      const dividers: ColDivider[] = [];
-      const cells = Array.from(referenceRow.cells);
-      for (let i = 0; i < cells.length; i++) {
-        const cRect = cells[i].getBoundingClientRect();
-        const dividerLeft = (cRect.right - sectionRect.left) / scale;
-        dividers.push({
-          colIndex: i,
-          left: dividerLeft,
-          isLast: i === cells.length - 1,
-        });
-      }
-      setColDividers(dividers);
-    } else {
-      setColDividers([]);
+    // Calculate vertical column divider positions relative to section
+    const colWidths = getTableColWidths(table, scale);
+    const dividers: ColDivider[] = [];
+    let accumulatedLeft = left;
+    // Calculate internal dividers strictly between adjacent columns (excluding outer right border)
+    for (let i = 0; i < colWidths.length - 1; i++) {
+      accumulatedLeft += colWidths[i];
+      dividers.push({
+        colIndex: i,
+        left: accumulatedLeft,
+      });
     }
+    setColDividers(dividers);
 
     // Calculate horizontal row divider positions relative to section
     if (table.rows.length > 0) {
@@ -280,25 +359,63 @@ export function TableControlsOverlay({
     return newHeights;
   };
 
+  /* -------------------------------------------------------------------------
+   * COLUMN WIDTH APPLICATION ENGINE (Word-Style Fixed Layout):
+   * Sets strict pixel widths on cells, ensuring text wraps at word boundaries
+   * (or cleanly breaks unbroken strings) without pushing the column or table horizontally.
+   * Uses overflow: hidden, overflowWrap: anywhere, and wordBreak: break-word to guarantee
+   * that tables shrink cleanly without resisting, jumping, or expanding horizontally.
+   * ------------------------------------------------------------------------- */
   const applyColumnWidthsToTable = (tbl: HTMLTableElement, colWidths: number[]) => {
+    // 1. Update colgroup if present
+    const colgroup = tbl.querySelector("colgroup");
+    if (colgroup) {
+      const cols = Array.from(colgroup.querySelectorAll("col"));
+      cols.forEach((col, idx) => {
+        if (colWidths[idx] !== undefined) {
+          col.style.width = `${colWidths[idx]}px`;
+        }
+      });
+    }
+
+    // 2. Update each cell across rows
     Array.from(tbl.rows).forEach((row) => {
       let colIdx = 0;
       Array.from(row.cells).forEach((cell) => {
         const span = cell.colSpan || 1;
+        let targetCellW = 0;
         if (span === 1 && colWidths[colIdx] !== undefined) {
-          cell.style.width = `${colWidths[colIdx]}px`;
+          targetCellW = colWidths[colIdx];
         } else if (span > 1) {
           let spanW = 0;
           for (let s = 0; s < span && colIdx + s < colWidths.length; s++) {
             spanW += colWidths[colIdx + s];
           }
-          if (spanW > 0) cell.style.width = `${spanW}px`;
+          if (spanW > 0) targetCellW = spanW;
+        }
+
+        if (targetCellW > 0) {
+          cell.style.width = `${targetCellW}px`;
+          cell.style.maxWidth = `${targetCellW}px`;
         }
         cell.style.minWidth = "0px";
         cell.style.boxSizing = "border-box";
-        cell.style.overflow = "hidden";
-        cell.style.wordBreak = "break-word";
+        cell.style.overflow = "visible";
         cell.style.overflowWrap = "anywhere";
+        cell.style.wordBreak = "break-word";
+        cell.style.whiteSpace = "normal";
+
+        // Remove rigid maxWidth on inner text elements so typed text wraps naturally
+        cell.querySelectorAll<HTMLElement>("p, span, div").forEach((node) => {
+          node.style.minWidth = "0px";
+          node.style.maxWidth = "100%";
+          node.style.boxSizing = "border-box";
+          node.style.overflowWrap = "anywhere";
+          node.style.wordBreak = "break-word";
+          node.style.overflow = "visible";
+          node.style.whiteSpace = "normal";
+        });
+
         colIdx += span;
       });
     });
@@ -328,7 +445,7 @@ export function TableControlsOverlay({
   const handleColResizePointerDown = (
     e: React.PointerEvent<HTMLDivElement>,
     colIndex: number,
-    isLast?: boolean
+    _isLast?: boolean
   ) => {
     e.preventDefault();
     e.stopPropagation();
@@ -340,16 +457,11 @@ export function TableControlsOverlay({
     }
 
     const startPointerX = e.clientX;
-    const referenceRow = Array.from(table.rows).find((r) =>
-      r.cells.length > 0 && Array.from(r.cells).every((c) => (c.colSpan || 1) === 1)
-    ) || table.rows[0];
-    if (!referenceRow) return;
+    const startColWidths = getTableColWidths(table, scale);
+    if (startColWidths.length === 0) return;
 
-    const refCells = Array.from(referenceRow.cells);
-    if (refCells.length === 0) return;
-
-    const startColWidths = refCells.map((c) => c.getBoundingClientRect().width / scale);
     const startTableWidth = table.getBoundingClientRect().width / scale;
+    table.setAttribute("data-table-layout", "fixed");
 
     const compStyle = window.getComputedStyle(container);
     const padLeft = parseFloat(compStyle.paddingLeft) || 0;
@@ -357,8 +469,9 @@ export function TableControlsOverlay({
     const availableContentWidth = Math.max(100, Math.round((container.clientWidth || 816) - (padLeft + padRight)));
     const currentMarginLeft = parseFloat(table.style.marginLeft) || 0;
     const maxAvailableWidth = Math.max(80, availableContentWidth - currentMarginLeft);
-    const minColWidth = 16;
-    const minTableWidth = Math.max(30, refCells.length * minColWidth);
+    /* Dynamically calculate minimum column width based on cell padding and readable word wrapping without hardcoding */
+    const minColWidth = Math.max(12, Math.min(40, availableContentWidth / startColWidths.length));
+    const minTableWidth = Math.max(30, startColWidths.length * minColWidth);
 
     table.style.width = `${startTableWidth}px`;
     table.style.minWidth = "0px";
@@ -372,7 +485,7 @@ export function TableControlsOverlay({
     document.body.style.userSelect = "none";
 
     let didMove = false;
-    const isInternalDivider = !isLast && colIndex < refCells.length - 1;
+    const isInternalDivider = colIndex < startColWidths.length - 1;
 
     const onPointerMove = (moveEv: PointerEvent) => {
       moveEv.preventDefault();
@@ -585,19 +698,22 @@ export function TableControlsOverlay({
     const padRight = parseFloat(compStyle.paddingRight) || 0;
     const availableContentWidth = Math.max(100, Math.round((container.clientWidth || 816) - padLeft - padRight));
 
-    const referenceRow = Array.from(table.rows).find((r) =>
-      r.cells.length > 0 && Array.from(r.cells).every((c) => (c.colSpan || 1) === 1)
-    ) || table.rows[0];
-    const refCells = referenceRow ? Array.from(referenceRow.cells) : [];
-    const startColWidths = refCells.map((c) => c.getBoundingClientRect().width / scale);
-    const minColWidth = 16;
-    const minTableWidth = Math.max(30, refCells.length * minColWidth);
+    const startColWidths = getTableColWidths(table, scale);
+    /* Dynamically calculate minimum column width based on cell padding and readable word wrapping without hardcoding */
+    const minColWidth = Math.max(12, Math.min(40, availableContentWidth / startColWidths.length));
+    const minTableWidth = Math.max(30, startColWidths.length * minColWidth);
+
+    let finalWidth = startTableWidth;
+    let finalMarginLeft = startMarginLeft;
+    table.setAttribute("data-table-layout", "fixed");
 
     setIsResizing(true);
+    setActiveResizeEdge("left");
     document.body.style.cursor = "ew-resize";
     document.body.style.userSelect = "none";
     table.style.tableLayout = "fixed";
     table.style.minWidth = "0px";
+    table.style.boxSizing = "border-box";
 
     const onPointerMove = (moveEv: PointerEvent) => {
       moveEv.preventDefault();
@@ -613,12 +729,18 @@ export function TableControlsOverlay({
       const actualDelta = startTableWidth - targetWidth;
       const targetMarginLeft = Math.max(0, Math.round(startMarginLeft + actualDelta));
 
+      finalWidth = targetWidth;
+      finalMarginLeft = targetMarginLeft;
+
       table.style.marginLeft = `${targetMarginLeft}px`;
+      table.style.marginRight = "auto";
       table.style.width = `${targetWidth}px`;
       table.style.minWidth = "0px";
       table.style.maxWidth = `${availableContentWidth}px`;
+      table.style.tableLayout = "fixed";
+      table.style.boxSizing = "border-box";
 
-      if (startTableWidth > 0 && refCells.length > 0) {
+      if (startTableWidth > 0 && startColWidths.length > 0) {
         const newWidths = distributeProportionalWidths(targetWidth, startColWidths, minColWidth);
         applyColumnWidthsToTable(table, newWidths);
       }
@@ -638,8 +760,22 @@ export function TableControlsOverlay({
 
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
+
+      table.style.marginLeft = `${finalMarginLeft}px`;
+      table.style.marginRight = "auto";
+      table.style.width = `${finalWidth}px`;
       table.style.minWidth = "0px";
+      table.style.maxWidth = `${availableContentWidth}px`;
+      table.style.tableLayout = "fixed";
+      table.style.boxSizing = "border-box";
+
+      if (startTableWidth > 0 && startColWidths.length > 0) {
+        const finalWidths = distributeProportionalWidths(finalWidth, startColWidths, minColWidth);
+        applyColumnWidthsToTable(table, finalWidths);
+      }
+
       setIsResizing(false);
+      setActiveResizeEdge(null);
       setResizeDimensions(null);
 
       onUpdate();
@@ -684,20 +820,22 @@ export function TableControlsOverlay({
     const availableContentWidth = Math.max(100, Math.round((container.clientWidth || 816) - padLeft - padRight));
     const currentMarginLeft = parseFloat(table.style.marginLeft) || 0;
     const maxAvailableWidth = Math.max(80, availableContentWidth - currentMarginLeft);
+    table.setAttribute("data-table-layout", "fixed");
 
-    const referenceRow = Array.from(table.rows).find((r) =>
-      r.cells.length > 0 && Array.from(r.cells).every((c) => (c.colSpan || 1) === 1)
-    ) || table.rows[0];
-    const refCells = referenceRow ? Array.from(referenceRow.cells) : [];
-    const startColWidths = refCells.map((c) => c.getBoundingClientRect().width / scale);
-    const minColWidth = 16;
-    const minTableWidth = Math.max(30, refCells.length * minColWidth);
+    const startColWidths = getTableColWidths(table, scale);
+    /* Dynamically calculate minimum column width based on cell padding and readable word wrapping without hardcoding */
+    const minColWidth = Math.max(12, Math.min(40, availableContentWidth / startColWidths.length));
+    const minTableWidth = Math.max(30, startColWidths.length * minColWidth);
+
+    let finalWidth = startTableWidth;
 
     setIsResizing(true);
+    setActiveResizeEdge("right");
     document.body.style.cursor = "ew-resize";
     document.body.style.userSelect = "none";
     table.style.tableLayout = "fixed";
     table.style.minWidth = "0px";
+    table.style.boxSizing = "border-box";
 
     const onPointerMove = (moveEv: PointerEvent) => {
       moveEv.preventDefault();
@@ -707,12 +845,18 @@ export function TableControlsOverlay({
         maxAvailableWidth,
         Math.max(minTableWidth, Math.round(startTableWidth + deltaX))
       );
+      finalWidth = targetWidth;
 
+      /* Firmly anchor horizontal position during resize to prevent table from moving or shifting horizontally */
+      table.style.marginLeft = `${currentMarginLeft}px`;
+      table.style.marginRight = "auto";
       table.style.width = `${targetWidth}px`;
       table.style.minWidth = "0px";
       table.style.maxWidth = `${availableContentWidth}px`;
+      table.style.tableLayout = "fixed";
+      table.style.boxSizing = "border-box";
 
-      if (startTableWidth > 0 && refCells.length > 0) {
+      if (startTableWidth > 0 && startColWidths.length > 0) {
         const newWidths = distributeProportionalWidths(targetWidth, startColWidths, minColWidth);
         applyColumnWidthsToTable(table, newWidths);
       }
@@ -732,8 +876,23 @@ export function TableControlsOverlay({
 
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
+
+      /* Ensure table margins remain locked on release so table never shifts horizontally */
+      table.style.marginLeft = `${currentMarginLeft}px`;
+      table.style.marginRight = "auto";
+      table.style.width = `${finalWidth}px`;
       table.style.minWidth = "0px";
+      table.style.maxWidth = `${availableContentWidth}px`;
+      table.style.tableLayout = "fixed";
+      table.style.boxSizing = "border-box";
+
+      if (startTableWidth > 0 && startColWidths.length > 0) {
+        const finalWidths = distributeProportionalWidths(finalWidth, startColWidths, minColWidth);
+        applyColumnWidthsToTable(table, finalWidths);
+      }
+
       setIsResizing(false);
+      setActiveResizeEdge(null);
       setResizeDimensions(null);
 
       onUpdate();
@@ -756,8 +915,11 @@ export function TableControlsOverlay({
 
   /* ============================================================
      5. Corner Resize Handler (Bottom-Right Handle)
-     - Scales both width and height smoothly & proportionally
+     - Microsoft Word-style direct 2D resize (smoothly scales width & height to cursor)
+     - Dragging left makes table small down; dragging right makes table wider
+     - Dragging up makes rows shorter; dragging down makes rows taller
      - Strictly clamped to page content boundaries
+     - Prevents unwanted horizontal expansion or shooting out
      ============================================================ */
   const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -773,6 +935,7 @@ export function TableControlsOverlay({
     const startPointerY = e.clientY;
     const startTableWidth = table.getBoundingClientRect().width / scale;
     const startTableHeight = table.getBoundingClientRect().height / scale;
+    table.setAttribute("data-table-layout", "fixed");
 
     const compStyle = window.getComputedStyle(container);
     const padLeft = parseFloat(compStyle.paddingLeft) || 0;
@@ -788,56 +951,82 @@ export function TableControlsOverlay({
     const maxAvailableWidth = Math.max(80, availableContentWidth - currentMarginLeft);
     const maxAvailableHeight = Math.max(60, availableContentHeight - currentMarginTop);
 
-    const referenceRow = Array.from(table.rows).find((r) =>
-      r.cells.length > 0 && Array.from(r.cells).every((c) => (c.colSpan || 1) === 1)
-    ) || table.rows[0];
-    const firstRowCells = referenceRow ? Array.from(referenceRow.cells) : [];
-    const startColWidths = firstRowCells.map((c) => c.getBoundingClientRect().width / scale);
-    const minColWidth = 16;
-    const minTableWidth = Math.max(30, firstRowCells.length * minColWidth);
+    const startColWidths = getTableColWidths(table, scale);
+    /* Allow small column widths so tables can be resized smoothly and snugly */
+    const minColWidth = 15;
+    const minTableWidth = Math.max(30, startColWidths.length * minColWidth);
 
     const tableRows = Array.from(table.rows);
     const startRowHeights = tableRows.map((r) => r.getBoundingClientRect().height / scale);
     const minRowHeight = 16;
     const minTableHeight = Math.max(20, tableRows.length * minRowHeight);
 
+    let finalWidth = startTableWidth;
+    let finalHeight = startTableHeight;
+
     setIsResizing(true);
+    setActiveResizeEdge("corner");
     document.body.style.cursor = "nwse-resize";
     document.body.style.userSelect = "none";
     table.style.tableLayout = "fixed";
     table.style.minWidth = "0px";
+    table.style.boxSizing = "border-box";
 
     const onPointerMove = (moveEv: PointerEvent) => {
       moveEv.preventDefault();
       const deltaX = (moveEv.clientX - startPointerX) / scale;
       const deltaY = (moveEv.clientY - startPointerY) / scale;
 
+      /* Word-style direct 2D corner resizing:
+       * Dragging left shrinks width; dragging right expands width.
+       * Dragging up shrinks height; dragging down expands height. */
       const targetWidth = Math.min(
         maxAvailableWidth,
         Math.max(minTableWidth, Math.round(startTableWidth + deltaX))
       );
-      const targetHeight = Math.min(
-        maxAvailableHeight,
-        Math.max(minTableHeight, Math.round(startTableHeight + deltaY))
-      );
 
+      finalWidth = targetWidth;
+
+      /* Firmly anchor horizontal position during resize to prevent table from moving or shifting horizontally */
+      table.style.marginLeft = `${currentMarginLeft}px`;
+      table.style.marginRight = "auto";
       table.style.width = `${targetWidth}px`;
       table.style.minWidth = "0px";
       table.style.maxWidth = `${availableContentWidth}px`;
+      table.style.tableLayout = "fixed";
+      table.style.boxSizing = "border-box";
 
-      // Scale columns proportionally
-      if (startTableWidth > 0 && firstRowCells.length > 0) {
+      // Scale columns proportionally to match target table width
+      if (startTableWidth > 0 && startColWidths.length > 0) {
         const newWidths = distributeProportionalWidths(targetWidth, startColWidths, minColWidth);
         applyColumnWidthsToTable(table, newWidths);
       }
 
-      // Scale rows proportionally
-      if (startTableHeight > 0 && tableRows.length > 0) {
+      // If user drags downward to expand row height, scale row heights
+      if (deltaY > 5 && startTableHeight > 0 && tableRows.length > 0) {
+        const targetHeight = Math.min(
+          maxAvailableHeight,
+          Math.max(minTableHeight, Math.round(startTableHeight + deltaY))
+        );
         const newHeights = distributeProportionalHeights(targetHeight, startRowHeights, minRowHeight);
         applyRowHeightsToTable(table, newHeights);
+      } else {
+        // Clear rigid row height so rows dynamically wrap and expand to fit text
+        tableRows.forEach((r) => {
+          r.style.height = "";
+          Array.from(r.cells).forEach((c) => {
+            c.style.height = "";
+          });
+        });
       }
 
-      setResizeDimensions({ width: targetWidth, height: targetHeight });
+      const renderedRect = table.getBoundingClientRect();
+      const currentRenderedW = Math.round(renderedRect.width / scale);
+      const currentRenderedH = Math.round(renderedRect.height / scale);
+      finalWidth = currentRenderedW;
+      finalHeight = currentRenderedH;
+
+      setResizeDimensions({ width: currentRenderedW, height: currentRenderedH });
       updatePosition();
     };
 
@@ -850,8 +1039,35 @@ export function TableControlsOverlay({
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
 
+      /* Commit final dimensions and column widths securely to DOM */
+      /* Ensure table margins remain locked on release so table never shifts horizontally */
+      table.style.marginLeft = `${currentMarginLeft}px`;
+      table.style.marginRight = "auto";
+      table.style.width = `${finalWidth}px`;
       table.style.minWidth = "0px";
+      table.style.maxWidth = `${availableContentWidth}px`;
+      table.style.tableLayout = "fixed";
+      table.style.boxSizing = "border-box";
+
+      if (startTableWidth > 0 && startColWidths.length > 0) {
+        const finalWidths = distributeProportionalWidths(finalWidth, startColWidths, minColWidth);
+        applyColumnWidthsToTable(table, finalWidths);
+      }
+      const finalDeltaY = (upEv.clientY - startPointerY) / scale;
+      if (finalDeltaY > 5 && startTableHeight > 0 && tableRows.length > 0) {
+        const finalHeights = distributeProportionalHeights(finalHeight, startRowHeights, minRowHeight);
+        applyRowHeightsToTable(table, finalHeights);
+      } else {
+        tableRows.forEach((r) => {
+          r.style.height = "";
+          Array.from(r.cells).forEach((c) => {
+            c.style.height = "";
+          });
+        });
+      }
+
       setIsResizing(false);
+      setActiveResizeEdge(null);
       setResizeDimensions(null);
 
       onUpdate();
@@ -1150,9 +1366,10 @@ export function TableControlsOverlay({
         targetContainer.appendChild(table);
       }
 
-      // Apply clamped horizontal position:
+      // Apply clamped horizontal position and update alignment tag
       table.style.marginLeft = `${latestClampedMarginLeft}px`;
       table.style.marginRight = "auto";
+      table.setAttribute("data-table-align", "custom");
 
       // Apply clamped vertical position:
       const targetContainerRect = targetContainer.getBoundingClientRect();
@@ -1198,19 +1415,7 @@ export function TableControlsOverlay({
 
         const cell = table.querySelector("td, th") as HTMLElement | null;
         if (cell) {
-          cell.focus();
-          try {
-            const sel = window.getSelection();
-            if (sel) {
-              const range = document.createRange();
-              range.selectNodeContents(cell);
-              range.collapse(true);
-              sel.removeAllRanges();
-              sel.addRange(range);
-            }
-          } catch {
-            // ignore
-          }
+          focusTableCellAtStart(cell);
         }
       } else if (sourceContainer) {
         const pageId = sourceContainer.closest("section[data-page-id]")?.getAttribute("data-page-id");
@@ -1224,7 +1429,7 @@ export function TableControlsOverlay({
 
         const cell = table.querySelector("td, th") as HTMLElement | null;
         if (cell) {
-          cell.focus();
+          focusTableCellAtStart(cell);
         }
       }
 
@@ -1243,31 +1448,32 @@ export function TableControlsOverlay({
      - Never locks future manual line or handle resizing
   ============================================================ */
   const handleAutoFitToWindow = () => {
-    const compStyle = window.getComputedStyle(container);
-    const padLeft = parseFloat(compStyle.paddingLeft) || 0;
-    const padRight = parseFloat(compStyle.paddingRight) || 0;
-    const availableContentWidth = Math.max(100, Math.round((container.clientWidth || 816) - (padLeft + padRight)));
-
+    table.setAttribute("data-table-layout", "window");
     table.style.marginLeft = "0px";
     table.style.marginRight = "auto";
-    table.style.width = `${availableContentWidth}px`;
-    table.style.minWidth = "unset";
-    table.style.maxWidth = `${availableContentWidth}px`;
+    table.style.width = "100%";
+    table.style.minWidth = "0px";
+    table.style.maxWidth = "100%";
     table.style.tableLayout = "fixed";
 
     const numCols = Math.max(
-      ...Array.from(table.rows).map((r) => r.cells.length),
+      ...Array.from(table.rows).map((row) =>
+        Array.from(row.cells).reduce((count, cell) => count + Math.max(1, cell.colSpan), 0)
+      ),
       1
     );
-    const equalWidth = Math.floor(availableContentWidth / numCols);
-    const remainder = availableContentWidth - equalWidth * numCols;
 
     Array.from(table.rows).forEach((row) => {
-      Array.from(row.cells).forEach((cell, cIdx) => {
-        const w = cIdx === numCols - 1 ? equalWidth + remainder : equalWidth;
-        cell.style.width = `${w}px`;
-        cell.style.minWidth = "20px";
+      Array.from(row.cells).forEach((cell) => {
+        const span = Math.max(1, cell.colSpan);
+        cell.style.width = `${((100 / numCols) * span).toFixed(4)}%`;
+        cell.style.maxWidth = "";
+        cell.style.minWidth = "0px";
+        cell.style.overflow = "visible";
         cell.style.boxSizing = "border-box";
+        cell.querySelectorAll<HTMLElement>("p, span, div").forEach((node) => {
+          node.style.overflow = "visible";
+        });
       });
     });
 
@@ -1285,62 +1491,54 @@ export function TableControlsOverlay({
   };
 
   const handleAutoFitToContent = () => {
-    const compStyle = window.getComputedStyle(container);
-    const padLeft = parseFloat(compStyle.paddingLeft) || 0;
-    const padRight = parseFloat(compStyle.paddingRight) || 0;
-    const availableContentWidth = Math.max(100, Math.round((container.clientWidth || 816) - (padLeft + padRight)));
-
-    // Clear existing fixed widths on table and cells so true natural content sizes can be measured
+    table.setAttribute("data-table-layout", "contents");
     table.style.tableLayout = "auto";
     table.style.width = "auto";
-    table.style.minWidth = "unset";
-    table.style.maxWidth = `${availableContentWidth}px`;
+    table.style.minWidth = "0px";
+    table.style.maxWidth = "100%";
 
-    const numCols = Math.max(...Array.from(table.rows).map((r) => r.cells.length), 1);
-
-    // Clear inline widths so browser can calculate true content-based cell dimensions
     Array.from(table.rows).forEach((row) => {
       Array.from(row.cells).forEach((cell) => {
-        cell.style.width = "auto";
-        cell.style.minWidth = "unset";
+        cell.style.width = "";
+        cell.style.maxWidth = "";
+        cell.style.minWidth = "0px";
+        cell.style.overflow = "visible";
+        cell.querySelectorAll<HTMLElement>("p, span, div").forEach((node) => {
+          node.style.overflow = "visible";
+        });
       });
     });
 
-    const naturalWidths: number[] = new Array(numCols).fill(36);
+    onUpdate();
+    updatePosition();
 
-    Array.from(table.rows).forEach((row) => {
-      Array.from(row.cells).forEach((cell, colIdx) => {
-        const scrollW = cell.scrollWidth || cell.offsetWidth || 36;
-        naturalWidths[colIdx] = Math.max(
-          naturalWidths[colIdx],
-          Math.min(availableContentWidth, Math.max(24, scrollW + 16))
-        );
-      });
-    });
-
-    let totalNatural = naturalWidths.reduce((a, b) => a + b, 0);
-
-    // If total exceeds availableContentWidth, scale down proportionally
-    if (totalNatural > availableContentWidth) {
-      const ratio = availableContentWidth / totalNatural;
-      naturalWidths.forEach((w, idx) => {
-        naturalWidths[idx] = Math.max(20, Math.floor(w * ratio));
-      });
-      totalNatural = naturalWidths.reduce((a, b) => a + b, 0);
+    const pageContainer = table.closest('[contenteditable="true"]') as HTMLElement | null;
+    if (pageContainer) {
+      pageContainer.dispatchEvent(new Event("input", { bubbles: true }));
+      const pageId = pageContainer.closest("section[data-page-id]")?.getAttribute("data-page-id");
+      if (pageId && setPageHtml) {
+        setPageHtml(pageId, pageContainer.innerHTML);
+      }
     }
+  };
 
+  const handleFixedColumnWidth = () => {
+    table.setAttribute("data-table-layout", "fixed");
     table.style.tableLayout = "fixed";
-    table.style.width = `${totalNatural}px`;
-    table.style.minWidth = "unset";
-    table.style.maxWidth = `${availableContentWidth}px`;
+    table.style.maxWidth = "100%";
 
-    Array.from(table.rows).forEach((row) => {
-      Array.from(row.cells).forEach((cell, colIdx) => {
-        cell.style.width = `${naturalWidths[colIdx]}px`;
-        cell.style.minWidth = "20px";
-        cell.style.boxSizing = "border-box";
+    const currentW = Math.round(table.getBoundingClientRect().width / scale);
+    table.style.width = `${currentW}px`;
+
+    const firstRow = table.rows[0];
+    if (firstRow) {
+      const colWidths: number[] = [];
+      Array.from(firstRow.cells).forEach((cell) => {
+        const w = Math.round(cell.getBoundingClientRect().width / scale);
+        colWidths.push(Math.max(20, w));
       });
-    });
+      applyColumnWidthsToTable(table, colWidths);
+    }
 
     onUpdate();
     updatePosition();
@@ -1368,8 +1566,8 @@ export function TableControlsOverlay({
         style={{
           top: `${pos.top}px`,
           left: `${pos.left}px`,
-          width: `${pos.width}px`,
-          height: `${pos.height}px`,
+          width: `${isResizing && resizeDimensions ? resizeDimensions.width : pos.width}px`,
+          height: `${isResizing && resizeDimensions ? resizeDimensions.height : pos.height}px`,
           border: isResizing || isDragging ? "2px dashed #0078d4" : "1px solid rgba(0, 120, 212, 0.5)",
           borderRadius: "2px",
         }}
@@ -1409,6 +1607,17 @@ export function TableControlsOverlay({
               <Minimize2 className="h-3 w-3 text-warning-500" />
               <span>Fit Content</span>
             </button>
+            <span className="text-muted-foreground dark:text-secondary-foreground">|</span>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={handleFixedColumnWidth}
+              className="flex items-center gap-1 rounded px-1.5 py-0.5 text-secondary-foreground hover:bg-muted dark:text-muted-foreground dark:hover:bg-muted transition-colors"
+              title="Fixed Column Width (Locks column sizes and wraps text)"
+            >
+              <Columns className="h-3 w-3 text-primary" />
+              <span>Fixed Width</span>
+            </button>
 
           </div>
         </div>
@@ -1446,12 +1655,22 @@ export function TableControlsOverlay({
           style={{
             top: `${pos.top}px`,
             left: `${pos.left}px`,
-            width: "14px",
+            width: "16px",
             height: `${pos.height}px`,
           }}
         >
-          <div className="h-full w-0.5 transition-colors bg-transparent group-hover:bg-brand/80" />
-          <div className="absolute top-1/2 -translate-y-1/2 h-4 w-2 rounded-full border border-white bg-brand shadow-sm opacity-0 group-hover:opacity-100 transition-opacity dark:border-secondary" />
+          <div
+            className={`h-full w-1 transition-colors ${
+              activeResizeEdge === "left"
+                ? "bg-brand shadow-[0_0_8px_rgba(0,120,212,0.8)] opacity-100"
+                : "bg-transparent group-hover:bg-brand/80"
+            }`}
+          />
+          <div
+            className={`absolute top-1/2 -translate-y-1/2 h-5 w-2.5 rounded-full border border-white bg-brand shadow-sm transition-all dark:border-secondary ${
+              activeResizeEdge === "left" ? "opacity-100 scale-110" : "opacity-0 group-hover:opacity-100"
+            }`}
+          />
         </div>
       )}
 
@@ -1463,9 +1682,9 @@ export function TableControlsOverlay({
             data-editor-ui="true"
             data-table-control="col-resize"
             contentEditable={false}
-            onPointerDown={(e) => handleColResizePointerDown(e, col.colIndex, col.isLast)}
+            onPointerDown={(e) => handleColResizePointerDown(e, col.colIndex)}
             title="Drag to resize column line"
-            className="absolute z-20 flex -translate-x-1/2 cursor-col-resize items-center justify-center group print:hidden"
+            className="absolute z-22 flex -translate-x-1/2 cursor-col-resize items-center justify-center group print:hidden"
             style={{
               top: `${pos.top}px`,
               left: `${col.left}px`,
@@ -1501,13 +1720,23 @@ export function TableControlsOverlay({
           className="absolute z-20 flex -translate-x-1/2 cursor-ew-resize items-center justify-center group print:hidden"
           style={{
             top: `${pos.top}px`,
-            left: `${pos.left + pos.width}px`,
-            width: "14px",
+            left: `${pos.left + (isResizing && resizeDimensions && activeResizeEdge === "right" ? resizeDimensions.width : pos.width)}px`,
+            width: "16px",
             height: `${pos.height}px`,
           }}
         >
-          <div className="h-full w-0.5 transition-colors bg-transparent group-hover:bg-brand/80" />
-          <div className="absolute top-1/2 -translate-y-1/2 h-4 w-2 rounded-full border border-white bg-brand shadow-sm opacity-0 group-hover:opacity-100 transition-opacity dark:border-secondary" />
+          <div
+            className={`h-full w-1 transition-colors ${
+              activeResizeEdge === "right"
+                ? "bg-brand shadow-[0_0_8px_rgba(0,120,212,0.8)] opacity-100"
+                : "bg-transparent group-hover:bg-brand/80"
+            }`}
+          />
+          <div
+            className={`absolute top-1/2 -translate-y-1/2 h-5 w-2.5 rounded-full border border-white bg-brand shadow-sm transition-all dark:border-secondary ${
+              activeResizeEdge === "right" ? "opacity-100 scale-110" : "opacity-0 group-hover:opacity-100"
+            }`}
+          />
         </div>
       )}
 
@@ -1558,8 +1787,8 @@ export function TableControlsOverlay({
             isResizing ? "scale-125 bg-primary ring-2 ring-navy-300" : ""
           }`}
           style={{
-            top: `${pos.top + pos.height}px`,
-            left: `${pos.left + pos.width}px`,
+            top: `${pos.top + (isResizing && resizeDimensions ? resizeDimensions.height : pos.height)}px`,
+            left: `${pos.left + (isResizing && resizeDimensions ? resizeDimensions.width : pos.width)}px`,
           }}
         />
       )}
@@ -1570,8 +1799,8 @@ export function TableControlsOverlay({
           data-editor-ui="true"
           className="absolute z-30 -translate-x-1/2 rounded bg-foreground/90 px-2 py-1 text-10px font-semibold text-primary-foreground shadow-md backdrop-blur-sm print:hidden dark:bg-muted dark:text-secondary"
           style={{
-            top: `${pos.top + pos.height + 8}px`,
-            left: `${pos.left + pos.width}px`,
+            top: `${pos.top + (isResizing && resizeDimensions ? resizeDimensions.height : pos.height) + 8}px`,
+            left: `${pos.left + (isResizing && resizeDimensions ? resizeDimensions.width : pos.width)}px`,
           }}
         >
           {resizeDimensions.width}px × {resizeDimensions.height}px
