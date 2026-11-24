@@ -63,9 +63,9 @@ export function buildCustomTableHTML(config: {
   const baseCellBorder = `border: 1px solid #8a8886;`;
 
   /* Cell style with Word-like word-break: break-word and overflow-wrap: anywhere to ensure text wraps cleanly without pushing table horizontally */
-  const headerCSS = `${baseCellBorder} font-size: ${hSize}; font-weight: 700; padding: 6px 8px; vertical-align: middle; line-height: 1.15; font-family: Calibri, 'Segoe UI', Arial, sans-serif; background-color: #ffffff; box-sizing: border-box; min-width: 0; word-break: break-word; overflow-wrap: anywhere; white-space: normal; ${cellWidth}`;
-  const bodyCSS = `border: 1px solid #a19f9d; font-size: ${tSize}; font-weight: 400; padding: 6px 8px; vertical-align: middle; line-height: 1.15; font-family: Calibri, 'Segoe UI', Arial, sans-serif; box-sizing: border-box; min-width: 0; word-break: break-word; overflow-wrap: anywhere; white-space: normal; ${cellWidth}`;
-  const innerParagraphCSS = `margin: 0; padding: 0; line-height: 1.15; min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; box-sizing: border-box;`;
+  const headerCSS = `${baseCellBorder} font-size: ${hSize}; font-weight: 700; padding: 4px 8px; vertical-align: top; line-height: 1.25; font-family: Calibri, 'Segoe UI', Arial, sans-serif; background-color: #ffffff; box-sizing: border-box; min-width: 0; word-break: break-word; overflow-wrap: anywhere; white-space: normal; ${cellWidth}`;
+  const bodyCSS = `border: 1px solid #a19f9d; font-size: ${tSize}; font-weight: 400; padding: 4px 8px; vertical-align: top; line-height: 1.25; font-family: Calibri, 'Segoe UI', Arial, sans-serif; box-sizing: border-box; min-width: 0; word-break: break-word; overflow-wrap: anywhere; white-space: normal; ${cellWidth}`;
+  const innerParagraphCSS = `margin: 0; padding: 0; line-height: 1.25; min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; box-sizing: border-box;`;
 
   // Headers
   const headerCells = Array.from({ length: columns })

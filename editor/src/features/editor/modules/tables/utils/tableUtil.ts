@@ -41,12 +41,12 @@ export function generateTableHtml(config: TableConfig): string {
    * - max-width: 100% ensures table never extends outside the document writing canvas
    * ------------------------------------------------------------------------- */
   const layoutMode = width === "auto" ? "contents" : width === "100%" || !width ? "window" : "fixed";
-  const styleAttr = `border-collapse: collapse; table-layout: ${layoutMode === "contents" ? "auto" : "fixed"}; width: ${width || "100%"}; margin: 16px 0; margin-left: 0; margin-right: auto; font-size: 10pt; box-sizing: border-box; max-width: 100%;`;
+  const styleAttr = `border-collapse: collapse; table-layout: ${layoutMode === "contents" ? "auto" : "fixed"}; width: ${width || "100%"}; margin: 12px 0; margin-left: 0; margin-right: auto; font-size: 10pt; line-height: 1.25; box-sizing: border-box; max-width: 100%;`;
 
   let html = `<table class="editor-table ${getTableStyleClass(style)}" style="${styleAttr}" data-table="true" data-table-layout="${layoutMode}" border="${bordered ? "1" : "0"}">`;
 
   if (caption && caption.trim()) {
-    html += `<caption style="padding: 6px 0; font-weight: 600; text-align: left; color: #475569;">${caption.trim()}</caption>`;
+    html += `<caption style="padding: 4px 0; font-weight: 600; text-align: left; color: #475569;">${caption.trim()}</caption>`;
   }
 
   /* -------------------------------------------------------------------------
@@ -57,8 +57,8 @@ export function generateTableHtml(config: TableConfig): string {
    * - max-width: ${colWidth}% locks the cell from expanding past its allocated column slice.
    * ------------------------------------------------------------------------- */
   const cellWidthStyle = layoutMode === "contents" ? "" : `width: ${colWidth}%;`;
-  const cellCommonStyle = `${cellWidthStyle} min-width: 0; word-break: break-word; overflow-wrap: anywhere; white-space: normal; box-sizing: border-box; padding: 6px 10px; vertical-align: top; text-align: left;`;
-  const innerParagraphStyle = `margin: 0; padding: 0; line-height: 1.2; min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; box-sizing: border-box;`;
+  const cellCommonStyle = `${cellWidthStyle} min-width: 0; word-break: break-word; overflow-wrap: anywhere; white-space: normal; box-sizing: border-box; padding: 4px 8px; vertical-align: top; text-align: left; line-height: 1.25;`;
+  const innerParagraphStyle = `margin: 0; padding: 0; line-height: 1.25; min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; box-sizing: border-box;`;
 
   html += "<colgroup>";
   for (let c = 0; c < cols; c++) {
@@ -116,9 +116,9 @@ export function generateTemplateTableHtml(template: TableTemplate): string {
       : "#f1f5f9";
   const headerColor = style === "clinical" ? "#ffffff" : "#1e293b";
 
-  const styleAttr = `border-collapse: collapse; table-layout: fixed; width: 100%; margin: 16px 0; margin-left: 0; margin-right: auto; font-size: 10pt; box-sizing: border-box; max-width: 100%;`;
-  const cellCommonStyle = `width: ${colWidth}%; min-width: 0; word-break: break-word; overflow-wrap: anywhere; white-space: normal; box-sizing: border-box; padding: 6px 10px; vertical-align: top; text-align: left;`;
-  const innerParagraphStyle = `margin: 0; padding: 0; line-height: 1.2; min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; box-sizing: border-box;`;
+  const styleAttr = `border-collapse: collapse; table-layout: fixed; width: 100%; margin: 12px 0; margin-left: 0; margin-right: auto; font-size: 10pt; line-height: 1.25; box-sizing: border-box; max-width: 100%;`;
+  const cellCommonStyle = `width: ${colWidth}%; min-width: 0; word-break: break-word; overflow-wrap: anywhere; white-space: normal; box-sizing: border-box; padding: 4px 8px; vertical-align: top; text-align: left; line-height: 1.25;`;
+  const innerParagraphStyle = `margin: 0; padding: 0; line-height: 1.25; min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; box-sizing: border-box;`;
 
   let html = `<table class="editor-table ${getTableStyleClass(style)}" style="${styleAttr}" data-table="true" data-table-layout="window" border="1">`;
   html += "<colgroup>";
