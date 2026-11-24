@@ -39,14 +39,34 @@ const parsePxVal = (v: string | null | undefined): number | null => {
   return null;
 };
 
-// Walk linkToPrevious chain to find the section that actually owns the HF content
-function getSourceSection(model: DocumentModel, sec: SectionModel): SectionModel {
+// Walk headerLinkToPrevious chain to find the section that actually owns the Header content
+function getSourceHeaderSection(model: DocumentModel, sec: SectionModel): SectionModel {
   let curr = sec;
   const idx = model.sections.findIndex((s) => s.id === curr.id);
-  if (idx > 0 && curr.linkToPrevious) {
+  const isLinked = curr.headerLinkToPrevious !== undefined ? curr.headerLinkToPrevious : curr.linkToPrevious;
+  if (idx > 0 && isLinked) {
     for (let i = idx; i >= 0; i--) {
       const s = model.sections[i];
-      if (i === 0 || !s.linkToPrevious) {
+      const sLinked = s.headerLinkToPrevious !== undefined ? s.headerLinkToPrevious : s.linkToPrevious;
+      if (i === 0 || !sLinked) {
+        curr = s;
+        break;
+      }
+    }
+  }
+  return curr;
+}
+
+// Walk footerLinkToPrevious chain to find the section that actually owns the Footer content
+function getSourceFooterSection(model: DocumentModel, sec: SectionModel): SectionModel {
+  let curr = sec;
+  const idx = model.sections.findIndex((s) => s.id === curr.id);
+  const isLinked = curr.footerLinkToPrevious !== undefined ? curr.footerLinkToPrevious : curr.linkToPrevious;
+  if (idx > 0 && isLinked) {
+    for (let i = idx; i >= 0; i--) {
+      const s = model.sections[i];
+      const sLinked = s.footerLinkToPrevious !== undefined ? s.footerLinkToPrevious : s.linkToPrevious;
+      if (i === 0 || !sLinked) {
         curr = s;
         break;
       }
@@ -950,6 +970,7 @@ function parseTableToOpenXML(tableEl: HTMLTableElement, state: ParseState, paren
   const isRight = /margin-left\s*:\s*auto/i.test(st) && !/margin-right\s*:\s*auto/i.test(st);
   const align = isCenter ? "center" : isRight ? "right" : "left";
 
+  const layoutMode = tableEl.getAttribute("data-table-layout") || "window";
   const tblExplicitW = parsePxVal(styles["width"]) ?? parsePxVal(tableEl.getAttribute("width"));
   const targetWidthPx = Math.min(tblExplicitW && tblExplicitW > 10 ? tblExplicitW : parentWidthPx, parentWidthPx);
   const tblWTwips = Math.round(targetWidthPx * 15);
@@ -1044,9 +1065,13 @@ function parseTableToOpenXML(tableEl: HTMLTableElement, state: ParseState, paren
   tblGrid += "</w:tblGrid>";
 
   let tblPr = "";
-  tblPr += `<w:tblW w:w="${tblWTwips}" w:type="dxa"/>`;
+  tblPr += layoutMode === "contents"
+    ? '<w:tblW w:w="0" w:type="auto"/>'
+    : `<w:tblW w:w="${tblWTwips}" w:type="dxa"/>`;
   tblPr += `<w:jc w:val="${align}"/>`;
-  tblPr += '<w:tblLayout w:type="fixed"/>';
+  tblPr += layoutMode === "contents"
+    ? '<w:tblLayout w:type="autofit"/>'
+    : '<w:tblLayout w:type="fixed"/>';
 
   const tblBorders = `<w:tblBorders>
     <w:top w:val="single" w:sz="6" w:space="0" w:color="000000"/>
@@ -1455,15 +1480,16 @@ export async function generateWordDocx(
   });
 
   const sectionHFRels = model.sections.map((sec) => {
-    const src = getSourceSection(model, sec);
+    const srcHeader = getSourceHeaderSection(model, sec);
+    const srcFooter = getSourceFooterSection(model, sec);
     const cw = sectionContentWidthPx(sec);
 
-    const normalH = preprocessHtml(src.headerHtml || src.header || "");
-    const normalF = preprocessHtml(src.footerHtml || src.footer || "");
-    const firstH = sec.differentFirstPage ? preprocessHtml(src.firstHeaderHtml || src.firstHeader || "") : "";
-    const firstF = sec.differentFirstPage ? preprocessHtml(src.firstFooterHtml || src.firstFooter || "") : "";
-    const evenH = sec.differentOddEven ? preprocessHtml(src.evenHeaderHtml || src.evenHeader || "") : "";
-    const evenF = sec.differentOddEven ? preprocessHtml(src.evenFooterHtml || src.evenFooter || "") : "";
+    const normalH = preprocessHtml(srcHeader.headerHtml || srcHeader.header || "");
+    const normalF = preprocessHtml(srcFooter.footerHtml || srcFooter.footer || "");
+    const firstH = sec.differentFirstPage ? preprocessHtml(srcHeader.firstHeaderHtml || srcHeader.firstHeader || "") : "";
+    const firstF = sec.differentFirstPage ? preprocessHtml(srcFooter.firstFooterHtml || srcFooter.firstFooter || "") : "";
+    const evenH = sec.differentOddEven ? preprocessHtml(srcHeader.evenHeaderHtml || srcHeader.evenHeader || "") : "";
+    const evenF = sec.differentOddEven ? preprocessHtml(srcFooter.evenFooterHtml || srcFooter.evenFooter || "") : "";
 
     const result: Record<string, string> = {};
 

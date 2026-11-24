@@ -41,25 +41,37 @@ export function buildCustomTableHTML(config: {
     return captionHtml;
   }
 
+  /* -------------------------------------------------------------------------
+   * TABLE LAYOUT STRATEGY:
+   * - table-layout: fixed strictly enforces column boundaries so text wraps
+   *   down instead of pushing the table or columns horizontally.
+   * - margin-left: 0 and margin-right: auto stably anchors table on the page.
+   * - max-width: 100% and box-sizing: border-box prevent horizontal margin bleed.
+   * ------------------------------------------------------------------------- */
+  const layoutMode = autoFit ? "window" : "contents";
   const widthStyle = autoFit
     ? "width: 100%; table-layout: fixed;"
     : "width: auto; table-layout: auto;";
-  const tableStyle = `border-collapse: collapse; margin: 8px 0; ${widthStyle} margin-left: 0; margin-right: auto;`;
+  const tableStyle = `border-collapse: collapse; margin: 8px 0; ${widthStyle} margin-left: 0; margin-right: auto; max-width: 100%; box-sizing: border-box;`;
 
   const hSize = headingSize === "auto" ? "10pt" : headingSize;
   const tSize = textSize === "auto" ? "10pt" : textSize;
 
-  const cellWidth = `width: ${100 / columns}%;`;
+  // Calculate dynamic column width percentage evenly across columns without hardcoding
+  const colPercent = columns > 0 ? (100 / columns).toFixed(2) : "33.33";
+  const cellWidth = autoFit ? `width: ${colPercent}%; max-width: ${colPercent}%;` : "";
   const baseCellBorder = `border: 1px solid #8a8886;`;
 
-  const headerCSS = `${baseCellBorder} font-size: ${hSize}; font-weight: 700; padding: 6px 8px; vertical-align: middle; line-height: 1.15; font-family: Calibri, 'Segoe UI', Arial, sans-serif; background-color: #ffffffff; box-sizing: border-box; min-width: 0; overflow: hidden; word-break: break-word; overflow-wrap: anywhere; ${cellWidth}`;
-  const bodyCSS = `border: 1px solid #a19f9d; font-size: ${tSize}; font-weight: 400; padding: 6px 8px; vertical-align: middle; line-height: 1.15; font-family: Calibri, 'Segoe UI', Arial, sans-serif; box-sizing: border-box; min-width: 0; overflow: hidden; word-break: break-word; overflow-wrap: anywhere; ${cellWidth}`;
+  /* Cell style with Word-like word-break: break-word and overflow-wrap: anywhere to ensure text wraps cleanly without pushing table horizontally */
+  const headerCSS = `${baseCellBorder} font-size: ${hSize}; font-weight: 700; padding: 6px 8px; vertical-align: middle; line-height: 1.15; font-family: Calibri, 'Segoe UI', Arial, sans-serif; background-color: #ffffff; box-sizing: border-box; min-width: 0; word-break: break-word; overflow-wrap: anywhere; white-space: normal; ${cellWidth}`;
+  const bodyCSS = `border: 1px solid #a19f9d; font-size: ${tSize}; font-weight: 400; padding: 6px 8px; vertical-align: middle; line-height: 1.15; font-family: Calibri, 'Segoe UI', Arial, sans-serif; box-sizing: border-box; min-width: 0; word-break: break-word; overflow-wrap: anywhere; white-space: normal; ${cellWidth}`;
+  const innerParagraphCSS = `margin: 0; padding: 0; line-height: 1.15; min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; box-sizing: border-box;`;
 
   // Headers
   const headerCells = Array.from({ length: columns })
     .map(
       () =>
-        `<th style="${headerCSS}"><p style="margin:0;padding:0;line-height:1.15;"><br/></p></th>`
+        `<th style="${headerCSS}"><p style="${innerParagraphCSS}"><br/></p></th>`
     )
     .join("");
   const theadHtml = `<thead><tr>${headerCells}</tr></thead>`;
@@ -69,13 +81,13 @@ export function buildCustomTableHTML(config: {
   for (let r = 0; r < rows; r++) {
     tbodyHtml += "<tr>";
     for (let c = 0; c < columns; c++) {
-      tbodyHtml += `<td style="${bodyCSS}"><p style="margin:0;padding:0;line-height:1.15;"><br/></p></td>`;
+      tbodyHtml += `<td style="${bodyCSS}"><p style="${innerParagraphCSS}"><br/></p></td>`;
     }
     tbodyHtml += "</tr>";
   }
   tbodyHtml += "</tbody>";
 
-  const tableHtml = `<table class="editor-table editor-table-clinical" data-table="true" style="${tableStyle}">${theadHtml}${tbodyHtml}</table>`;
+  const tableHtml = `<table class="editor-table editor-table-clinical" data-table="true" data-table-layout="${layoutMode}" style="${tableStyle}">${theadHtml}${tbodyHtml}</table>`;
 
   if (titleOption === "with") {
     return `${captionHtml}${tableHtml}<p><br/></p>`;
@@ -92,10 +104,10 @@ export function TableInsertDialog({ open, onClose, onInsert }: TableInsertDialog
   const [headingSize, setHeadingSize] = useState<string>("auto");
   const [textSize, setTextSize] = useState<string>("auto");
   const [titleOption, setTitleOption] = useState<"with" | "without" | "only">("with");
-  const [rows, setRows] = useState<number>(5);
-  const [rowText, setRowText] = useState<string>("5");
-  const [columns, setColumns] = useState<number>(4);
-  const [colText, setColText] = useState<string>("4");
+  const [rows, setRows] = useState<number>(2);
+  const [rowText, setRowText] = useState<string>("2");
+  const [columns, setColumns] = useState<number>(2);
+  const [colText, setColText] = useState<string>("2");
   const [autoFit, setAutoFit] = useState<boolean>(true);
 
   if (!open) return null;
@@ -206,6 +218,26 @@ export function TableInsertDialog({ open, onClose, onInsert }: TableInsertDialog
         if (pageId && setPageHtml) {
           setPageHtml(pageId, editable.innerHTML);
         }
+
+        /* Put the caret at the start of the first cell and activate the table. */
+        setTimeout(() => {
+          const tables = editable.querySelectorAll("table");
+          const lastTable = tables[tables.length - 1];
+          if (lastTable) {
+            const firstCell = lastTable.querySelector("td, th") as HTMLTableCellElement | null;
+            if (firstCell) {
+              const target = firstCell.querySelector("p") || firstCell;
+              editable.focus();
+              const range = document.createRange();
+              range.selectNodeContents(target);
+              range.collapse(true);
+              const selection = window.getSelection();
+              selection?.removeAllRanges();
+              selection?.addRange(range);
+              firstCell.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+            }
+          }
+        }, 50);
       } else if (insertHTML) {
         insertHTML(html);
       }
@@ -437,7 +469,8 @@ export function TableInsertDialog({ open, onClose, onInsert }: TableInsertDialog
                       className="border-collapse text-foreground dark:text-muted-foreground font-sans"
                       style={{
                         width: autoFit ? "100%" : "auto",
-                        minWidth: autoFit ? "100%" : "60%",
+                        minWidth: 0,
+                        tableLayout: "fixed",
                       }}
                     >
                       <thead>

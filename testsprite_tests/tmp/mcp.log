@@ -1,0 +1,6 @@
+{"timestamp":"2026-11-24T07:13:26.887Z","level":"info","message":"Tool invocation started","correlationId":"e734d260-52b7-47a8-8578-f9dc53cdafe9","tool":"testsprite_check_account_info"}
+{"timestamp":"2026-11-24T07:13:28.589Z","level":"info","message":"Tool invocation completed","correlationId":"e734d260-52b7-47a8-8578-f9dc53cdafe9","tool":"testsprite_check_account_info"}
+{"timestamp":"2026-11-24T07:14:30.836Z","level":"info","message":"Tool invocation started","correlationId":"061020f8-45e2-49b5-9789-2ff987e7a05d","tool":"testsprite_generate_code_summary"}
+{"timestamp":"2026-11-24T07:14:31.791Z","level":"debug","message":"Code analyze params","correlationId":"061020f8-45e2-49b5-9789-2ff987e7a05d","tool":"testsprite_generate_code_summary","context":{"projectRootPath":"d:\\editor-testing-\\editor"}}
+{"timestamp":"2026-11-24T07:14:31.812Z","level":"info","message":"Tool invocation completed","correlationId":"061020f8-45e2-49b5-9789-2ff987e7a05d","tool":"testsprite_generate_code_summary"}
+{"timestamp":"2026-11-24T07:14:31.807Z","level":"info","message":"Scope determined","correlationId":"061020f8-45e2-49b5-9789-2ff987e7a05d","tool":"testsprite_generate_code_summary","context":{"scope":"codebase","type":"frontend"}}

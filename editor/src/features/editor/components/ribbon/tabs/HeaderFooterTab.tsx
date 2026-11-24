@@ -6,11 +6,18 @@
  * large command buttons with authentic Office-style icons, and bottom group labels.
  */
 
-import { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   ChevronDown,
   X,
+  Bold,
+  Italic,
+  Underline,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
 } from "lucide-react";
+import { useEditor } from "@/features/editor/context/EditorContext";
 import { useDocumentModel, type SectionModel } from "@/features/editor/store/documentModel";
 import { useHeaderFooter, type HFUnit } from "@/features/editor/modules/document/context/HeaderFooterContext";
 import {
@@ -21,9 +28,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   DropdownMenuSeparator,
 } from "@/shared/components/ui/dropdown-menu";
@@ -61,13 +65,9 @@ function WordHeaderIcon({ className = "w-7 h-7" }: { className?: string }) {
           <stop offset="100%" stopColor="#e65100" />
         </linearGradient>
       </defs>
-      {/* Paper Sheet */}
       <rect x="5" y="3" width="22" height="26" rx="1.5" fill="#ffffff" stroke="#94a3b8" strokeWidth="1.2" filter="url(#docShadow)" />
-      {/* Folded Top-Right Corner Accent */}
       <path d="M22 3L27 8H23.5C22.7 8 22 7.3 22 6.5V3Z" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="0.8" />
-      {/* Bold Orange Header Bar */}
       <rect x="7.5" y="5.5" width="13.5" height="4.5" rx="0.8" fill="url(#headerGrad)" stroke="#c2410c" strokeWidth="0.6" />
-      {/* Document Body Text Lines */}
       <line x1="8" y1="13.5" x2="24" y2="13.5" stroke="#94a3b8" strokeWidth="1.4" strokeLinecap="round" />
       <line x1="8" y1="17.5" x2="24" y2="17.5" stroke="#cbd5e1" strokeWidth="1.2" strokeLinecap="round" />
       <line x1="8" y1="21.5" x2="20" y2="21.5" stroke="#cbd5e1" strokeWidth="1.2" strokeLinecap="round" />
@@ -86,36 +86,13 @@ function WordFooterIcon({ className = "w-7 h-7" }: { className?: string }) {
           <stop offset="100%" stopColor="#e65100" />
         </linearGradient>
       </defs>
-      {/* Paper Sheet */}
       <rect x="5" y="3" width="22" height="26" rx="1.5" fill="#ffffff" stroke="#94a3b8" strokeWidth="1.2" />
-      {/* Folded Top-Right Corner */}
       <path d="M22 3L27 8H23.5C22.7 8 22 7.3 22 6.5V3Z" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="0.8" />
-      {/* Document Body Text Lines */}
       <line x1="8" y1="7.5" x2="19" y2="7.5" stroke="#94a3b8" strokeWidth="1.4" strokeLinecap="round" />
       <line x1="8" y1="11.5" x2="24" y2="11.5" stroke="#cbd5e1" strokeWidth="1.2" strokeLinecap="round" />
       <line x1="8" y1="15.5" x2="24" y2="15.5" stroke="#cbd5e1" strokeWidth="1.2" strokeLinecap="round" />
       <line x1="8" y1="19.5" x2="18" y2="19.5" stroke="#cbd5e1" strokeWidth="1.2" strokeLinecap="round" />
-      {/* Bold Orange Footer Bar */}
       <rect x="7.5" y="22.5" width="17" height="4.5" rx="0.8" fill="url(#footerGrad)" stroke="#c2410c" strokeWidth="0.6" />
-    </svg>
-  );
-}
-
-/** 3. Word Page Number Icon: Document page with # tag at bottom */
-function WordPageNumberIcon({ className = "w-7 h-7" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 32 32" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
-      <rect x="5" y="3" width="22" height="26" rx="1.5" fill="#ffffff" stroke="#94a3b8" strokeWidth="1.2" />
-      <path d="M22 3L27 8H23.5C22.7 8 22 7.3 22 6.5V3Z" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="0.8" />
-      {/* Text Lines */}
-      <line x1="8" y1="7.5" x2="19" y2="7.5" stroke="#94a3b8" strokeWidth="1.4" strokeLinecap="round" />
-      <line x1="8" y1="11.5" x2="24" y2="11.5" stroke="#cbd5e1" strokeWidth="1.2" strokeLinecap="round" />
-      <line x1="8" y1="15.5" x2="24" y2="15.5" stroke="#cbd5e1" strokeWidth="1.2" strokeLinecap="round" />
-      {/* Page Number Tag (#) */}
-      <rect x="10.5" y="19.5" width="11" height="7.5" rx="1" fill="#eff6ff" stroke="#2563eb" strokeWidth="1" />
-      <text x="16" y="25.5" fontSize="7" fontWeight="bold" fill="#1d4ed8" textAnchor="middle" fontFamily="monospace">
-        #
-      </text>
     </svg>
   );
 }
@@ -124,23 +101,17 @@ function WordPageNumberIcon({ className = "w-7 h-7" }: { className?: string }) {
 function WordDateTimeIcon({ className = "w-7 h-7" }: { className?: string }) {
   return (
     <svg viewBox="0 0 32 32" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
-      {/* Calendar Body */}
       <rect x="4" y="5" width="21" height="21" rx="2" fill="#ffffff" stroke="#3b82f6" strokeWidth="1.4" />
-      {/* Top Header Bar */}
       <rect x="4" y="5" width="21" height="6.5" rx="1" fill="#2563eb" />
-      {/* Rings */}
       <rect x="8" y="3" width="2" height="3.5" rx="0.5" fill="#64748b" />
       <rect x="19" y="3" width="2" height="3.5" rx="0.5" fill="#64748b" />
-      {/* Grid Lines */}
       <line x1="4" y1="16" x2="25" y2="16" stroke="#e2e8f0" strokeWidth="1" />
       <line x1="4" y1="21" x2="16" y2="21" stroke="#e2e8f0" strokeWidth="1" />
       <line x1="11" y1="11.5" x2="11" y2="26" stroke="#e2e8f0" strokeWidth="1" />
       <line x1="18" y1="11.5" x2="18" y2="17" stroke="#e2e8f0" strokeWidth="1" />
-      {/* Day '5' Accent */}
       <text x="14.5" y="19.5" fontSize="6.5" fontWeight="bold" fill="#2563eb" textAnchor="middle">
         5
       </text>
-      {/* Clock Badge (Bottom Right) */}
       <circle cx="22" cy="22" r="6.5" fill="#ffffff" stroke="#475569" strokeWidth="1.2" />
       <path d="M22 18v4l2.5 1.5" stroke="#0284c7" strokeWidth="1.4" strokeLinecap="round" />
     </svg>
@@ -153,11 +124,8 @@ function WordQuickPartsIcon({ className = "w-7 h-7" }: { className?: string }) {
     <svg viewBox="0 0 32 32" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
       <rect x="5" y="3" width="22" height="26" rx="1.5" fill="#ffffff" stroke="#94a3b8" strokeWidth="1.2" />
       <path d="M22 3L27 8H23.5C22.7 8 22 7.3 22 6.5V3Z" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="0.8" />
-      {/* Top Header/Property Block */}
       <rect x="7.5" y="5.5" width="13.5" height="4" rx="0.5" fill="#3b82f6" />
-      {/* Orange Callout/Sidebar Block */}
       <rect x="7.5" y="11.5" width="6" height="13.5" rx="0.5" fill="#f97316" />
-      {/* Text Lines */}
       <line x1="15.5" y1="13.5" x2="24" y2="13.5" stroke="#94a3b8" strokeWidth="1.2" strokeLinecap="round" />
       <line x1="15.5" y1="17.5" x2="24" y2="17.5" stroke="#cbd5e1" strokeWidth="1.2" strokeLinecap="round" />
       <line x1="15.5" y1="21.5" x2="22" y2="21.5" stroke="#cbd5e1" strokeWidth="1.2" strokeLinecap="round" />
@@ -165,25 +133,33 @@ function WordQuickPartsIcon({ className = "w-7 h-7" }: { className?: string }) {
   );
 }
 
+/** 6. Word Pictures Icon: Image Frame with Mountain & Sun */
+function WordPictureIcon({ className = "w-7 h-7" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 32 32" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect x="4" y="5" width="24" height="22" rx="2" fill="#ffffff" stroke="#0284c7" strokeWidth="1.4" />
+      <circle cx="10" cy="11" r="2.5" fill="#f59e0b" />
+      <path d="M5 23L12 15L18 21L21 17L27 24H5V23Z" fill="#38bdf8" opacity="0.65" />
+      <path d="M5 26H27" stroke="#0284c7" strokeWidth="1.2" />
+    </svg>
+  );
+}
 
-
-/** 8. Word Go to Header Icon: Document with orange header highlight & up indicator */
+/** 8. Word Go to Header Icon */
 function WordGoToHeaderIcon({ className = "w-7 h-7" }: { className?: string }) {
   return (
     <svg viewBox="0 0 32 32" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
       <rect x="5" y="3" width="22" height="26" rx="1.5" fill="#ffffff" stroke="#94a3b8" strokeWidth="1.2" />
       <path d="M22 3L27 8H23.5C22.7 8 22 7.3 22 6.5V3Z" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="0.8" />
-      {/* Top Header Highlight */}
       <rect x="7.5" y="5.5" width="13.5" height="4.5" rx="0.8" fill="#f97316" stroke="#c2410c" strokeWidth="0.6" />
-      {/* Up Arrow Marker */}
-      <path d="M14 18L14 13M14 13L11.5 15.5M14 13L16.5 15.5" stroke="#2563eb" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M16 18L16 13M16 13L13.5 15.5M16 13L18.5 15.5" stroke="#2563eb" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
       <line x1="8" y1="21.5" x2="24" y2="21.5" stroke="#cbd5e1" strokeWidth="1.2" strokeLinecap="round" />
       <line x1="8" y1="25.5" x2="18" y2="25.5" stroke="#cbd5e1" strokeWidth="1.2" strokeLinecap="round" />
     </svg>
   );
 }
 
-/** 9. Word Go to Footer Icon: Document with orange footer highlight & down indicator */
+/** 9. Word Go to Footer Icon */
 function WordGoToFooterIcon({ className = "w-7 h-7" }: { className?: string }) {
   return (
     <svg viewBox="0 0 32 32" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -191,15 +167,47 @@ function WordGoToFooterIcon({ className = "w-7 h-7" }: { className?: string }) {
       <path d="M22 3L27 8H23.5C22.7 8 22 7.3 22 6.5V3Z" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="0.8" />
       <line x1="8" y1="7.5" x2="19" y2="7.5" stroke="#94a3b8" strokeWidth="1.2" strokeLinecap="round" />
       <line x1="8" y1="11.5" x2="24" y2="11.5" stroke="#cbd5e1" strokeWidth="1.2" strokeLinecap="round" />
-      {/* Down Arrow Marker */}
-      <path d="M14 14L14 19M14 19L11.5 16.5M14 19L16.5 16.5" stroke="#2563eb" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-      {/* Bottom Footer Highlight */}
+      <path d="M16 14L16 19M16 19L13.5 16.5M16 19L18.5 16.5" stroke="#2563eb" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
       <rect x="7.5" y="22.5" width="17" height="4.5" rx="0.8" fill="#f97316" stroke="#c2410c" strokeWidth="0.6" />
     </svg>
   );
 }
 
+/** 10. Word Previous Section Icon */
+function WordPrevSectionIcon({ className = "w-7 h-7" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 32 32" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect x="7" y="4" width="18" height="24" rx="1.5" fill="#ffffff" stroke="#94a3b8" strokeWidth="1.2" />
+      <path d="M19 16H11M11 16L14.5 12.5M11 16L14.5 19.5" stroke="#2563eb" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
+/** 11. Word Next Section Icon */
+function WordNextSectionIcon({ className = "w-7 h-7" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 32 32" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect x="7" y="4" width="18" height="24" rx="1.5" fill="#ffffff" stroke="#94a3b8" strokeWidth="1.2" />
+      <path d="M13 16H21M21 16L17.5 12.5M21 16L17.5 19.5" stroke="#2563eb" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** 12. Word Link to Previous Icon */
+function WordLinkToPrevIcon({ className = "w-7 h-7", active = false }: { className?: string; active?: boolean }) {
+  return (
+    <svg viewBox="0 0 32 32" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect x="3" y="4" width="11" height="15" rx="1" fill="#ffffff" stroke={active ? "#0284c7" : "#94a3b8"} strokeWidth="1.2" />
+      <rect x="18" y="13" width="11" height="15" rx="1" fill="#ffffff" stroke={active ? "#0284c7" : "#94a3b8"} strokeWidth="1.2" />
+      <path
+        d="M11 11C11 8.5 13 7 16 7C19 7 21 8.5 21 11V15C21 17.5 19 19 16 19C13 19 11 17.5 11 15"
+        stroke={active ? "#f59e0b" : "#2563eb"}
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
 
 /** 13. Word Header from Top Margin Icon */
 function WordHeaderTopIcon({ className = "w-4 h-4" }: { className?: string }) {
@@ -223,23 +231,12 @@ function WordFooterBottomIcon({ className = "w-4 h-4" }: { className?: string })
   );
 }
 
-/** 15. Word Insert Alignment Tab Icon */
-function WordAlignmentTabIcon({ className = "w-4 h-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 16 16" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
-      <line x1="2" y1="8" x2="11" y2="8" stroke="#2563eb" strokeWidth="1.5" strokeLinecap="round" />
-      <path d="M9 5.5L11.5 8L9 10.5" stroke="#2563eb" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-      <line x1="14" y1="4" x2="14" y2="12" stroke="#475569" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-
 /* ==========================================================================
    MAIN COMPONENT
    ========================================================================== */
 export default function HeaderFooterTab() {
   const { model, activePage, updateSection } = useDocumentModel();
+  const { exec, restoreEditorSelection } = useEditor();
   const {
     activeHFType,
     activeSectionId,
@@ -249,14 +246,21 @@ export default function HeaderFooterTab() {
     exitHeaderFooterMode,
     goToHeader,
     goToFooter,
+    goToPrevSection,
+    goToNextSection,
     setShowDocumentText,
-    setUnit,
+    setUnit: _setUnit,
   } = useHeaderFooter();
 
   const currentPage = model.pages.find((p) => p.id === activePage) || model.pages[0];
   const activeSection =
     model.sections.find((s) => s.id === (activeSectionId || currentPage?.sectionId)) ||
     model.sections[0];
+
+  const currentSectionIndex = model.sections.findIndex((s) => s.id === activeSection?.id);
+  const isSectionLinked = activeHFType === "header"
+    ? (activeSection?.headerLinkToPrevious ?? activeSection?.linkToPrevious ?? true)
+    : (activeSection?.footerLinkToPrevious ?? activeSection?.linkToPrevious ?? true);
 
   // Header & Footer distances (default 48px ≈ 1.25 cm ≈ 0.5 in)
   const headerTopPx = activeSection?.headerTopDistance ?? 48;
@@ -267,6 +271,9 @@ export default function HeaderFooterTab() {
 
   const [headerInputVal, setHeaderInputVal] = useState<string>(String(headerDisplayVal));
   const [footerInputVal, setFooterInputVal] = useState<string>(String(footerDisplayVal));
+
+  // Hidden file input for Picture/Logo insertion
+  const imageInputRef = useRef<HTMLInputElement>(null);
 
   // Sync state when section or unit changes
   useEffect(() => {
@@ -388,42 +395,40 @@ export default function HeaderFooterTab() {
     insertHtmlIntoActiveHF(`<span>Author</span>&nbsp;`);
   };
 
-  const handleInsertAlignmentTab = (alignment: "center" | "right") => {
-    if (alignment === "right") {
-      insertHtmlIntoActiveHF('<span style="display:inline-block; margin-left:auto; width:60px;">&nbsp;</span>');
+  // Picture / Image upload handler
+  const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        const imgTag = `<img src="${reader.result}" alt="Logo" style="max-height: 38px; vertical-align: middle; object-fit: contain; display: inline-block; margin: 2px 6px;" />`;
+        insertHtmlIntoActiveHF(imgTag);
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
+  };
+
+  // Toggle Link to Previous
+  const handleToggleLinkToPrevious = () => {
+    if (!activeSection || currentSectionIndex <= 0) return;
+    const willBeLinked = !isSectionLinked;
+    if (activeHFType === "header") {
+      updateSection(activeSection.id, {
+        headerLinkToPrevious: willBeLinked,
+        ...(willBeLinked ? {} : {
+          header: activeSection.header,
+          headerHtml: activeSection.headerHtml,
+        }),
+      });
     } else {
-      insertHtmlIntoActiveHF('<span style="display:inline-block; margin:0 auto; width:30px;">&nbsp;</span>');
-    }
-  };
-
-
-
-  // Section Page Number shortcuts
-  const handleSetHeaderPageNumber = (alignment: "left" | "center" | "right") => {
-    if (activeSection) {
       updateSection(activeSection.id, {
-        pageNumberPosition: "header",
-        pageNumberAlignment: alignment,
-        showPageNumbers: true,
-      });
-    }
-  };
-
-  const handleSetFooterPageNumber = (alignment: "left" | "center" | "right") => {
-    if (activeSection) {
-      updateSection(activeSection.id, {
-        pageNumberPosition: "footer",
-        pageNumberAlignment: alignment,
-        showPageNumbers: true,
-      });
-    }
-  };
-
-  const handleRemovePageNumbers = () => {
-    if (activeSection) {
-      updateSection(activeSection.id, {
-        showPageNumbers: false,
-        pageNumberPosition: undefined,
+        footerLinkToPrevious: willBeLinked,
+        ...(willBeLinked ? {} : {
+          footer: activeSection.footer,
+          footerHtml: activeSection.footerHtml,
+        }),
       });
     }
   };
@@ -433,6 +438,14 @@ export default function HeaderFooterTab() {
 
   return (
     <div className="flex items-stretch h-22 text-secondary-foreground dark:text-muted-foreground select-none overflow-x-auto">
+      {/* Hidden File Picker for Image/Logo insertion */}
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleImageFileChange}
+        className="hidden"
+      />
 
       {/* ============================================================
           GROUP 1: HEADER & FOOTER
@@ -472,68 +485,6 @@ export default function HeaderFooterTab() {
               </button>
             }
           />
-
-          {/* 3. Page Number Dropdown Button */}
-          <DropdownMenu>
-            <DropdownMenuTrigger render={<button
-              type="button"
-              className="flex flex-col items-center justify-center w-13 h-15 rounded hover:bg-muted hover:border hover:border-border dark:hover:bg-muted dark:hover:border-secondary-foreground active:bg-secondary/70 transition-colors p-0.5 cursor-pointer group"
-              title="Page Number: Insert page numbers into document"
-            >
-              <WordPageNumberIcon className="w-7 h-7 group-hover:scale-105 transition-transform" />
-              <span className="text-10px leading-3 text-foreground dark:text-muted mt-0.5 text-center flex flex-col items-center">
-                <span>Page</span>
-                <span className="flex items-center gap-0.5">
-                  Number
-                  <ChevronDown className="w-2.5 h-2.5 text-muted-foreground" />
-                </span>
-              </span>
-            </button>} />
-            <DropdownMenuContent align="start" className="w-56 text-xs p-1 shadow-lg bg-card dark:bg-[#0B1620]">
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger className="cursor-pointer">
-                  <span>Top of Page</span>
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className="w-36 text-xs">
-                  <DropdownMenuItem onClick={() => handleSetHeaderPageNumber("left")}>
-                    Plain Number 1 (Left)
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => handleSetHeaderPageNumber("center")}>
-                    Plain Number 2 (Center)
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => handleSetHeaderPageNumber("right")}>
-                    Plain Number 3 (Right)
-                  </DropdownMenuItem>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger className="cursor-pointer">
-                  <span>Bottom of Page</span>
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className="w-36 text-xs">
-                  <DropdownMenuItem onClick={() => handleSetFooterPageNumber("left")}>
-                    Plain Number 1 (Left)
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => handleSetFooterPageNumber("center")}>
-                    Plain Number 2 (Center)
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => handleSetFooterPageNumber("right")}>
-                    Plain Number 3 (Right)
-                  </DropdownMenuItem>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-
-              <DropdownMenuSeparator />
-
-              <DropdownMenuItem
-                onClick={handleRemovePageNumbers}
-                className="text-destructive dark:text-destructive cursor-pointer"
-              >
-                Remove Page Numbers
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
         </div>
 
         {/* Group 1 Label */}
@@ -546,7 +497,7 @@ export default function HeaderFooterTab() {
       <div className="w-0.25 bg-secondary dark:bg-muted self-stretch my-1 shrink-0" />
 
       {/* ============================================================
-          GROUP 2: INSERT
+          GROUP 2: INSERT (DATE, QUICK PARTS, PICTURES, TABLES)
       ============================================================ */}
       <div className="flex flex-col justify-between items-center px-1.5 shrink-0">
         <div className="flex items-center gap-1 flex-1">
@@ -593,6 +544,20 @@ export default function HeaderFooterTab() {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+
+          {/* Picture / Logo Insert Button */}
+          <button
+            type="button"
+            onClick={() => imageInputRef.current?.click()}
+            className="flex flex-col items-center justify-center w-12 h-15 rounded hover:bg-muted hover:border hover:border-border dark:hover:bg-muted dark:hover:border-secondary-foreground active:bg-secondary/70 transition-colors p-0.5 cursor-pointer group"
+            title="Pictures: Insert picture or logo into Header/Footer"
+          >
+            <WordPictureIcon className="w-7 h-7 group-hover:scale-105 transition-transform" />
+            <span className="text-10px leading-3 text-foreground dark:text-muted mt-0.5 text-center flex flex-col items-center">
+              <span>Picture /</span>
+              <span>Logo</span>
+            </span>
+          </button>
         </div>
 
         {/* Group 2 Label */}
@@ -605,7 +570,7 @@ export default function HeaderFooterTab() {
       <div className="w-0.25 bg-secondary dark:bg-muted self-stretch my-1 shrink-0" />
 
       {/* ============================================================
-          GROUP 3: NAVIGATION
+          GROUP 3: NAVIGATION (HEADER, FOOTER, PREV, NEXT, LINK TO PREV)
       ============================================================ */}
       <div className="flex flex-col justify-between items-center px-1.5 shrink-0">
         <div className="flex items-center gap-1 flex-1">
@@ -613,10 +578,11 @@ export default function HeaderFooterTab() {
           <button
             type="button"
             onClick={goToHeader}
-            className={`flex flex-col items-center justify-center w-12 h-15 rounded p-0.5 transition-colors cursor-pointer group ${activeHFType === "header"
-              ? "bg-primary/10 border border-navy-300 dark:bg-navy-950/60 dark:border-primary/90"
-              : "hover:bg-muted hover:border hover:border-border dark:hover:bg-muted dark:hover:border-secondary-foreground"
-              }`}
+            className={`flex flex-col items-center justify-center w-12 h-15 rounded p-0.5 transition-colors cursor-pointer group ${
+              activeHFType === "header"
+                ? "bg-primary/10 border border-sky-400 dark:bg-sky-950/60 dark:border-sky-500"
+                : "hover:bg-muted hover:border hover:border-border dark:hover:bg-muted dark:hover:border-secondary-foreground"
+            }`}
             title="Go to Header"
           >
             <WordGoToHeaderIcon className="w-7 h-7 group-hover:scale-105 transition-transform" />
@@ -630,10 +596,11 @@ export default function HeaderFooterTab() {
           <button
             type="button"
             onClick={goToFooter}
-            className={`flex flex-col items-center justify-center w-12 h-15 rounded p-0.5 transition-colors cursor-pointer group ${activeHFType === "footer"
-              ? "bg-primary/10 border border-navy-300 dark:bg-navy-950/60 dark:border-primary/90"
-              : "hover:bg-muted hover:border hover:border-border dark:hover:bg-muted dark:hover:border-secondary-foreground"
-              }`}
+            className={`flex flex-col items-center justify-center w-12 h-15 rounded p-0.5 transition-colors cursor-pointer group ${
+              activeHFType === "footer"
+                ? "bg-primary/10 border border-sky-400 dark:bg-sky-950/60 dark:border-sky-500"
+                : "hover:bg-muted hover:border hover:border-border dark:hover:bg-muted dark:hover:border-secondary-foreground"
+            }`}
             title="Go to Footer"
           >
             <WordGoToFooterIcon className="w-7 h-7 group-hover:scale-105 transition-transform" />
@@ -643,7 +610,70 @@ export default function HeaderFooterTab() {
             </span>
           </button>
 
+          {/* Previous Section */}
+          <button
+            type="button"
+            onClick={goToPrevSection}
+            disabled={currentSectionIndex <= 0}
+            className={`flex flex-col items-center justify-center w-12 h-15 rounded p-0.5 transition-colors ${
+              currentSectionIndex <= 0
+                ? "opacity-40 cursor-not-allowed"
+                : "hover:bg-muted hover:border hover:border-border cursor-pointer group"
+            }`}
+            title="Previous Section"
+          >
+            <WordPrevSectionIcon className="w-7 h-7 group-hover:scale-105 transition-transform" />
+            <span className="text-10px leading-3 text-foreground dark:text-muted mt-0.5 text-center flex flex-col items-center">
+              <span>Previous</span>
+              <span>Section</span>
+            </span>
+          </button>
 
+          {/* Next Section */}
+          <button
+            type="button"
+            onClick={goToNextSection}
+            disabled={currentSectionIndex >= model.sections.length - 1}
+            className={`flex flex-col items-center justify-center w-12 h-15 rounded p-0.5 transition-colors ${
+              currentSectionIndex >= model.sections.length - 1
+                ? "opacity-40 cursor-not-allowed"
+                : "hover:bg-muted hover:border hover:border-border cursor-pointer group"
+            }`}
+            title="Next Section"
+          >
+            <WordNextSectionIcon className="w-7 h-7 group-hover:scale-105 transition-transform" />
+            <span className="text-10px leading-3 text-foreground dark:text-muted mt-0.5 text-center flex flex-col items-center">
+              <span>Next</span>
+              <span>Section</span>
+            </span>
+          </button>
+
+          {/* Link to Previous Toggle Button */}
+          <button
+            type="button"
+            onClick={handleToggleLinkToPrevious}
+            disabled={currentSectionIndex <= 0}
+            className={`flex flex-col items-center justify-center w-13 h-15 rounded p-0.5 transition-colors ${
+              currentSectionIndex <= 0
+                ? "opacity-40 cursor-not-allowed"
+                : isSectionLinked
+                ? "bg-amber-100/70 border border-amber-400 dark:bg-amber-950/40 dark:border-amber-500 cursor-pointer"
+                : "hover:bg-muted hover:border hover:border-border cursor-pointer group"
+            }`}
+            title={
+              currentSectionIndex <= 0
+                ? "Link to Previous (Section 1 has no previous section)"
+                : isSectionLinked
+                ? "Linked to Previous Section (Click to Unlink)"
+                : "Unlinked from Previous Section (Click to Link)"
+            }
+          >
+            <WordLinkToPrevIcon className="w-7 h-7 group-hover:scale-105 transition-transform" active={isSectionLinked && currentSectionIndex > 0} />
+            <span className="text-10px leading-3 text-foreground dark:text-muted mt-0.5 text-center flex flex-col items-center">
+              <span>Link to</span>
+              <span className="font-semibold">{isSectionLinked && currentSectionIndex > 0 ? "Previous ✓" : "Previous"}</span>
+            </span>
+          </button>
         </div>
 
         {/* Group 3 Label */}
@@ -713,114 +743,162 @@ export default function HeaderFooterTab() {
       <div className="w-0.25 bg-secondary dark:bg-muted self-stretch my-1 shrink-0" />
 
       {/* ============================================================
-          GROUP 5: POSITION (STEPPERS & ALIGNMENT TAB)
+          GROUP 5: POSITION & FORMATTING
       ============================================================ */}
       <div className="flex flex-col justify-between items-start px-2 shrink-0">
         <div className="flex flex-col justify-center gap-1 flex-1 pt-0.5 text-11px">
-          {/* Header from Top */}
-          <div className="flex items-center justify-between gap-1.5 w-full">
-            <div className="flex items-center gap-1 text-secondary-foreground dark:text-muted-foreground text-11px">
-              <WordHeaderTopIcon className="w-3.5 h-3.5 text-muted-foreground" />
-              <span>Header from Top:</span>
-            </div>
-            <div className="relative flex items-center border border-border dark:border-secondary-foreground rounded bg-card dark:bg-secondary overflow-hidden h-5.5">
-              <input
-                type="text"
-                value={`${headerInputVal} ${unit}`}
-                onChange={(e) => {
-                  const raw = e.target.value.replace(/[^\d.]/g, "");
-                  setHeaderInputVal(raw);
-                  const num = parseFloat(raw);
-                  if (!isNaN(num)) handleHeaderDistanceChange(num);
+          {/* Quick text formatting: Bold, Italic, Underline & Alignment */}
+          <div className="flex items-center gap-1">
+            <div className="flex items-center border border-border dark:border-secondary-foreground rounded bg-card dark:bg-secondary p-0.5">
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  restoreEditorSelection();
+                  exec("bold");
                 }}
-                className="w-16 px-1.5 text-11px text-foreground dark:text-muted outline-none bg-transparent"
-              />
-              <div className="flex flex-col border-l border-secondary dark:border-muted h-full">
-                <button
-                  type="button"
-                  onClick={() => stepDistance("header", 1)}
-                  className="px-1 text-8px leading-none hover:bg-muted dark:hover:bg-muted flex items-center justify-center h-1/2 cursor-pointer"
-                >
-                  ▲
-                </button>
-                <button
-                  type="button"
-                  onClick={() => stepDistance("header", -1)}
-                  className="px-1 text-8px leading-none hover:bg-muted dark:hover:bg-muted flex items-center justify-center h-1/2 border-t border-secondary dark:border-muted cursor-pointer"
-                >
-                  ▼
-                </button>
-              </div>
+                className="w-5 h-5 flex items-center justify-center rounded hover:bg-muted dark:hover:bg-muted/80 text-foreground cursor-pointer"
+                title="Bold"
+              >
+                <Bold className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  restoreEditorSelection();
+                  exec("italic");
+                }}
+                className="w-5 h-5 flex items-center justify-center rounded hover:bg-muted dark:hover:bg-muted/80 text-foreground cursor-pointer"
+                title="Italic"
+              >
+                <Italic className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  restoreEditorSelection();
+                  exec("underline");
+                }}
+                className="w-5 h-5 flex items-center justify-center rounded hover:bg-muted dark:hover:bg-muted/80 text-foreground cursor-pointer"
+                title="Underline"
+              >
+                <Underline className="w-3 h-3" />
+              </button>
+            </div>
+
+            <div className="flex items-center border border-border dark:border-secondary-foreground rounded bg-card dark:bg-secondary p-0.5">
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  restoreEditorSelection();
+                  exec("justifyLeft");
+                }}
+                className="w-5 h-5 flex items-center justify-center rounded hover:bg-muted dark:hover:bg-muted/80 text-foreground cursor-pointer"
+                title="Align Left"
+              >
+                <AlignLeft className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  restoreEditorSelection();
+                  exec("justifyCenter");
+                }}
+                className="w-5 h-5 flex items-center justify-center rounded hover:bg-muted dark:hover:bg-muted/80 text-foreground cursor-pointer"
+                title="Align Center"
+              >
+                <AlignCenter className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  restoreEditorSelection();
+                  exec("justifyRight");
+                }}
+                className="w-5 h-5 flex items-center justify-center rounded hover:bg-muted dark:hover:bg-muted/80 text-foreground cursor-pointer"
+                title="Align Right"
+              >
+                <AlignRight className="w-3 h-3" />
+              </button>
             </div>
           </div>
 
-          {/* Footer from Bottom */}
-          <div className="flex items-center justify-between gap-1.5 w-full">
-            <div className="flex items-center gap-1 text-secondary-foreground dark:text-muted-foreground text-11px">
-              <WordFooterBottomIcon className="w-3.5 h-3.5 text-muted-foreground" />
-              <span>Footer from Bottom:</span>
-            </div>
-            <div className="relative flex items-center border border-border dark:border-secondary-foreground rounded bg-card dark:bg-secondary overflow-hidden h-5.5">
-              <input
-                type="text"
-                value={`${footerInputVal} ${unit}`}
-                onChange={(e) => {
-                  const raw = e.target.value.replace(/[^\d.]/g, "");
-                  setFooterInputVal(raw);
-                  const num = parseFloat(raw);
-                  if (!isNaN(num)) handleFooterDistanceChange(num);
-                }}
-                className="w-16 px-1.5 text-11px text-foreground dark:text-muted outline-none bg-transparent"
-              />
-              <div className="flex flex-col border-l border-secondary dark:border-muted h-full">
-                <button
-                  type="button"
-                  onClick={() => stepDistance("footer", 1)}
-                  className="px-1 text-8px leading-none hover:bg-muted dark:hover:bg-muted flex items-center justify-center h-1/2 cursor-pointer"
-                >
-                  ▲
-                </button>
-                <button
-                  type="button"
-                  onClick={() => stepDistance("footer", -1)}
-                  className="px-1 text-8px leading-none hover:bg-muted dark:hover:bg-muted flex items-center justify-center h-1/2 border-t border-secondary dark:border-muted cursor-pointer"
-                >
-                  ▼
-                </button>
+          {/* Distance Inputs: Header from Top & Footer from Bottom */}
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 text-secondary-foreground dark:text-muted-foreground text-10px">
+              <WordHeaderTopIcon className="w-3 h-3 text-muted-foreground" />
+              <span>Top:</span>
+              <div className="relative flex items-center border border-border dark:border-secondary-foreground rounded bg-card dark:bg-secondary overflow-hidden h-5">
+                <input
+                  type="text"
+                  value={`${headerInputVal} ${unit}`}
+                  onChange={(e) => {
+                    const raw = e.target.value.replace(/[^\d.]/g, "");
+                    setHeaderInputVal(raw);
+                    const num = parseFloat(raw);
+                    if (!isNaN(num)) handleHeaderDistanceChange(num);
+                  }}
+                  className="w-14 px-1 text-10px text-foreground dark:text-muted outline-none bg-transparent"
+                />
+                <div className="flex flex-col border-l border-secondary dark:border-muted h-full">
+                  <button
+                    type="button"
+                    onClick={() => stepDistance("header", 1)}
+                    className="px-0.5 text-8px leading-none hover:bg-muted dark:hover:bg-muted flex items-center justify-center h-1/2 cursor-pointer"
+                  >
+                    ▲
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stepDistance("header", -1)}
+                    className="px-0.5 text-8px leading-none hover:bg-muted dark:hover:bg-muted flex items-center justify-center h-1/2 border-t border-secondary dark:border-muted cursor-pointer"
+                  >
+                    ▼
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
 
-          {/* Insert Alignment Tab Button / Menu */}
-          <DropdownMenu>
-            <DropdownMenuTrigger render={<button
-              type="button"
-              className="flex items-center gap-1 px-1 py-0.5 rounded text-11px text-secondary-foreground hover:bg-muted dark:text-muted-foreground dark:hover:bg-muted cursor-pointer transition-colors"
-              title="Insert Alignment Tab"
-            >
-              <WordAlignmentTabIcon className="w-3.5 h-3.5 text-primary" />
-              <span>Insert Alignment Tab</span>
-            </button>} />
-            <DropdownMenuContent align="start" className="w-44 text-xs p-1 shadow-lg bg-card dark:bg-[#0B1620]">
-              <DropdownMenuItem onClick={() => handleInsertAlignmentTab("center")} className="cursor-pointer">
-                Center Tab
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => handleInsertAlignmentTab("right")} className="cursor-pointer">
-                Right Tab
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <div className="px-2 py-1 text-10px text-muted-foreground">
-                Unit:{" "}
-                <button
-                  type="button"
-                  onClick={() => setUnit(unit === "cm" ? "in" : unit === "in" ? "px" : "cm")}
-                  className="text-primary font-semibold hover:underline"
-                >
-                  {unit} (click to toggle)
-                </button>
+            <div className="flex items-center gap-1 text-secondary-foreground dark:text-muted-foreground text-10px">
+              <WordFooterBottomIcon className="w-3 h-3 text-muted-foreground" />
+              <span>Bottom:</span>
+              <div className="relative flex items-center border border-border dark:border-secondary-foreground rounded bg-card dark:bg-secondary overflow-hidden h-5">
+                <input
+                  type="text"
+                  value={`${footerInputVal} ${unit}`}
+                  onChange={(e) => {
+                    const raw = e.target.value.replace(/[^\d.]/g, "");
+                    setFooterInputVal(raw);
+                    const num = parseFloat(raw);
+                    if (!isNaN(num)) handleFooterDistanceChange(num);
+                  }}
+                  className="w-14 px-1 text-10px text-foreground dark:text-muted outline-none bg-transparent"
+                />
+                <div className="flex flex-col border-l border-secondary dark:border-muted h-full">
+                  <button
+                    type="button"
+                    onClick={() => stepDistance("footer", 1)}
+                    className="px-0.5 text-8px leading-none hover:bg-muted dark:hover:bg-muted flex items-center justify-center h-1/2 cursor-pointer"
+                  >
+                    ▲
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stepDistance("footer", -1)}
+                    className="px-0.5 text-8px leading-none hover:bg-muted dark:hover:bg-muted flex items-center justify-center h-1/2 border-t border-secondary dark:border-muted cursor-pointer"
+                  >
+                    ▼
+                  </button>
+                </div>
               </div>
-            </DropdownMenuContent>
-          </DropdownMenu>
+            </div>
+
+          </div>
         </div>
 
         {/* Group 5 Label */}
@@ -835,9 +913,6 @@ export default function HeaderFooterTab() {
       {/* ============================================================
           GROUP 6: CLOSE HEADER AND FOOTER
       ============================================================ */}
-
-
-
       <div className="flex flex-col justify-between items-center px-2 shrink-0">
         <div className="flex items-center justify-center flex-1">
           <button
@@ -847,7 +922,6 @@ export default function HeaderFooterTab() {
             title="Close Header and Footer (Esc)"
           >
             <X className="w-6 h-6 text-foreground group-hover:scale-105 transition-transform" />
-
             <span className="text-10px leading-3 text-foreground dark:text-muted mt-1 text-center flex flex-col items-center font-medium">
               <span>Close Header</span>
               <span>and Footer</span>
@@ -860,8 +934,6 @@ export default function HeaderFooterTab() {
           Close
         </div>
       </div>
-
-
     </div>
   );
 }

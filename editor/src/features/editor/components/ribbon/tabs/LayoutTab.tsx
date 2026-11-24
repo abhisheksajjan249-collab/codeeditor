@@ -401,10 +401,10 @@ export default function LayoutTab() {
         effectiveSetting === "none"
           ? "none"
           : effectiveSetting === "shadow"
-          ? "shadow"
-          : effectiveSetting === "3d"
-          ? "3d"
-          : borderStyle,
+            ? "shadow"
+            : effectiveSetting === "3d"
+              ? "3d"
+              : borderStyle,
       color: borderColor,
       width: borderWidth,
       top: !isNone ? borderTop : false,
@@ -454,7 +454,9 @@ export default function LayoutTab() {
 
       {/* MARGINS */}
       <DropdownMenu>
-        <DropdownMenuTrigger render={<button type="button" className={triggerClass} title="Margins">
+        {/* Radix-based shadcn: use asChild, NOT the `render` prop */}
+        <DropdownMenuTrigger asChild>
+          <button type="button" className={triggerClass} title="Margins">
             <svg
               className="h-3.5 w-3.5 text-secondary-foreground dark:text-muted-foreground"
               viewBox="0 0 24 24"
@@ -467,15 +469,18 @@ export default function LayoutTab() {
             </svg>
             <span>Margins</span>
             <ChevronDown className="h-3 w-3 text-muted-foreground" />
-          </button>} />
-        <DropdownMenuContent align="start" className="w-64 text-xs">
+          </button>
+        </DropdownMenuTrigger>
+
+        {/* z-index keeps the menu above toolbars / sticky headers / dialogs */}
+        <DropdownMenuContent align="start" className="z-[100] w-64 text-xs">
           <DropdownMenuItem
-            onClick={handleApplyNormalMargins}
-            className="flex justify-between items-center py-1.5 cursor-pointer"
+            onSelect={handleApplyNormalMargins}
+            className="flex cursor-pointer items-center justify-between py-1.5"
           >
             <div>
               <div className="font-semibold">Normal</div>
-              <div className="text-10px text-muted-foreground">
+              <div className="text-[10px] text-muted-foreground">
                 Top: 1", Bottom: 1", Left: 1", Right: 1"
               </div>
             </div>
@@ -483,13 +488,14 @@ export default function LayoutTab() {
               <Check className="h-3.5 w-3.5 text-primary" />
             )}
           </DropdownMenuItem>
+
           <DropdownMenuItem
-            onClick={handleApplyNarrowMargins}
-            className="flex justify-between items-center py-1.5 cursor-pointer"
+            onSelect={handleApplyNarrowMargins}
+            className="flex cursor-pointer items-center justify-between py-1.5"
           >
             <div>
               <div className="font-semibold">Narrow</div>
-              <div className="text-10px text-muted-foreground">
+              <div className="text-[10px] text-muted-foreground">
                 Top: 0.5", Bottom: 0.5", Left: 0.5", Right: 0.5"
               </div>
             </div>
@@ -497,13 +503,14 @@ export default function LayoutTab() {
               <Check className="h-3.5 w-3.5 text-primary" />
             )}
           </DropdownMenuItem>
+
           <DropdownMenuItem
-            onClick={handleApplyModerateMargins}
-            className="flex justify-between items-center py-1.5 cursor-pointer"
+            onSelect={handleApplyModerateMargins}
+            className="flex cursor-pointer items-center justify-between py-1.5"
           >
             <div>
               <div className="font-semibold">Moderate</div>
-              <div className="text-10px text-muted-foreground">
+              <div className="text-[10px] text-muted-foreground">
                 Top: 1", Bottom: 1", Left: 0.75", Right: 0.75"
               </div>
             </div>
@@ -511,13 +518,14 @@ export default function LayoutTab() {
               <Check className="h-3.5 w-3.5 text-primary" />
             )}
           </DropdownMenuItem>
+
           <DropdownMenuItem
-            onClick={handleApplyWideMargins}
-            className="flex justify-between items-center py-1.5 cursor-pointer"
+            onSelect={handleApplyWideMargins}
+            className="flex cursor-pointer items-center justify-between py-1.5"
           >
             <div>
               <div className="font-semibold">Wide</div>
-              <div className="text-10px text-muted-foreground">
+              <div className="text-[10px] text-muted-foreground">
                 Top: 1", Bottom: 1", Left: 2", Right: 2"
               </div>
             </div>
@@ -525,13 +533,14 @@ export default function LayoutTab() {
               <Check className="h-3.5 w-3.5 text-primary" />
             )}
           </DropdownMenuItem>
+
           <DropdownMenuItem
-            onClick={handleApplyMirroredMargins}
-            className="flex justify-between items-center py-1.5 cursor-pointer"
+            onSelect={handleApplyMirroredMargins}
+            className="flex cursor-pointer items-center justify-between py-1.5"
           >
             <div>
               <div className="font-semibold">Mirrored</div>
-              <div className="text-10px text-muted-foreground">
+              <div className="text-[10px] text-muted-foreground">
                 Top: 1", Bottom: 1", Inside: 1.25", Outside: 1"
               </div>
             </div>
@@ -539,32 +548,37 @@ export default function LayoutTab() {
               <Check className="h-3.5 w-3.5 text-primary" />
             )}
           </DropdownMenuItem>
+
           <DropdownMenuSeparator />
+
           <DropdownMenuItem
-            onClick={openCustomMarginsDialog}
-            className="text-primary font-medium cursor-pointer"
+            onSelect={() => {
+              // Let the menu finish closing before opening a dialog,
+              // otherwise focus handling can swallow the dialog.
+              setTimeout(openCustomMarginsDialog, 0);
+            }}
+            className="cursor-pointer font-medium text-primary"
           >
             Custom Margins...
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-
       {/* ORIENTATION */}
       <Popover open={orientationOpen} onOpenChange={handleOpenOrientationChange}>
         <PopoverTrigger render={<button type="button" className={triggerClass} title="Orientation">
-            <svg
-              className="h-3.5 w-3.5 text-secondary-foreground dark:text-muted-foreground"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <rect x="5" y="3" width="14" height="18" rx="2" />
-              <path d="M12 7v10M9 14l3 3 3-3" />
-            </svg>
-            <span>Orientation</span>
-            <ChevronDown className="h-3 w-3 text-muted-foreground" />
-          </button>} />
+          <svg
+            className="h-3.5 w-3.5 text-secondary-foreground dark:text-muted-foreground"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <rect x="5" y="3" width="14" height="18" rx="2" />
+            <path d="M12 7v10M9 14l3 3 3-3" />
+          </svg>
+          <span>Orientation</span>
+          <ChevronDown className="h-3 w-3 text-muted-foreground" />
+        </button>} />
         <PopoverContent
           align="start"
           className="w-65 p-3 rounded-xl border border-secondary/90 bg-card shadow-xl dark:border-muted dark:bg-[#0c1827] text-foreground dark:text-muted"
@@ -723,10 +737,10 @@ export default function LayoutTab() {
       {/* SIZE */}
       <DropdownMenu>
         <DropdownMenuTrigger render={<button type="button" className={triggerClass} title="Paper Size">
-            <FileText className="h-3.5 w-3.5 text-secondary-foreground dark:text-muted-foreground" />
-            <span>Size</span>
-            <ChevronDown className="h-3 w-3 text-muted-foreground" />
-          </button>} />
+          <FileText className="h-3.5 w-3.5 text-secondary-foreground dark:text-muted-foreground" />
+          <span>Size</span>
+          <ChevronDown className="h-3 w-3 text-muted-foreground" />
+        </button>} />
         <DropdownMenuContent align="start" className="w-64 text-xs">
           {/* Search Filter Box */}
           <div className="p-1.5 border-b border-muted dark:border-muted">
@@ -784,10 +798,10 @@ export default function LayoutTab() {
       {/* COLUMNS */}
       <DropdownMenu>
         <DropdownMenuTrigger render={<button type="button" className={triggerClass} title="Columns">
-            <Columns2 className="h-3.5 w-3.5 text-secondary-foreground dark:text-muted-foreground" />
-            <span>Columns</span>
-            <ChevronDown className="h-3 w-3 text-muted-foreground" />
-          </button>} />
+          <Columns2 className="h-3.5 w-3.5 text-secondary-foreground dark:text-muted-foreground" />
+          <span>Columns</span>
+          <ChevronDown className="h-3 w-3 text-muted-foreground" />
+        </button>} />
         <DropdownMenuContent align="start" className="w-48 text-xs">
           <DropdownMenuItem
             onClick={() => applyToAllSections({ columns: { type: "one", count: 1 } })}
@@ -866,19 +880,19 @@ export default function LayoutTab() {
       {/* WATERMARK */}
       <DropdownMenu>
         <DropdownMenuTrigger render={<button type="button" className={triggerClass} title="Watermark">
-            <svg
-              className="h-3.5 w-3.5 text-secondary-foreground dark:text-muted-foreground"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <circle cx="12" cy="12" r="9" />
-              <path d="M9 12h6M12 9v6" strokeDasharray="2 2" />
-            </svg>
-            <span>Watermark</span>
-            <ChevronDown className="h-3 w-3 text-muted-foreground" />
-          </button>} />
+          <svg
+            className="h-3.5 w-3.5 text-secondary-foreground dark:text-muted-foreground"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <circle cx="12" cy="12" r="9" />
+            <path d="M9 12h6M12 9v6" strokeDasharray="2 2" />
+          </svg>
+          <span>Watermark</span>
+          <ChevronDown className="h-3 w-3 text-muted-foreground" />
+        </button>} />
         <DropdownMenuContent align="start" className="w-52 text-xs">
           <DropdownMenuItem
             onClick={() =>
@@ -932,8 +946,8 @@ export default function LayoutTab() {
                   typeof activeSection.watermark.rotation === "number"
                     ? activeSection.watermark.rotation
                     : activeSection.watermark.rotation === "diagonal"
-                    ? -45
-                    : 0
+                      ? -45
+                      : 0
                 );
                 setWmImageScale(String(activeSection.watermark.scale ?? "100"));
               } else {
@@ -959,10 +973,10 @@ export default function LayoutTab() {
       {/* PAGE COLOR */}
       <DropdownMenu>
         <DropdownMenuTrigger render={<button type="button" className={triggerClass} title="Page Color">
-            <Palette className="h-3.5 w-3.5 text-secondary-foreground dark:text-muted-foreground" />
-            <span>Page Color</span>
-            <ChevronDown className="h-3 w-3 text-muted-foreground" />
-          </button>} />
+          <Palette className="h-3.5 w-3.5 text-secondary-foreground dark:text-muted-foreground" />
+          <span>Page Color</span>
+          <ChevronDown className="h-3 w-3 text-muted-foreground" />
+        </button>} />
         <DropdownMenuContent align="start" className="w-56 p-2 text-xs">
           <DropdownMenuGroup>
             <DropdownMenuLabel className="text-11px text-muted-foreground font-semibold mb-2">
@@ -986,9 +1000,8 @@ export default function LayoutTab() {
                   type="button"
                   title={label}
                   onClick={() => applyToSection({ pageColor: color })}
-                  className={`h-6 w-6 rounded border shadow-xs transition-transform hover:scale-110 cursor-pointer ${
-                    activeSection?.pageColor === color ? "ring-2 ring-primary" : "border-border"
-                  }`}
+                  className={`h-6 w-6 rounded border shadow-xs transition-transform hover:scale-110 cursor-pointer ${activeSection?.pageColor === color ? "ring-2 ring-primary" : "border-border"
+                    }`}
                   style={{ backgroundColor: color }}
                 />
               ))}
@@ -1039,10 +1052,10 @@ export default function LayoutTab() {
               (effectiveBorder.style === "shadow"
                 ? "shadow"
                 : effectiveBorder.style === "3d"
-                ? "3d"
-                : hasCustomSides
-                ? "custom"
-                : "box");
+                  ? "3d"
+                  : hasCustomSides
+                    ? "custom"
+                    : "box");
 
             setBorderSetting(inferredSetting);
 
@@ -1051,14 +1064,14 @@ export default function LayoutTab() {
               (effectiveBorder.style === "dashed"
                 ? "dashed"
                 : effectiveBorder.style === "dotted"
-                ? "dotted"
-                : effectiveBorder.style === "double"
-                ? "double"
-                : effectiveBorder.style === "dash-dot"
-                ? "dash-dot"
-                : effectiveBorder.style === "thick-solid"
-                ? "thick-solid"
-                : "solid");
+                  ? "dotted"
+                  : effectiveBorder.style === "double"
+                    ? "double"
+                    : effectiveBorder.style === "dash-dot"
+                      ? "dash-dot"
+                      : effectiveBorder.style === "thick-solid"
+                        ? "thick-solid"
+                        : "solid");
 
             setBorderStyle(inferredLineStyle);
             setBorderColor(effectiveBorder.color || "#000000");
@@ -1076,14 +1089,14 @@ export default function LayoutTab() {
             const rawApplyTo = effectiveBorder.applyTo;
             const validApplyTo: "document" | "section" | "page" | "firstPage" | "exceptFirstPage" =
               rawApplyTo === "page" ||
-              rawApplyTo === "section" ||
-              rawApplyTo === "firstPage" ||
-              rawApplyTo === "exceptFirstPage" ||
-              rawApplyTo === "document"
+                rawApplyTo === "section" ||
+                rawApplyTo === "firstPage" ||
+                rawApplyTo === "exceptFirstPage" ||
+                rawApplyTo === "document"
                 ? rawApplyTo
                 : activePageObj?.pageBorders
-                ? "page"
-                : "document";
+                  ? "page"
+                  : "document";
             setBorderApplyTo(validApplyTo);
             setArtBorder(effectiveBorder.art || "none");
           } else {
@@ -1480,22 +1493,20 @@ export default function LayoutTab() {
                 <button
                   type="button"
                   onClick={() => setWatermarkType("text")}
-                  className={`flex-1 py-1.5 text-center font-medium rounded transition-colors ${
-                    watermarkType === "text"
-                      ? "bg-card dark:bg-secondary shadow-xs text-primary font-semibold"
-                      : "text-secondary-foreground dark:text-muted-foreground"
-                  }`}
+                  className={`flex-1 py-1.5 text-center font-medium rounded transition-colors ${watermarkType === "text"
+                    ? "bg-card dark:bg-secondary shadow-xs text-primary font-semibold"
+                    : "text-secondary-foreground dark:text-muted-foreground"
+                    }`}
                 >
                   Text Watermark
                 </button>
                 <button
                   type="button"
                   onClick={() => setWatermarkType("image")}
-                  className={`flex-1 py-1.5 text-center font-medium rounded transition-colors ${
-                    watermarkType === "image"
-                      ? "bg-card dark:bg-secondary shadow-xs text-primary font-semibold"
-                      : "text-secondary-foreground dark:text-muted-foreground"
-                  }`}
+                  className={`flex-1 py-1.5 text-center font-medium rounded transition-colors ${watermarkType === "image"
+                    ? "bg-card dark:bg-secondary shadow-xs text-primary font-semibold"
+                    : "text-secondary-foreground dark:text-muted-foreground"
+                    }`}
                 >
                   Picture Watermark
                 </button>
@@ -1518,7 +1529,7 @@ export default function LayoutTab() {
                       <select
                         value={wmFont}
                         onChange={(e) => setWmFont(e.target.value)}
-                        className="w-full h-8 px-2 rounded border border-border dark:border-secondary-foreground bg-card dark:bg-secondary text-xs"
+                        className="w-full h-8 px-2 rounded border bordr-border dark:border-secondary-foreground bg-card dark:bg-secondary text-xs"
                       >
                         <option value="Calibri">Calibri</option>
                         <option value="Arial">Arial</option>
@@ -1712,26 +1723,26 @@ export default function LayoutTab() {
                     boxSizing: "border-box",
                     borderTop:
                       activeSection?.pageBorders &&
-                      activeSection.pageBorders.style !== "none" &&
-                      (activeSection.pageBorders.top ?? true)
+                        activeSection.pageBorders.style !== "none" &&
+                        (activeSection.pageBorders.top ?? true)
                         ? `${activeSection.pageBorders.width || 1}px ${activeSection.pageBorders.style || "solid"} ${activeSection.pageBorders.color || "#000000"}`
                         : "none",
                     borderBottom:
                       activeSection?.pageBorders &&
-                      activeSection.pageBorders.style !== "none" &&
-                      (activeSection.pageBorders.bottom ?? true)
+                        activeSection.pageBorders.style !== "none" &&
+                        (activeSection.pageBorders.bottom ?? true)
                         ? `${activeSection.pageBorders.width || 1}px ${activeSection.pageBorders.style || "solid"} ${activeSection.pageBorders.color || "#000000"}`
                         : "none",
                     borderLeft:
                       activeSection?.pageBorders &&
-                      activeSection.pageBorders.style !== "none" &&
-                      (activeSection.pageBorders.left ?? true)
+                        activeSection.pageBorders.style !== "none" &&
+                        (activeSection.pageBorders.left ?? true)
                         ? `${activeSection.pageBorders.width || 1}px ${activeSection.pageBorders.style || "solid"} ${activeSection.pageBorders.color || "#000000"}`
                         : "none",
                     borderRight:
                       activeSection?.pageBorders &&
-                      activeSection.pageBorders.style !== "none" &&
-                      (activeSection.pageBorders.right ?? true)
+                        activeSection.pageBorders.style !== "none" &&
+                        (activeSection.pageBorders.right ?? true)
                         ? `${activeSection.pageBorders.width || 1}px ${activeSection.pageBorders.style || "solid"} ${activeSection.pageBorders.color || "#000000"}`
                         : "none",
                     boxShadow:
@@ -1782,9 +1793,8 @@ export default function LayoutTab() {
                         className="max-h-36 max-w-[85%] object-contain"
                         style={{
                           opacity: wmOpacity / 100,
-                          transform: `rotate(${wmImageRotation}deg) scale(${
-                            wmImageScale === "auto" ? 1 : Number(wmImageScale) / 100
-                          })`,
+                          transform: `rotate(${wmImageRotation}deg) scale(${wmImageScale === "auto" ? 1 : Number(wmImageScale) / 100
+                            })`,
                         }}
                       />
                     ) : (
@@ -1875,11 +1885,10 @@ export default function LayoutTab() {
                             setBorderRight(true);
                           }
                         }}
-                        className={`w-full text-left px-3.5 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer ${
-                          isSelected
-                            ? "bg-[#E1F0FF] border border-brand text-foreground font-semibold shadow-xs dark:bg-navy-950/60 dark:text-primary/30 dark:border-primary"
-                            : "text-secondary-foreground dark:text-muted-foreground hover:text-foreground dark:hover:text-primary-foreground hover:bg-muted dark:hover:bg-muted/60"
-                        }`}
+                        className={`w-full text-left px-3.5 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer ${isSelected
+                          ? "bg-[#E1F0FF] border border-brand text-foreground font-semibold shadow-xs dark:bg-navy-950/60 dark:text-primary/30 dark:border-primary"
+                          : "text-secondary-foreground dark:text-muted-foreground hover:text-foreground dark:hover:text-primary-foreground hover:bg-muted dark:hover:bg-muted/60"
+                          }`}
                       >
                         {label}
                       </button>
@@ -1942,11 +1951,10 @@ export default function LayoutTab() {
                         type="button"
                         title={c.name}
                         onClick={() => setBorderColor(c.hex)}
-                        className={`h-5 w-5 rounded-full border transition-transform hover:scale-110 cursor-pointer ${
-                          borderColor.toLowerCase() === c.hex.toLowerCase()
-                            ? "ring-2 ring-primary scale-110"
-                            : "border-border dark:border-secondary-foreground"
-                        }`}
+                        className={`h-5 w-5 rounded-full border transition-transform hover:scale-110 cursor-pointer ${borderColor.toLowerCase() === c.hex.toLowerCase()
+                          ? "ring-2 ring-primary scale-110"
+                          : "border-border dark:border-secondary-foreground"
+                          }`}
                         style={{ backgroundColor: c.hex }}
                       />
                     ))}
@@ -2079,11 +2087,11 @@ export default function LayoutTab() {
                       onChange={(e) =>
                         setBorderApplyTo(
                           e.target.value as
-                            | "document"
-                            | "section"
-                            | "page"
-                            | "firstPage"
-                            | "exceptFirstPage"
+                          | "document"
+                          | "section"
+                          | "page"
+                          | "firstPage"
+                          | "exceptFirstPage"
                         )
                       }
                       className="w-full h-8 px-2.5 pr-8 rounded-lg border border-secondary dark:border-secondary-foreground bg-card dark:bg-secondary text-xs font-medium text-foreground dark:text-muted-foreground outline-none appearance-none cursor-pointer focus:border-brand"
@@ -2121,11 +2129,10 @@ export default function LayoutTab() {
                         if (!next || !borderBottom || !borderLeft || !borderRight) setBorderSetting("custom");
                       }
                     }}
-                    className={`absolute -top-3 left-1/2 -translate-x-1/2 z-30 w-6 h-6 rounded flex items-center justify-center font-bold text-xs cursor-pointer shadow-xs transition-colors ${
-                      borderTop && borderSetting !== "none"
-                        ? "bg-brand text-primary-foreground hover:bg-brand"
-                        : "bg-secondary text-muted-foreground hover:bg-secondary dark:bg-secondary-foreground dark:text-muted-foreground"
-                    }`}
+                    className={`absolute -top-3 left-1/2 -translate-x-1/2 z-30 w-6 h-6 rounded flex items-center justify-center font-bold text-xs cursor-pointer shadow-xs transition-colors ${borderTop && borderSetting !== "none"
+                      ? "bg-brand text-primary-foreground hover:bg-brand"
+                      : "bg-secondary text-muted-foreground hover:bg-secondary dark:bg-secondary-foreground dark:text-muted-foreground"
+                      }`}
                   >
                     T
                   </button>
@@ -2145,11 +2152,10 @@ export default function LayoutTab() {
                         if (!borderTop || !next || !borderLeft || !borderRight) setBorderSetting("custom");
                       }
                     }}
-                    className={`absolute -bottom-3 left-1/2 -translate-x-1/2 z-30 w-6 h-6 rounded flex items-center justify-center font-bold text-xs cursor-pointer shadow-xs transition-colors ${
-                      borderBottom && borderSetting !== "none"
-                        ? "bg-brand text-primary-foreground hover:bg-brand"
-                        : "bg-secondary text-muted-foreground hover:bg-secondary dark:bg-secondary-foreground dark:text-muted-foreground"
-                    }`}
+                    className={`absolute -bottom-3 left-1/2 -translate-x-1/2 z-30 w-6 h-6 rounded flex items-center justify-center font-bold text-xs cursor-pointer shadow-xs transition-colors ${borderBottom && borderSetting !== "none"
+                      ? "bg-brand text-primary-foreground hover:bg-brand"
+                      : "bg-secondary text-muted-foreground hover:bg-secondary dark:bg-secondary-foreground dark:text-muted-foreground"
+                      }`}
                   >
                     B
                   </button>
@@ -2169,11 +2175,10 @@ export default function LayoutTab() {
                         if (!borderTop || !borderBottom || !next || !borderRight) setBorderSetting("custom");
                       }
                     }}
-                    className={`absolute top-1/2 -left-3 -translate-y-1/2 z-30 w-6 h-6 rounded flex items-center justify-center font-bold text-xs cursor-pointer shadow-xs transition-colors ${
-                      borderLeft && borderSetting !== "none"
-                        ? "bg-brand text-primary-foreground hover:bg-brand"
-                        : "bg-secondary text-muted-foreground hover:bg-secondary dark:bg-secondary-foreground dark:text-muted-foreground"
-                    }`}
+                    className={`absolute top-1/2 -left-3 -translate-y-1/2 z-30 w-6 h-6 rounded flex items-center justify-center font-bold text-xs cursor-pointer shadow-xs transition-colors ${borderLeft && borderSetting !== "none"
+                      ? "bg-brand text-primary-foreground hover:bg-brand"
+                      : "bg-secondary text-muted-foreground hover:bg-secondary dark:bg-secondary-foreground dark:text-muted-foreground"
+                      }`}
                   >
                     L
                   </button>
@@ -2193,11 +2198,10 @@ export default function LayoutTab() {
                         if (!borderTop || !borderBottom || !borderLeft || !next) setBorderSetting("custom");
                       }
                     }}
-                    className={`absolute top-1/2 -right-3 -translate-y-1/2 z-30 w-6 h-6 rounded flex items-center justify-center font-bold text-xs cursor-pointer shadow-xs transition-colors ${
-                      borderRight && borderSetting !== "none"
-                        ? "bg-brand text-primary-foreground hover:bg-brand"
-                        : "bg-secondary text-muted-foreground hover:bg-secondary dark:bg-secondary-foreground dark:text-muted-foreground"
-                    }`}
+                    className={`absolute top-1/2 -right-3 -translate-y-1/2 z-30 w-6 h-6 rounded flex items-center justify-center font-bold text-xs cursor-pointer shadow-xs transition-colors ${borderRight && borderSetting !== "none"
+                      ? "bg-brand text-primary-foreground hover:bg-brand"
+                      : "bg-secondary text-muted-foreground hover:bg-secondary dark:bg-secondary-foreground dark:text-muted-foreground"
+                      }`}
                   >
                     R
                   </button>

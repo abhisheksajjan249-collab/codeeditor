@@ -50,6 +50,7 @@ import {
   MoveVertical,
 } from "lucide-react";
 import { useTable } from "../hooks";
+import { useDocumentModel } from "@/features/editor/store/documentModel";
 import { TableBordersShadingDialog } from "./TableBordersShadingDialog";
 import { TablePropertiesDialog } from "./TablePropertiesDialog";
 
@@ -74,8 +75,10 @@ export function TableContextMenu({
   onUpdateTable,
 }: TableContextMenuProps) {
   const { open, x, y, table, cell, savedRange } = state;
+  const { setPageHtml } = useDocumentModel();
 
   const {
+    setActiveCellAndTable,
     insertRowAbove,
     insertRowBelow,
     insertColLeft,
@@ -92,6 +95,7 @@ export function TableContextMenu({
     toggleCellTextDirection,
     autoFitWindow,
     autoFitContent,
+    fixedColumnWidth,
     distributeColumns,
     distributeRows,
   } = useTable();
@@ -139,11 +143,26 @@ export function TableContextMenu({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        onClose();
+        // Only close context menu if no child dialog is active
+        if (!propertiesDialogOpen && !bordersDialogOpen) {
+          onClose();
+        }
       }
     };
 
     const handlePointerDownOutside = (e: MouseEvent | TouchEvent) => {
+      // Prevent context menu from closing when interacting inside active table dialogs
+      if (propertiesDialogOpen || bordersDialogOpen) {
+        return;
+      }
+      const targetElement = e.target as Element | null;
+      if (
+        targetElement?.closest('[role="dialog"]') ||
+        targetElement?.closest('[data-radix-portal]') ||
+        targetElement?.closest('[data-editor-ui]')
+      ) {
+        return;
+      }
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         onClose();
       }
@@ -156,7 +175,7 @@ export function TableContextMenu({
       document.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("pointerdown", handlePointerDownOutside, true);
     };
-  }, [open, onClose]);
+  }, [open, onClose, propertiesDialogOpen, bordersDialogOpen]);
 
   // Restore selection before formatting actions
   const restoreSelection = useCallback(() => {
@@ -190,35 +209,62 @@ export function TableContextMenu({
   const executeFormatting = useCallback(
     (command: string, value?: string) => {
       restoreSelection();
+      const editable = (
+        cell?.closest<HTMLElement>('[contenteditable="true"]') ||
+        table?.closest<HTMLElement>('[contenteditable="true"]')
+      ) as HTMLElement | null;
+      const pageSection = editable?.closest("section[data-page-id]") || editable?.closest("[data-page-id]");
+      const pageId = pageSection?.getAttribute("data-page-id") || editable?.getAttribute("data-page-id");
+
       try {
         document.execCommand(command, false, value);
-        if (cell) {
-          const editable = cell.closest('[contenteditable="true"]');
-          if (editable) {
-            editable.dispatchEvent(new Event("input", { bubbles: true }));
+        if (editable) {
+          editable.dispatchEvent(new Event("input", { bubbles: true }));
+          if (pageId && setPageHtml) {
+            setPageHtml(pageId, editable.innerHTML);
           }
         }
       } catch {
         // ignore
       }
       onUpdateTable?.();
+      window.dispatchEvent(new CustomEvent("table:updated"));
       onClose();
     },
-    [restoreSelection, cell, onUpdateTable, onClose]
+    [restoreSelection, cell, table, setPageHtml, onUpdateTable, onClose]
   );
 
   // Helper to wrap table action and close menu
   const runTableAction = useCallback(
-    (fn: () => void) => {
+    (actionFn: (c: HTMLTableCellElement | null, t: HTMLTableElement | null) => void) => {
+      const targetTable = table;
+      const targetCell = cell;
+      const editable = (
+        targetCell?.closest<HTMLElement>('[contenteditable="true"]') ||
+        targetTable?.closest<HTMLElement>('[contenteditable="true"]')
+      ) as HTMLElement | null;
+      const pageSection = editable?.closest("section[data-page-id]") || editable?.closest("[data-page-id]");
+      const pageId = pageSection?.getAttribute("data-page-id") || editable?.getAttribute("data-page-id");
+
       try {
-        fn();
+        if (targetCell || targetTable) {
+          setActiveCellAndTable(targetCell, targetTable);
+        }
+        actionFn(targetCell, targetTable);
+        if (editable) {
+          editable.dispatchEvent(new Event("input", { bubbles: true }));
+          if (pageId && setPageHtml) {
+            setPageHtml(pageId, editable.innerHTML);
+          }
+        }
         onUpdateTable?.();
-      } catch {
-        // fail safely
+        window.dispatchEvent(new CustomEvent("table:updated"));
+      } catch (err) {
+        console.error("Table context action error:", err);
       }
       onClose();
     },
-    [onUpdateTable, onClose]
+    [table, cell, setActiveCellAndTable, setPageHtml, onUpdateTable, onClose]
   );
 
   // ------------------------------------------------------------------------
@@ -325,6 +371,13 @@ export function TableContextMenu({
   const handlePaste = useCallback(
     async (mode: "source" | "merge" | "text") => {
       restoreSelection();
+      const editable = (
+        cell?.closest<HTMLElement>('[contenteditable="true"]') ||
+        table?.closest<HTMLElement>('[contenteditable="true"]')
+      ) as HTMLElement | null;
+      const pageSection = editable?.closest("section[data-page-id]") || editable?.closest("[data-page-id]");
+      const pageId = pageSection?.getAttribute("data-page-id") || editable?.getAttribute("data-page-id");
+
       try {
         const text = await navigator.clipboard.readText();
         if (text) {
@@ -337,9 +390,17 @@ export function TableContextMenu({
       } catch {
         document.execCommand("paste");
       }
+      if (editable) {
+        editable.dispatchEvent(new Event("input", { bubbles: true }));
+        if (pageId && setPageHtml) {
+          setPageHtml(pageId, editable.innerHTML);
+        }
+      }
+      onUpdateTable?.();
+      window.dispatchEvent(new CustomEvent("table:updated"));
       onClose();
     },
-    [restoreSelection, onClose]
+    [restoreSelection, cell, table, setPageHtml, onUpdateTable, onClose]
   );
 
   // ------------------------------------------------------------------------
@@ -394,22 +455,25 @@ export function TableContextMenu({
     );
   };
 
+  const isDialogOpen = bordersDialogOpen || propertiesDialogOpen;
+
   return createPortal(
     <>
-      <div
-        ref={menuRef}
-        data-editor-ui="true"
-        data-table-control="true"
-        className="fixed z-50 min-w-55 rounded-xl border border-secondary/90 bg-card/95 p-1.5 text-xs text-foreground shadow-2xl backdrop-blur-md dark:border-muted dark:bg-[#09121D]/95 dark:text-muted select-none print:hidden"
-        style={{
-          top: `${menuPos.top}px`,
-          left: `${menuPos.left}px`,
-        }}
-        onMouseDown={(e) => {
-          // Prevent losing text selection when clicking inside the context menu
-          e.preventDefault();
-        }}
-      >
+      {!isDialogOpen && (
+        <div
+          ref={menuRef}
+          data-editor-ui="true"
+          data-table-control="true"
+          className="fixed z-50 min-w-55 rounded-xl border border-secondary/90 bg-card/95 p-1.5 text-xs text-foreground shadow-2xl backdrop-blur-md dark:border-muted dark:bg-[#09121D]/95 dark:text-muted select-none print:hidden"
+          style={{
+            top: `${menuPos.top}px`,
+            left: `${menuPos.left}px`,
+          }}
+          onMouseDown={(e) => {
+            // Prevent losing text selection when clicking inside the context menu
+            e.preventDefault();
+          }}
+        >
         {/* =======================================================
             GROUP 1: CLIPBOARD
         ======================================================= */}
@@ -504,7 +568,7 @@ export function TableContextMenu({
             <div className="space-y-0.5 text-xs">
               <button
                 type="button"
-                onClick={() => runTableAction(insertColLeft)}
+                onClick={() => runTableAction((c, t) => insertColLeft(c, t))}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted dark:hover:bg-muted/80 cursor-pointer"
               >
                 <ArrowLeftToLine className="h-3.5 w-3.5 text-primary" />
@@ -512,7 +576,7 @@ export function TableContextMenu({
               </button>
               <button
                 type="button"
-                onClick={() => runTableAction(insertColRight)}
+                onClick={() => runTableAction((c, t) => insertColRight(c, t))}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted dark:hover:bg-muted/80 cursor-pointer"
               >
                 <ArrowRightToLine className="h-3.5 w-3.5 text-primary" />
@@ -521,7 +585,7 @@ export function TableContextMenu({
               <div className="my-1 h-px bg-muted dark:bg-muted" />
               <button
                 type="button"
-                onClick={() => runTableAction(insertRowAbove)}
+                onClick={() => runTableAction((c, t) => insertRowAbove(c, t))}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted dark:hover:bg-muted/80 cursor-pointer"
               >
                 <ArrowUpToLine className="h-3.5 w-3.5 text-primary" />
@@ -529,7 +593,7 @@ export function TableContextMenu({
               </button>
               <button
                 type="button"
-                onClick={() => runTableAction(insertRowBelow)}
+                onClick={() => runTableAction((c, t) => insertRowBelow(c, t))}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted dark:hover:bg-muted/80 cursor-pointer"
               >
                 <ArrowDownToLine className="h-3.5 w-3.5 text-primary" />
@@ -566,9 +630,21 @@ export function TableContextMenu({
                 onClick={() => {
                   if (cell) {
                     cell.innerHTML = "<p><br></p>";
-                    const editable = cell.closest('[contenteditable="true"]');
-                    if (editable) editable.dispatchEvent(new Event("input", { bubbles: true }));
+                    const editable = (
+                      cell.closest<HTMLElement>('[contenteditable="true"]') ||
+                      table?.closest<HTMLElement>('[contenteditable="true"]')
+                    ) as HTMLElement | null;
+                    const pageSection = editable?.closest("section[data-page-id]") || editable?.closest("[data-page-id]");
+                    const pageId = pageSection?.getAttribute("data-page-id") || editable?.getAttribute("data-page-id");
+                    if (editable) {
+                      editable.dispatchEvent(new Event("input", { bubbles: true }));
+                      if (pageId && setPageHtml) {
+                        setPageHtml(pageId, editable.innerHTML);
+                      }
+                    }
                   }
+                  onUpdateTable?.();
+                  window.dispatchEvent(new CustomEvent("table:updated"));
                   onClose();
                 }}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted dark:hover:bg-muted/80 cursor-pointer text-secondary-foreground dark:text-muted-foreground"
@@ -577,7 +653,7 @@ export function TableContextMenu({
               </button>
               <button
                 type="button"
-                onClick={() => runTableAction(deleteCurrentCol)}
+                onClick={() => runTableAction((c, t) => deleteCurrentCol(c, t))}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted dark:hover:bg-muted/80 cursor-pointer text-destructive dark:text-destructive"
               >
                 <Columns className="h-3.5 w-3.5" />
@@ -585,7 +661,7 @@ export function TableContextMenu({
               </button>
               <button
                 type="button"
-                onClick={() => runTableAction(deleteCurrentRow)}
+                onClick={() => runTableAction((c, t) => deleteCurrentRow(c, t))}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted dark:hover:bg-muted/80 cursor-pointer text-destructive dark:text-destructive"
               >
                 <Rows className="h-3.5 w-3.5" />
@@ -594,7 +670,7 @@ export function TableContextMenu({
               <div className="my-1 h-px bg-muted dark:bg-muted" />
               <button
                 type="button"
-                onClick={() => runTableAction(deleteCurrentTable)}
+                onClick={() => runTableAction((_, t) => deleteCurrentTable(t))}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-destructive/10 dark:hover:bg-destructive/40 cursor-pointer text-destructive dark:text-destructive/30 font-medium"
               >
                 <Trash2 className="h-3.5 w-3.5" />
@@ -664,7 +740,7 @@ export function TableContextMenu({
         ======================================================= */}
         <button
           type="button"
-          onClick={() => runTableAction(splitCell)}
+          onClick={() => runTableAction((c, t) => splitCell(c, t))}
           className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-muted dark:hover:bg-muted/80 cursor-pointer transition-colors"
           onMouseEnter={() => setActiveSubmenu(null)}
         >
@@ -675,7 +751,7 @@ export function TableContextMenu({
         <button
           type="button"
           disabled={!isMultipleCellsSelected() && !(cell?.nextElementSibling || cell?.colSpan > 1)}
-          onClick={() => runTableAction(mergeCells)}
+          onClick={() => runTableAction((c, t) => mergeCells(c, t))}
           className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-muted dark:hover:bg-muted/80 disabled:opacity-40 disabled:pointer-events-none cursor-pointer transition-colors"
           onMouseEnter={() => setActiveSubmenu(null)}
         >
@@ -705,7 +781,7 @@ export function TableContextMenu({
         ======================================================= */}
         <button
           type="button"
-          onClick={() => runTableAction(toggleCellTextDirection)}
+          onClick={() => runTableAction((c, t) => toggleCellTextDirection(c, t))}
           className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-muted dark:hover:bg-muted/80 cursor-pointer transition-colors"
           onMouseEnter={() => setActiveSubmenu(null)}
         >
@@ -744,9 +820,10 @@ export function TableContextMenu({
                   type="button"
                   title="Top Left"
                   onClick={() => {
-                    setCellVerticalAlign("top");
-                    setCellHorizontalAlign("left");
-                    onClose();
+                    runTableAction((c, t) => {
+                      setCellVerticalAlign("top", c, t);
+                      setCellHorizontalAlign("left", c, t);
+                    });
                   }}
                   className="flex h-7 w-7 items-center justify-center rounded hover:bg-primary/15 hover:text-primary dark:hover:bg-navy-950 cursor-pointer"
                 >
@@ -756,9 +833,10 @@ export function TableContextMenu({
                   type="button"
                   title="Top Center"
                   onClick={() => {
-                    setCellVerticalAlign("top");
-                    setCellHorizontalAlign("center");
-                    onClose();
+                    runTableAction((c, t) => {
+                      setCellVerticalAlign("top", c, t);
+                      setCellHorizontalAlign("center", c, t);
+                    });
                   }}
                   className="flex h-7 w-7 items-center justify-center rounded hover:bg-primary/15 hover:text-primary dark:hover:bg-navy-950 cursor-pointer"
                 >
@@ -768,9 +846,10 @@ export function TableContextMenu({
                   type="button"
                   title="Top Right"
                   onClick={() => {
-                    setCellVerticalAlign("top");
-                    setCellHorizontalAlign("right");
-                    onClose();
+                    runTableAction((c, t) => {
+                      setCellVerticalAlign("top", c, t);
+                      setCellHorizontalAlign("right", c, t);
+                    });
                   }}
                   className="flex h-7 w-7 items-center justify-center rounded hover:bg-primary/15 hover:text-primary dark:hover:bg-navy-950 cursor-pointer"
                 >
@@ -782,9 +861,10 @@ export function TableContextMenu({
                   type="button"
                   title="Middle Left"
                   onClick={() => {
-                    setCellVerticalAlign("middle");
-                    setCellHorizontalAlign("left");
-                    onClose();
+                    runTableAction((c, t) => {
+                      setCellVerticalAlign("middle", c, t);
+                      setCellHorizontalAlign("left", c, t);
+                    });
                   }}
                   className="flex h-7 w-7 items-center justify-center rounded hover:bg-primary/15 hover:text-primary dark:hover:bg-navy-950 cursor-pointer"
                 >
@@ -794,9 +874,10 @@ export function TableContextMenu({
                   type="button"
                   title="Middle Center"
                   onClick={() => {
-                    setCellVerticalAlign("middle");
-                    setCellHorizontalAlign("center");
-                    onClose();
+                    runTableAction((c, t) => {
+                      setCellVerticalAlign("middle", c, t);
+                      setCellHorizontalAlign("center", c, t);
+                    });
                   }}
                   className="flex h-7 w-7 items-center justify-center rounded hover:bg-primary/15 hover:text-primary dark:hover:bg-navy-950 cursor-pointer"
                 >
@@ -806,9 +887,10 @@ export function TableContextMenu({
                   type="button"
                   title="Middle Right"
                   onClick={() => {
-                    setCellVerticalAlign("middle");
-                    setCellHorizontalAlign("right");
-                    onClose();
+                    runTableAction((c, t) => {
+                      setCellVerticalAlign("middle", c, t);
+                      setCellHorizontalAlign("right", c, t);
+                    });
                   }}
                   className="flex h-7 w-7 items-center justify-center rounded hover:bg-primary/15 hover:text-primary dark:hover:bg-navy-950 cursor-pointer"
                 >
@@ -820,9 +902,10 @@ export function TableContextMenu({
                   type="button"
                   title="Bottom Left"
                   onClick={() => {
-                    setCellVerticalAlign("bottom");
-                    setCellHorizontalAlign("left");
-                    onClose();
+                    runTableAction((c, t) => {
+                      setCellVerticalAlign("bottom", c, t);
+                      setCellHorizontalAlign("left", c, t);
+                    });
                   }}
                   className="flex h-7 w-7 items-center justify-center rounded hover:bg-primary/15 hover:text-primary dark:hover:bg-navy-950 cursor-pointer"
                 >
@@ -832,9 +915,10 @@ export function TableContextMenu({
                   type="button"
                   title="Bottom Center"
                   onClick={() => {
-                    setCellVerticalAlign("bottom");
-                    setCellHorizontalAlign("center");
-                    onClose();
+                    runTableAction((c, t) => {
+                      setCellVerticalAlign("bottom", c, t);
+                      setCellHorizontalAlign("center", c, t);
+                    });
                   }}
                   className="flex h-7 w-7 items-center justify-center rounded hover:bg-primary/15 hover:text-primary dark:hover:bg-navy-950 cursor-pointer"
                 >
@@ -844,9 +928,10 @@ export function TableContextMenu({
                   type="button"
                   title="Bottom Right"
                   onClick={() => {
-                    setCellVerticalAlign("bottom");
-                    setCellHorizontalAlign("right");
-                    onClose();
+                    runTableAction((c, t) => {
+                      setCellVerticalAlign("bottom", c, t);
+                      setCellHorizontalAlign("right", c, t);
+                    });
                   }}
                   className="flex h-7 w-7 items-center justify-center rounded hover:bg-primary/15 hover:text-primary dark:hover:bg-navy-950 cursor-pointer"
                 >
@@ -881,21 +966,21 @@ export function TableContextMenu({
             <div className="space-y-0.5 text-xs">
               <button
                 type="button"
-                onClick={() => runTableAction(autoFitContent)}
+                onClick={() => runTableAction((_, t) => autoFitContent(t))}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted dark:hover:bg-muted/80 cursor-pointer"
               >
                 <span>AutoFit Contents</span>
               </button>
               <button
                 type="button"
-                onClick={() => runTableAction(autoFitWindow)}
+                onClick={() => runTableAction((_, t) => autoFitWindow(t))}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted dark:hover:bg-muted/80 cursor-pointer"
               >
                 <span>AutoFit Window</span>
               </button>
               <button
                 type="button"
-                onClick={() => runTableAction(distributeColumns)}
+                onClick={() => runTableAction((_, t) => fixedColumnWidth(t))}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted dark:hover:bg-muted/80 cursor-pointer"
               >
                 <span>Fixed Column Width</span>
@@ -1072,7 +1157,7 @@ export function TableContextMenu({
             <div className="space-y-0.5 text-xs">
               <button
                 type="button"
-                onClick={() => runTableAction(distributeRows)}
+                onClick={() => runTableAction((_, t) => distributeRows(t))}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted dark:hover:bg-muted/80 cursor-pointer"
               >
                 <MoveVertical className="h-3.5 w-3.5 text-success-500" />
@@ -1080,7 +1165,7 @@ export function TableContextMenu({
               </button>
               <button
                 type="button"
-                onClick={() => runTableAction(distributeColumns)}
+                onClick={() => runTableAction((_, t) => distributeColumns(t))}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted dark:hover:bg-muted/80 cursor-pointer"
               >
                 <Columns className="h-3.5 w-3.5 text-primary" />
@@ -1089,7 +1174,7 @@ export function TableContextMenu({
               <div className="my-1 h-px bg-muted dark:bg-muted" />
               <button
                 type="button"
-                onClick={() => runTableAction(splitCurrentTable)}
+                onClick={() => runTableAction((c, t) => splitCurrentTable(c?.closest("tr") || null, t))}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted dark:hover:bg-muted/80 cursor-pointer text-purple-600 dark:text-purple-400"
               >
                 <Split className="h-3.5 w-3.5 text-purple-500" />
@@ -1097,7 +1182,7 @@ export function TableContextMenu({
               </button>
               <button
                 type="button"
-                onClick={() => runTableAction(mergeWithNextTable)}
+                onClick={() => runTableAction((_, t) => mergeWithNextTable(t))}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted dark:hover:bg-muted/80 cursor-pointer text-primary dark:text-primary"
               >
                 <Combine className="h-3.5 w-3.5 text-primary" />
@@ -1117,6 +1202,7 @@ export function TableContextMenu({
           )}
         </div>
       </div>
+      )}
 
       {/* Borders & Shading Dialog */}
       {bordersDialogOpen && (
@@ -1129,7 +1215,18 @@ export function TableContextMenu({
           table={table}
           cell={cell}
           onApplied={() => {
+            const editable = (
+              cell?.closest<HTMLElement>('[contenteditable="true"]') ||
+              table?.closest<HTMLElement>('[contenteditable="true"]')
+            ) as HTMLElement | null;
+            const pageSection = editable?.closest("section[data-page-id]") || editable?.closest("[data-page-id]");
+            const pageId = pageSection?.getAttribute("data-page-id") || editable?.getAttribute("data-page-id");
+            if (editable && pageId && setPageHtml) {
+              editable.dispatchEvent(new Event("input", { bubbles: true }));
+              setPageHtml(pageId, editable.innerHTML);
+            }
             onUpdateTable?.();
+            window.dispatchEvent(new CustomEvent("table:updated"));
           }}
         />
       )}
@@ -1144,7 +1241,17 @@ export function TableContextMenu({
           }}
           table={table}
           onApplied={() => {
+            const editable = (
+              table?.closest<HTMLElement>('[contenteditable="true"]')
+            ) as HTMLElement | null;
+            const pageSection = editable?.closest("section[data-page-id]") || editable?.closest("[data-page-id]");
+            const pageId = pageSection?.getAttribute("data-page-id") || editable?.getAttribute("data-page-id");
+            if (editable && pageId && setPageHtml) {
+              editable.dispatchEvent(new Event("input", { bubbles: true }));
+              setPageHtml(pageId, editable.innerHTML);
+            }
             onUpdateTable?.();
+            window.dispatchEvent(new CustomEvent("table:updated"));
           }}
         />
       )}

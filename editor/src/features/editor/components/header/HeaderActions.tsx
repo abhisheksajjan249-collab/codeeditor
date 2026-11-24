@@ -122,43 +122,74 @@ export default function HeaderActions() {
     setPendingPermissionFile(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
-
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const file = e.target.files?.[0];
+
+    // Reset the file input so the same file can be uploaded again
     e.target.value = "";
+
     if (!file) return;
 
-    // Check if user is attempting to upload a PDF file
     const fileName = file.name.trim();
     const extension = fileName.toLowerCase().split(".").pop() || "";
-    const isPdf =
-      extension === "pdf" ||
-      (file.type ? ["application/pdf", "application/x-pdf"].includes(file.type.toLowerCase()) : false);
 
-    if (isPdf) {
-      setUploadError("PDF files cannot be uploaded directly. Please upload a Word (.docx), HTML, or text document.");
+    const supportedExtensions = [
+      "pdf",
+      "docx",
+      "doc",
+      "html",
+      "htm",
+      "txt",
+      "text",
+      "md",
+      "markdown",
+      "json",
+      "rtf",
+    ];
+
+    if (!supportedExtensions.includes(extension)) {
+      setUploadError("Unsupported file format.");
       return;
     }
 
     const sequence = ++uploadSequenceRef.current;
+
     setUploadError(null);
     setPendingUpload(null);
     setShowLimitAlert(false);
     setUploading(true);
 
     try {
-      const { title, html, pages, pageLayout, pageLayouts } = await parseUploadedFile(file);
+      // PDF files must be supported by parseUploadedFile
+      const {
+        title,
+        html,
+        pages,
+        pageLayout,
+        pageLayouts,
+      } = await parseUploadedFile(file);
+
       if (sequence !== uploadSequenceRef.current) return;
 
       const pagesToImport =
-        pages && pages.length > 0 ? pages : [html || "<p><br/></p>"];
+        pages && pages.length > 0
+          ? pages
+          : [html || "<p><br/></p>"];
 
-      const docTitle = title || file.name.replace(/\.[^/.]+$/, "");
+      const docTitle =
+        title || file.name.replace(/\.[^/.]+$/, "");
 
-      // Check current document count across savedDocuments and active model
+      // Check current document count
       const seen = new Set<string>();
+
       savedDocuments.forEach((d) => seen.add(d.id));
-      if (!seen.has(model.id)) seen.add(model.id);
+
+      if (!seen.has(model.id)) {
+        seen.add(model.id);
+      }
+
       const totalCount = seen.size;
 
       if (totalCount >= 10) {
@@ -169,18 +200,31 @@ export default function HeaderActions() {
           pageLayout,
           pageLayouts,
         });
+
         setShowLimitAlert(true);
         return;
       }
 
-      executeUpload(docTitle, pagesToImport, pageLayout, pageLayouts);
+      executeUpload(
+        docTitle,
+        pagesToImport,
+        pageLayout,
+        pageLayouts
+      );
     } catch (err) {
-      console.error("Error processing file upload:", err);
+      console.error("Error processing uploaded document:", err);
+
       if (sequence === uploadSequenceRef.current) {
-        setUploadError(err instanceof Error ? err.message : "The document could not be imported.");
+        setUploadError(
+          err instanceof Error
+            ? err.message
+            : "Unable to process the uploaded document."
+        );
       }
     } finally {
-      if (sequence === uploadSequenceRef.current) setUploading(false);
+      if (sequence === uploadSequenceRef.current) {
+        setUploading(false);
+      }
     }
   };
 
@@ -596,7 +640,7 @@ export default function HeaderActions() {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".docx,.doc,.pdf,.html,.htm,.txt,.text,.md,.markdown,.json,.rtf,text/*"
+        accept=".pdf,.docx,.doc,.html,.htm,.txt,.text,.md,.markdown,.json,.rtf,text/*"
         className="hidden"
         onChange={handleFileChange}
       />

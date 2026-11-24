@@ -12,18 +12,18 @@ import type { EditorSettings } from "../types";
 export const SETTINGS_STORAGE_KEY = "document_editor_user_settings_v1";
 
 export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
-  firstName: "Bhumika",
-  lastName: "C",
-  userName: "Bhumika C",
-  userDesignation: "Medical Writer",
-  employeeId: "PX-89401",
-  userRole: "Medical Writer",
+  firstName: "",
+  lastName: "",
+  userName: "",
+  userDesignation: "Author",
+  employeeId: "",
+  userRole: "author",
   userDepartment: "Clinical Research",
-  userEmail: "bhumika@parexel.com",
-  phoneNumber: "+1 (555) 382-9012",
-  location: "Boston, MA, USA",
+  userEmail: "",
+  phoneNumber: "",
+  location: "",
   timeZone: "America/New_York (EST)",
-  userAvatarInitials: "BC",
+  userAvatarInitials: "",
   avatarUrl: "",
 
   theme: "light",

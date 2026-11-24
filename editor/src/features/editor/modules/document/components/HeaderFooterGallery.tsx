@@ -57,7 +57,7 @@ export function HeaderGallery({
 
     // If there are other sections linked to this section or in document, keep them synchronized
     model.sections.forEach((sec) => {
-      if (sec.id !== activeSection.id && sec.linkToPrevious !== false) {
+      if (sec.id !== activeSection.id && (sec.headerLinkToPrevious ?? sec.linkToPrevious) !== false) {
         updateSection(sec.id, patch);
       }
     });
@@ -84,7 +84,7 @@ export function HeaderGallery({
       };
       updateSection(activeSection.id, clearPatch);
       model.sections.forEach((sec) => {
-        if (sec.id !== activeSection.id && sec.linkToPrevious !== false) {
+        if (sec.id !== activeSection.id && (sec.headerLinkToPrevious ?? sec.linkToPrevious) !== false) {
           updateSection(sec.id, clearPatch);
         }
       });
@@ -207,7 +207,7 @@ export function FooterGallery({
 
     // If there are other sections linked to this section or in document, keep them synchronized
     model.sections.forEach((sec) => {
-      if (sec.id !== activeSection.id && sec.linkToPrevious !== false) {
+      if (sec.id !== activeSection.id && (sec.footerLinkToPrevious ?? sec.linkToPrevious) !== false) {
         updateSection(sec.id, patch);
       }
     });
@@ -234,7 +234,7 @@ export function FooterGallery({
       };
       updateSection(activeSection.id, clearPatch);
       model.sections.forEach((sec) => {
-        if (sec.id !== activeSection.id && sec.linkToPrevious !== false) {
+        if (sec.id !== activeSection.id && (sec.footerLinkToPrevious ?? sec.linkToPrevious) !== false) {
           updateSection(sec.id, clearPatch);
         }
       });

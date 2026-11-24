@@ -37,6 +37,19 @@ import { SmartArtHydration } from "@/features/editor/modules/figures/modules/sma
 import { useTrackChanges } from "../../modules/trackChanges";
 import DocumentRuler from "./DocumentRuler";
 import { useSettings } from "../../modules/settings/hooks";
+import { parseUploadedFile } from "../../utils/fileImportUtil";
+
+function isDocumentFile(file: File): boolean {
+  const ext = file.name.toLowerCase().split(".").pop() || "";
+  const docExtensions = ["docx", "doc", "html", "htm", "txt", "text", "rtf", "md", "markdown", "json"];
+  return (
+    docExtensions.includes(ext) ||
+    file.type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+    file.type === "application/msword" ||
+    file.type === "text/html" ||
+    file.type === "text/plain"
+  );
+}
 
 export default function Workspace() {
   const {
@@ -47,6 +60,7 @@ export default function Workspace() {
     addPage,
     removePage,
     updateSection,
+    insertUploadedDocument,
   } = useDocumentModel();
 
   const {
@@ -67,6 +81,7 @@ export default function Workspace() {
   const {
     zoom,
     isEditable,
+    setIsEditable,
     editorRef,
     aiPanelOpen,
     setAiPanelOpen,
@@ -141,19 +156,37 @@ export default function Workspace() {
       setActiveTable(null);
     };
 
+    const handleGlobalTableHover = (e: MouseEvent) => {
+      if (e.target instanceof Element) {
+        if (e.target.closest("[data-editor-ui]") || e.target.closest("[data-table-control]")) {
+          return;
+        }
+        const hoveredTable = e.target.closest("table") as HTMLTableElement | null;
+        if (hoveredTable && hoveredTable.closest('[contenteditable="true"]')) {
+          setActiveTable(hoveredTable);
+        }
+      }
+    };
+
     document.addEventListener("selectionchange", handleGlobalTableSelection);
     document.addEventListener("pointerdown", handleGlobalTableSelection);
+    document.addEventListener("click", handleGlobalTableSelection);
+    document.addEventListener("mouseover", handleGlobalTableHover);
 
     return () => {
       document.removeEventListener("selectionchange", handleGlobalTableSelection);
       document.removeEventListener("pointerdown", handleGlobalTableSelection);
+      document.removeEventListener("click", handleGlobalTableSelection);
+      document.removeEventListener("mouseover", handleGlobalTableHover);
     };
   }, [activePage, setActivePage]);
 
-  // Close table context menu when navigating pages
+  // Close table context menu if table is detached from DOM
   useEffect(() => {
-    setTableContextMenu((prev: TableContextMenuState) => (prev.open ? { ...prev, open: false } : prev));
-  }, [activePage]);
+    if (tableContextMenu.open && tableContextMenu.table && !tableContextMenu.table.isConnected) {
+      setTableContextMenu((prev: TableContextMenuState) => ({ ...prev, open: false }));
+    }
+  }, [tableContextMenu.open, tableContextMenu.table]);
 
   // Native contextmenu detection specifically for table cells (td, th)
   useEffect(() => {
@@ -166,39 +199,37 @@ export default function Workspace() {
       const table = cell?.closest("table") as HTMLTableElement | null;
 
       if (cell && table) {
+        // 1. Prevent browser's default context menu
+        e.preventDefault();
+
+        // 2. Update active table and active page
+        setActiveTable(table);
         const pageSection = table.closest("section[data-page-id]");
-        if (pageSection) {
-          // 1. Prevent browser's default context menu
-          e.preventDefault();
-
-          // 2. Update active table and active page
-          setActiveTable(table);
-          const pageId = pageSection.getAttribute("data-page-id");
-          if (pageId && activePage !== pageId) {
-            setActivePage(pageId);
-          }
-
-          // 3. Preserve text selection range if inside cell
-          let savedRange: Range | null = null;
-          const sel = window.getSelection();
-          if (sel && sel.rangeCount > 0) {
-            const r = sel.getRangeAt(0);
-            if (cell.contains(r.commonAncestorContainer)) {
-              savedRange = r.cloneRange();
-            }
-          }
-
-          // 4. Open table context menu at pointer position
-          setTableContextMenu({
-            open: true,
-            x: e.clientX,
-            y: e.clientY,
-            table,
-            cell,
-            savedRange,
-          });
-          return;
+        const pageId = pageSection?.getAttribute("data-page-id") || table.closest<HTMLElement>('[contenteditable="true"]')?.getAttribute("data-page-id");
+        if (pageId && activePage !== pageId) {
+          setActivePage(pageId);
         }
+
+        // 3. Preserve text selection range if inside cell
+        let savedRange: Range | null = null;
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount > 0) {
+          const r = sel.getRangeAt(0);
+          if (cell.contains(r.commonAncestorContainer)) {
+            savedRange = r.cloneRange();
+          }
+        }
+
+        // 4. Open table context menu at pointer position
+        setTableContextMenu({
+          open: true,
+          x: e.clientX,
+          y: e.clientY,
+          table,
+          cell,
+          savedRange,
+        });
+        return;
       }
 
       // If clicked outside a table cell, close any open table context menu and leave default behavior
@@ -224,8 +255,66 @@ export default function Workspace() {
   const activeMarginLeft = activeSection?.marginConfig?.left ?? 96;
   const activeMarginRight = activeSection?.marginConfig?.right ?? 96;
 
+  const handleDocumentDrop = async (file: File) => {
+    try {
+      const { title, html, pages, pageLayout, pageLayouts } = await parseUploadedFile(file);
+      const pagesToImport = pages && pages.length > 0 ? pages : [html || "<p><br/></p>"];
+      const docTitle = title || file.name.replace(/\.[^/.]+$/, "");
+      insertUploadedDocument(docTitle, pagesToImport, pageLayout, pageLayouts);
+      setIsEditable(true);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (err) {
+      console.error("Error importing dropped document:", err);
+      alert(err instanceof Error ? err.message : "The document could not be imported.");
+    }
+  };
+
   return (
     <main
+      onDragOver={(e) => {
+        if (
+          e.dataTransfer.types.includes("Files") ||
+          e.dataTransfer.types.includes("text/uri-list") ||
+          e.dataTransfer.types.includes("text/plain") ||
+          e.dataTransfer.types.includes("text/html")
+        ) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+        }
+      }}
+      onDrop={(e) => {
+        const files = e.dataTransfer.files;
+        if (files && files.length > 0) {
+          const file = files[0];
+          if (file.type.startsWith("image/")) {
+            e.preventDefault();
+            e.stopPropagation();
+            const reader = new FileReader();
+            reader.onload = () => {
+              const src = reader.result as string;
+              if (src) {
+                window.dispatchEvent(
+                  new CustomEvent("pf-insert-picture", {
+                    detail: {
+                      src,
+                      name: file.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " "),
+                      mode: "withTitle",
+                    },
+                  })
+                );
+              }
+            };
+            reader.readAsDataURL(file);
+            return;
+          }
+          if (isDocumentFile(file)) {
+            e.preventDefault();
+            e.stopPropagation();
+            handleDocumentDrop(file);
+            return;
+          }
+        }
+      }}
       className="
         relative
         flex
@@ -265,6 +354,11 @@ export default function Workspace() {
 
       {/* DOCUMENT AREA */}
       <div
+        onClick={(e) => {
+          if (isHeaderFooterActive && !(e.target as HTMLElement).closest('[data-hf-container]')) {
+            exitHeaderFooterMode();
+          }
+        }}
         className="
           flex
           min-w-full
@@ -363,6 +457,7 @@ export default function Workspace() {
                 onRemovePage={removePage}
                 onSetPageHtml={setPageHtml}
                 onSetActivePage={setActivePage}
+                onDropDocument={handleDocumentDrop}
                 zoom={zoom}
                 viewMode={viewMode}
               />
@@ -489,13 +584,18 @@ function focusTableCell(cell: HTMLElement) {
   try {
     const sel = window.getSelection();
     if (!sel) return;
-    const range = document.createRange();
+    const editable = cell.closest('[contenteditable="true"]') as HTMLElement | null;
+    if (editable) {
+      editable.focus({ preventScroll: true });
+    } else {
+      cell.focus({ preventScroll: true });
+    }
     const p = cell.querySelector("p") || cell;
+    const range = document.createRange();
     range.selectNodeContents(p);
-    range.collapse(false);
+    range.collapse(true);
     sel.removeAllRanges();
     sel.addRange(range);
-    cell.focus();
   } catch {
     // ignore
   }
@@ -524,13 +624,21 @@ function isCursorAtStart(container: HTMLElement): boolean {
  * so that live interactive DOM is never baked into static page HTML.
  */
 export function cleanChartMountsForHtml(html: string): string {
+  if (!html) return html;
+
+  // Clean any temporary browser execCommand font tags so intermediate sizing (such as 36pt font size 7) is never persisted
+  if (html.includes("<font")) {
+    html = html
+      .replace(/<font\b[^>]*size=["']?7["']?[^>]*>(.*?)<\/font>/gis, "$1")
+      .replace(/<font\b[^>]*>(.*?)<\/font>/gis, "$1");
+  }
+
   if (
-    !html ||
-    (!html.includes("editor-chart-mount") &&
-      !html.includes("editor-smartart-mount") &&
-      !html.includes("editor-picture-mount") &&
-      !html.includes("editor-icon-mount") &&
-      !html.includes("editor-shape-mount"))
+    !html.includes("editor-chart-mount") &&
+    !html.includes("editor-smartart-mount") &&
+    !html.includes("editor-picture-mount") &&
+    !html.includes("editor-icon-mount") &&
+    !html.includes("editor-shape-mount")
   )
     return html;
   try {
@@ -620,6 +728,33 @@ function shouldAutoCapitalize(container: HTMLElement): boolean {
 interface SavedSelection {
   start: number;
   end: number;
+  startPath: number[];
+  endPath: number[];
+  startOffset: number;
+  endOffset: number;
+}
+
+function getNodePath(container: Node, target: Node): number[] | null {
+  const path: number[] = [];
+  let node: Node | null = target;
+  while (node && node !== container) {
+    const parent: Node | null = node.parentNode;
+    if (!parent) return null;
+    const index = Array.prototype.indexOf.call(parent.childNodes, node) as number;
+    if (index < 0) return null;
+    path.unshift(index);
+    node = parent;
+  }
+  return node === container ? path : null;
+}
+
+function getNodeAtPath(container: Node, path: number[]): Node | null {
+  let node: Node = container;
+  for (const index of path) {
+    if (!node.childNodes.length) return null;
+    node = node.childNodes[Math.min(index, node.childNodes.length - 1)];
+  }
+  return node;
 }
 
 function saveSelection(container: HTMLElement): SavedSelection | null {
@@ -640,13 +775,45 @@ function saveSelection(container: HTMLElement): SavedSelection | null {
   preEndRange.setEnd(range.endContainer, range.endOffset);
   const end = preEndRange.toString().length;
 
-  return { start, end };
+  const startPath = getNodePath(container, range.startContainer);
+  const endPath = getNodePath(container, range.endContainer);
+  if (!startPath || !endPath) return null;
+
+  return {
+    start,
+    end,
+    startPath,
+    endPath,
+    startOffset: range.startOffset,
+    endOffset: range.endOffset,
+  };
 }
 
 function restoreSelection(container: HTMLElement, saved: SavedSelection | null): void {
   if (!saved) return;
   const sel = window.getSelection();
   if (!sel) return;
+
+  const startNode = getNodeAtPath(container, saved.startPath);
+  const endNode = getNodeAtPath(container, saved.endPath);
+  if (startNode && endNode) {
+    try {
+      const range = document.createRange();
+      const startLimit = startNode.nodeType === Node.TEXT_NODE
+        ? (startNode.textContent?.length || 0)
+        : startNode.childNodes.length;
+      const endLimit = endNode.nodeType === Node.TEXT_NODE
+        ? (endNode.textContent?.length || 0)
+        : endNode.childNodes.length;
+      range.setStart(startNode, Math.min(saved.startOffset, startLimit));
+      range.setEnd(endNode, Math.min(saved.endOffset, endLimit));
+      sel.removeAllRanges();
+      sel.addRange(range);
+      return;
+    } catch {
+      // Fall back to the text offsets if the page structure changed.
+    }
+  }
 
   const savedStart = saved.start;
   const savedEnd = saved.end;
@@ -735,8 +902,110 @@ interface DocumentPageProps {
   onRemovePage: (pageId: string) => void;
   onSetPageHtml: (pageId: string, html: string) => void;
   onSetActivePage: (id: string | null) => void;
+  onDropDocument?: (file: File) => void;
   zoom: number;
   viewMode?: ViewMode;
+}
+
+function getTableColumnIndex(cell: HTMLTableCellElement): number {
+  const row = cell.parentElement as HTMLTableRowElement | null;
+  if (!row) return cell.cellIndex;
+  let idx = 0;
+  for (const c of Array.from(row.cells)) {
+    if (c === cell) return idx;
+    idx += c.colSpan || 1;
+  }
+  return idx;
+}
+
+function setColumnWidthAcrossRows(table: HTMLTableElement, targetColIdx: number, newWidth: number) {
+  Array.from(table.rows).forEach((r) => {
+    let col = 0;
+    for (const c of Array.from(r.cells)) {
+      const span = c.colSpan || 1;
+      if (col === targetColIdx && span === 1) {
+        c.style.width = `${newWidth}px`;
+        c.style.maxWidth = `${newWidth}px`;
+        c.style.minWidth = "0px";
+        c.style.boxSizing = "border-box";
+        break;
+      }
+      col += span;
+    }
+  });
+  const colgroup = table.querySelector("colgroup");
+  if (colgroup) {
+    const cols = Array.from(colgroup.querySelectorAll("col"));
+    if (cols[targetColIdx]) {
+      cols[targetColIdx].style.width = `${newWidth}px`;
+    }
+  }
+}
+
+function autoExpandTableColumnOnInput(
+  cell: HTMLTableCellElement,
+  table: HTMLTableElement,
+  container: HTMLElement
+) {
+  const layoutMode = table.getAttribute("data-table-layout");
+  // Microsoft Word table layout behavior:
+  // - "fixed": Column widths are locked. Text wraps inside cells, expanding row height.
+  // - "window": Table fits 100% page margin width. Text wraps inside cells.
+  // - Explicit pixel width (from user resizing): Columns remain at resized size, text wraps.
+  // Only "contents" mode allows typing to expand column widths up to page margins.
+  if (layoutMode === "fixed" || layoutMode === "window") {
+    return;
+  }
+  if (table.style.width && !table.style.width.includes("%") && table.style.width !== "auto") {
+    return;
+  }
+
+  const compStyle = window.getComputedStyle(container);
+  const padLeft = parseFloat(compStyle.paddingLeft) || 0;
+  const padRight = parseFloat(compStyle.paddingRight) || 0;
+  const availableContentWidth = Math.max(100, Math.round((container.clientWidth || 816) - padLeft - padRight));
+
+  const currentMarginLeft = parseFloat(table.style.marginLeft) || 0;
+  const currentTableW = table.getBoundingClientRect().width;
+  const currentCellW = cell.getBoundingClientRect().width;
+
+  const text = (cell.textContent || "").replace(/\s+/g, " ");
+  if (!text.trim()) return;
+
+  const measurer = document.createElement("span");
+  measurer.style.visibility = "hidden";
+  measurer.style.position = "absolute";
+  measurer.style.whiteSpace = "nowrap";
+  measurer.style.font = window.getComputedStyle(cell).font;
+  measurer.textContent = text;
+  document.body.appendChild(measurer);
+  const textWidth = measurer.getBoundingClientRect().width;
+  document.body.removeChild(measurer);
+
+  const cellStyle = window.getComputedStyle(cell);
+  const cPadLeft = parseFloat(cellStyle.paddingLeft) || 0;
+  const cPadRight = parseFloat(cellStyle.paddingRight) || 0;
+  const cBorderL = parseFloat(cellStyle.borderLeftWidth) || 0;
+  const cBorderR = parseFloat(cellStyle.borderRightWidth) || 0;
+  const neededCellW = Math.ceil(textWidth + cPadLeft + cPadRight + cBorderL + cBorderR + 10);
+
+  if (neededCellW > currentCellW) {
+    const diff = neededCellW - currentCellW;
+    const maxAllowedDiff = Math.max(0, availableContentWidth - currentTableW - currentMarginLeft);
+    const actualDiff = Math.min(diff, maxAllowedDiff);
+
+    if (actualDiff > 0) {
+      const newCellW = Math.round(currentCellW + actualDiff);
+      const newTableW = Math.round(currentTableW + actualDiff);
+      const colIndex = getTableColumnIndex(cell);
+
+      setColumnWidthAcrossRows(table, colIndex, newCellW);
+      table.style.width = `${newTableW}px`;
+      table.style.maxWidth = `${availableContentWidth}px`;
+      table.style.tableLayout = "fixed";
+      window.dispatchEvent(new CustomEvent("table:updated"));
+    }
+  }
 }
 
 function DocumentPage({
@@ -764,6 +1033,7 @@ function DocumentPage({
   onRemovePage,
   onSetPageHtml,
   onSetActivePage,
+  onDropDocument,
   zoom,
   viewMode,
 }: DocumentPageProps) {
@@ -813,11 +1083,11 @@ function DocumentPage({
   const sectionIndex = docModel.sections.findIndex((s) => s.id === section?.id);
   const secNumber = sectionIndex >= 0 ? sectionIndex + 1 : 1;
 
-  // Link to previous section resolution (follows chain recursively to root section)
-  const resolveEffectiveSection = useCallback((sec: SectionModel | undefined): SectionModel | undefined => {
+  // Link to previous section resolution for Header and Footer independently
+  const resolveEffectiveHeaderSection = useCallback((sec: SectionModel | undefined): SectionModel | undefined => {
     if (!sec) return docModel.sections[0];
     let curr = sec;
-    while (curr.linkToPrevious) {
+    while (curr.headerLinkToPrevious ?? curr.linkToPrevious) {
       const idx = docModel.sections.findIndex((s) => s.id === curr.id);
       if (idx > 0) {
         curr = docModel.sections[idx - 1];
@@ -828,8 +1098,25 @@ function DocumentPage({
     return curr;
   }, [docModel.sections]);
 
-  const effectiveSection = resolveEffectiveSection(section);
-  const isLinked = Boolean(section?.linkToPrevious && sectionIndex > 0);
+  const resolveEffectiveFooterSection = useCallback((sec: SectionModel | undefined): SectionModel | undefined => {
+    if (!sec) return docModel.sections[0];
+    let curr = sec;
+    while (curr.footerLinkToPrevious ?? curr.linkToPrevious) {
+      const idx = docModel.sections.findIndex((s) => s.id === curr.id);
+      if (idx > 0) {
+        curr = docModel.sections[idx - 1];
+      } else {
+        break;
+      }
+    }
+    return curr;
+  }, [docModel.sections]);
+
+  const effectiveHeaderSection = resolveEffectiveHeaderSection(section);
+  const effectiveFooterSection = resolveEffectiveFooterSection(section);
+
+  const isHeaderLinked = Boolean((section?.headerLinkToPrevious ?? section?.linkToPrevious) && sectionIndex > 0);
+  const isFooterLinked = Boolean((section?.footerLinkToPrevious ?? section?.linkToPrevious) && sectionIndex > 0);
 
   // Section pages for first-page check
   const sectionPages = docModel.pages.filter((p) => p.sectionId === section?.id);
@@ -839,48 +1126,48 @@ function DocumentPage({
   // Header resolution
   let headerKind: "first" | "even" | "odd" | "normal" = "normal";
   let headerLabel = `HEADER - SECTION ${secNumber}`;
-  let effectiveHeaderText = effectiveSection?.header || "";
-  let effectiveHeaderHtml = effectiveSection?.headerHtml || "";
+  let effectiveHeaderText = effectiveHeaderSection?.header || "";
+  let effectiveHeaderHtml = effectiveHeaderSection?.headerHtml || "";
 
-  if (effectiveSection?.differentFirstPage && isFirstPageOfSection) {
+  if (effectiveHeaderSection?.differentFirstPage && isFirstPageOfSection) {
     headerKind = "first";
     headerLabel = `FIRST PAGE HEADER - SECTION ${secNumber}`;
-    effectiveHeaderText = effectiveSection.firstHeader || effectiveSection.header || "";
-    effectiveHeaderHtml = effectiveSection.firstHeaderHtml || effectiveSection.headerHtml || "";
-  } else if (effectiveSection?.differentOddEven && isEvenPage) {
+    effectiveHeaderText = effectiveHeaderSection.firstHeader ?? "";
+    effectiveHeaderHtml = effectiveHeaderSection.firstHeaderHtml ?? (effectiveHeaderSection.firstHeader ? `<p>${effectiveHeaderSection.firstHeader}</p>` : "");
+  } else if (effectiveHeaderSection?.differentOddEven && isEvenPage) {
     headerKind = "even";
     headerLabel = `EVEN PAGE HEADER - SECTION ${secNumber}`;
-    effectiveHeaderText = effectiveSection.evenHeader || effectiveSection.header || "";
-    effectiveHeaderHtml = effectiveSection.evenHeaderHtml || effectiveSection.headerHtml || "";
-  } else if (effectiveSection?.differentOddEven && !isEvenPage) {
+    effectiveHeaderText = effectiveHeaderSection.evenHeader ?? "";
+    effectiveHeaderHtml = effectiveHeaderSection.evenHeaderHtml ?? (effectiveHeaderSection.evenHeader ? `<p>${effectiveHeaderSection.evenHeader}</p>` : "");
+  } else if (effectiveHeaderSection?.differentOddEven && !isEvenPage) {
     headerKind = "odd";
     headerLabel = `ODD PAGE HEADER - SECTION ${secNumber}`;
-    effectiveHeaderText = effectiveSection.header || "";
-    effectiveHeaderHtml = effectiveSection.headerHtml || "";
+    effectiveHeaderText = effectiveHeaderSection.header || "";
+    effectiveHeaderHtml = effectiveHeaderSection.headerHtml || "";
   }
 
   // Footer resolution
   const defaultFooter = "";
   let footerKind: "first" | "even" | "odd" | "normal" = "normal";
   let footerLabel = `FOOTER - SECTION ${secNumber}`;
-  let effectiveFooterText = effectiveSection?.footer !== undefined ? effectiveSection.footer : defaultFooter;
-  let effectiveFooterHtml = effectiveSection?.footerHtml || "";
+  let effectiveFooterText = effectiveFooterSection?.footer ?? defaultFooter;
+  let effectiveFooterHtml = effectiveFooterSection?.footerHtml || "";
 
-  if (effectiveSection?.differentFirstPage && isFirstPageOfSection) {
+  if (effectiveFooterSection?.differentFirstPage && isFirstPageOfSection) {
     footerKind = "first";
     footerLabel = `FIRST PAGE FOOTER - SECTION ${secNumber}`;
-    effectiveFooterText = effectiveSection.firstFooter !== undefined ? effectiveSection.firstFooter : (effectiveSection.footer !== undefined ? effectiveSection.footer : defaultFooter);
-    effectiveFooterHtml = effectiveSection.firstFooterHtml || effectiveSection.footerHtml || "";
-  } else if (effectiveSection?.differentOddEven && isEvenPage) {
+    effectiveFooterText = effectiveFooterSection.firstFooter ?? "";
+    effectiveFooterHtml = effectiveFooterSection.firstFooterHtml ?? (effectiveFooterSection.firstFooter ? `<p>${effectiveFooterSection.firstFooter}</p>` : "");
+  } else if (effectiveFooterSection?.differentOddEven && isEvenPage) {
     footerKind = "even";
     footerLabel = `EVEN PAGE FOOTER - SECTION ${secNumber}`;
-    effectiveFooterText = effectiveSection.evenFooter !== undefined ? effectiveSection.evenFooter : (effectiveSection.footer !== undefined ? effectiveSection.footer : defaultFooter);
-    effectiveFooterHtml = effectiveSection.evenFooterHtml || effectiveSection.footerHtml || "";
-  } else if (effectiveSection?.differentOddEven && !isEvenPage) {
+    effectiveFooterText = effectiveFooterSection.evenFooter ?? "";
+    effectiveFooterHtml = effectiveFooterSection.evenFooterHtml ?? (effectiveFooterSection.evenFooter ? `<p>${effectiveFooterSection.evenFooter}</p>` : "");
+  } else if (effectiveFooterSection?.differentOddEven && !isEvenPage) {
     footerKind = "odd";
     footerLabel = `ODD PAGE FOOTER - SECTION ${secNumber}`;
-    effectiveFooterText = effectiveSection.footer !== undefined ? effectiveSection.footer : defaultFooter;
-    effectiveFooterHtml = effectiveSection.footerHtml || "";
+    effectiveFooterText = effectiveFooterSection.footer ?? defaultFooter;
+    effectiveFooterHtml = effectiveFooterSection.footerHtml || "";
   }
 
   const headerContentRef = useRef<HTMLDivElement | null>(null);
@@ -891,7 +1178,7 @@ function DocumentPage({
   useEffect(() => {
     if (headerContentRef.current && !isEditingHeaderRef.current) {
       const currentHtml = headerContentRef.current.innerHTML;
-      const targetHtml = effectiveHeaderHtml || (effectiveHeaderText ? `<p>${effectiveHeaderText}</p>` : "");
+      const targetHtml = effectiveHeaderHtml || (effectiveHeaderText ? `<p>${effectiveHeaderText}</p>` : "<p><br></p>");
       if (currentHtml !== targetHtml) {
         headerContentRef.current.innerHTML = targetHtml;
       }
@@ -901,7 +1188,7 @@ function DocumentPage({
   useEffect(() => {
     if (footerContentRef.current && !isEditingFooterRef.current) {
       const currentHtml = footerContentRef.current.innerHTML;
-      const targetHtml = effectiveFooterHtml || (effectiveFooterText ? `<p>${effectiveFooterText}</p>` : "");
+      const targetHtml = effectiveFooterHtml || (effectiveFooterText ? `<p>${effectiveFooterText}</p>` : "<p><br></p>");
       if (currentHtml !== targetHtml) {
         footerContentRef.current.innerHTML = targetHtml;
       }
@@ -911,7 +1198,7 @@ function DocumentPage({
   const handleHeaderUpdate = useCallback(
     (newText: string, newHtml: string) => {
       if (!section) return;
-      const targetSec = resolveEffectiveSection(section) || section;
+      const targetSec = resolveEffectiveHeaderSection(section) || section;
       const targetSecId = targetSec.id;
 
       if (headerKind === "first") {
@@ -922,13 +1209,13 @@ function DocumentPage({
         docUpdateSection(targetSecId, { header: newText, headerHtml: newHtml });
       }
     },
-    [section, resolveEffectiveSection, headerKind, docUpdateSection]
+    [section, resolveEffectiveHeaderSection, headerKind, docUpdateSection]
   );
 
   const handleFooterUpdate = useCallback(
     (newText: string, newHtml: string) => {
       if (!section) return;
-      const targetSec = resolveEffectiveSection(section) || section;
+      const targetSec = resolveEffectiveFooterSection(section) || section;
       const targetSecId = targetSec.id;
 
       if (footerKind === "first") {
@@ -939,7 +1226,7 @@ function DocumentPage({
         docUpdateSection(targetSecId, { footer: newText, footerHtml: newHtml });
       }
     },
-    [section, resolveEffectiveSection, footerKind, docUpdateSection]
+    [section, resolveEffectiveFooterSection, footerKind, docUpdateSection]
   );
 
   const handleHFKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -1033,8 +1320,13 @@ function DocumentPage({
     }
 
     if (normalize(element.innerHTML) !== normalize(html)) {
+      const savedSelection = hasFocus ? saveSelection(element) : null;
       element.innerHTML = cleanChartMountsForHtml(html) || "<p><br></p>";
       lastHtmlRef.current = html;
+      updateHeadingNumbers(element);
+      if (savedSelection) {
+        restoreSelection(element, savedSelection);
+      }
       return;
     }
 
@@ -1620,6 +1912,17 @@ function DocumentPage({
 
     const currentHtml = cleanChartMountsForHtml(element.innerHTML);
     lastHtmlRef.current = currentHtml;
+
+    // Word-style AutoFit table expansion: typing in a table cell smoothly expands column and table
+    const sel = window.getSelection();
+    const anchor = sel?.anchorNode;
+    const targetEl = anchor ? (anchor.nodeType === Node.ELEMENT_NODE ? (anchor as HTMLElement) : anchor.parentElement) : null;
+    const cell = targetEl?.closest("td, th") as HTMLTableCellElement | null;
+    const tbl = cell?.closest("table") as HTMLTableElement | null;
+    if (cell && tbl && element.contains(tbl)) {
+      autoExpandTableColumnOnInput(cell, tbl, element);
+    }
+
     onChange(currentHtml);
     recordSnapshot(pageId, currentHtml, getCaretCharacterOffsetWithin(element));
 
@@ -1785,14 +2088,14 @@ function DocumentPage({
   const headerHeight = isImportedPdfPage || isDraft ? 0 : marginT;
   const headerPaddingTop = isDraft
     ? 0
-    : Math.max(4, (section?.headerTopDistance ?? 48) - 16);
-  const headerPaddingBottom = isDraft ? 0 : 8;
+    : Math.max(4, section?.headerTopDistance ?? 48);
+  const headerPaddingBottom = isDraft ? 0 : 4;
 
   const footerHeight = isImportedPdfPage || isDraft ? 0 : marginB;
-  const footerPaddingTop = isDraft ? 0 : 8;
+  const footerPaddingTop = isDraft ? 0 : 4;
   const footerPaddingBottom = isDraft
     ? 0
-    : Math.max(4, (section?.footerBottomDistance ?? 48) - 16);
+    : Math.max(4, section?.footerBottomDistance ?? 48);
 
   const contentHeight = isImportedPdfPage
     ? pageHeight
@@ -1842,6 +2145,13 @@ function DocumentPage({
           }
         };
         reader.readAsDataURL(file);
+        return;
+      }
+
+      if (isDocumentFile(file)) {
+        e.preventDefault();
+        e.stopPropagation();
+        onDropDocument?.(file);
         return;
       }
     }
@@ -1956,6 +2266,7 @@ function DocumentPage({
             e.dataTransfer.types.includes("text/html")
           ) {
             e.preventDefault();
+            e.dataTransfer.dropEffect = "copy";
           }
         }}
         onDrop={handlePageDrop}
@@ -1979,7 +2290,7 @@ function DocumentPage({
         }}
         className={`
           relative
-          ${isEditingChartOnThisPage ? "overflow-visible" : "overflow-hidden"}
+          ${isEditingChartOnThisPage || isHeaderFooterActive ? "overflow-visible" : "overflow-hidden"}
           shrink-0
           cursor-text
           box-border
@@ -2179,8 +2490,8 @@ function DocumentPage({
           transition-all
           ${!isHeaderFooterActive ? "select-none" : "select-text"}
           ${isHeaderFooterActive
-                ? "border-b border-dashed border-brand bg-primary/20 ring-1 ring-navy-300/40 dark:border-primary dark:bg-navy-950/20"
-                : "border-b border-muted hover:bg-primary/15 cursor-pointer dark:border-muted"
+                ? "border-b border-dashed border-sky-500 bg-sky-50/20 ring-1 ring-sky-300/30 dark:border-sky-400 dark:bg-sky-950/20"
+                : "border-b border-transparent hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50/30 cursor-pointer"
               }
         `}
             style={{
@@ -2188,138 +2499,58 @@ function DocumentPage({
               paddingRight: `${marginR}px`,
               paddingTop: `${headerPaddingTop}px`,
               paddingBottom: `${headerPaddingBottom}px`,
-              height: `${headerHeight}px`,
               minHeight: `${headerHeight}px`,
-              maxHeight: isHeaderFooterActive ? undefined : `${headerHeight}px`,
+              height: isHeaderFooterActive ? "auto" : `${headerHeight}px`,
               boxSizing: "border-box",
               overflow: isHeaderFooterActive ? "visible" : "hidden",
               zIndex: 10,
               userSelect: isHeaderFooterActive ? "text" : "none",
               WebkitUserSelect: isHeaderFooterActive ? "text" : "none",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "flex-start",
             }}
           >
             {/* Editor-only Header Section Label */}
             {isHeaderFooterActive && (
               <div
                 data-editor-ui="true"
-                className="absolute -top-3 left-4 px-2 py-0.5 bg-brand text-primary-foreground text-9px font-bold uppercase tracking-wider rounded shadow-xs print:hidden select-none pointer-events-none z-20 flex items-center gap-1.5"
+                data-hf-label="header"
+                className="absolute -top-3 left-4 px-2 py-0.5 bg-sky-600 text-white text-9px font-bold uppercase tracking-wider rounded shadow-xs print:hidden select-none pointer-events-none z-20 flex items-center gap-1.5"
               >
                 <span>{headerLabel}</span>
-                {isLinked && (
+                {isHeaderLinked && (
                   <span className="opacity-80 font-normal text-8px">(Same as Previous)</span>
                 )}
               </div>
             )}
 
-            <div className="flex items-center justify-between w-full h-full">
-              {Boolean(section?.showPageNumbers) && pageNumberPosition === "header" ? (
-                <>
-                  {pageNumberAlignment === "left" ? (
-                    <>
-                      <div className="font-semibold text-secondary-foreground dark:text-muted-foreground mr-3 shrink-0">
-                        {renderPageNumberContent(pageNumber, totalPages, pageNumberFormat, pageNumberStyle || section?.pageNumberStyle)}
-                      </div>
-                      {isHeaderFooterActive ? (
-                        <div
-                          ref={headerContentRef}
-                          data-page-id={pageId}
-                          data-hf-type="header"
-                          contentEditable
-                          suppressContentEditableWarning
-                          onFocus={() => setActiveHFType("header")}
-                          onKeyDown={handleHFKeyDown}
-                          onInput={(e) => {
-                            isEditingHeaderRef.current = true;
-                            handleHeaderUpdate(e.currentTarget.innerText, e.currentTarget.innerHTML);
-                            setTimeout(() => { isEditingHeaderRef.current = false; }, 300);
-                          }}
-                          className="w-full min-h-5.5 outline-none text-10px cursor-text select-text"
-                        />
-                      ) : effectiveHeaderHtml ? (
-                        <div className="w-full" dangerouslySetInnerHTML={{ __html: effectiveHeaderHtml }} />
-                      ) : (
-                        <span>{effectiveHeaderText}</span>
-                      )}
-                    </>
-                  ) : pageNumberAlignment === "center" ? (
-                    <>
-                      {isHeaderFooterActive ? (
-                        <div
-                          ref={headerContentRef}
-                          data-page-id={pageId}
-                          data-hf-type="header"
-                          contentEditable
-                          suppressContentEditableWarning
-                          onFocus={() => setActiveHFType("header")}
-                          onKeyDown={handleHFKeyDown}
-                          onInput={(e) => {
-                            isEditingHeaderRef.current = true;
-                            handleHeaderUpdate(e.currentTarget.innerText, e.currentTarget.innerHTML);
-                            setTimeout(() => { isEditingHeaderRef.current = false; }, 300);
-                          }}
-                          className="w-full min-h-5.5 outline-none text-10px cursor-text select-text"
-                        />
-                      ) : effectiveHeaderHtml ? (
-                        <div className="w-full" dangerouslySetInnerHTML={{ __html: effectiveHeaderHtml }} />
-                      ) : (
-                        <span>{effectiveHeaderText}</span>
-                      )}
-                      <div className="font-semibold text-secondary-foreground dark:text-muted-foreground absolute left-1/2 -translate-x-1/2">
-                        {renderPageNumberContent(pageNumber, totalPages, pageNumberFormat, pageNumberStyle || section?.pageNumberStyle)}
-                      </div>
-                      <span />
-                    </>
-                  ) : (
-                    <>
-                      {isHeaderFooterActive ? (
-                        <div
-                          ref={headerContentRef}
-                          data-page-id={pageId}
-                          data-hf-type="header"
-                          contentEditable
-                          suppressContentEditableWarning
-                          onFocus={() => setActiveHFType("header")}
-                          onKeyDown={handleHFKeyDown}
-                          onInput={(e) => {
-                            isEditingHeaderRef.current = true;
-                            handleHeaderUpdate(e.currentTarget.innerText, e.currentTarget.innerHTML);
-                            setTimeout(() => { isEditingHeaderRef.current = false; }, 300);
-                          }}
-                          className="w-full min-h-5.5 outline-none text-10px cursor-text select-text"
-                        />
-                      ) : effectiveHeaderHtml ? (
-                        <div className="w-full" dangerouslySetInnerHTML={{ __html: effectiveHeaderHtml }} />
-                      ) : (
-                        <span>{effectiveHeaderText}</span>
-                      )}
-                      <div className="font-semibold text-secondary-foreground dark:text-muted-foreground ml-3 shrink-0">
-                        {renderPageNumberContent(pageNumber, totalPages, pageNumberFormat, pageNumberStyle || section?.pageNumberStyle)}
-                      </div>
-                    </>
-                  )}
-                </>
+            <div className="flex items-center justify-between w-full h-full min-h-5.5">
+              {isHeaderFooterActive ? (
+                <div
+                  ref={headerContentRef}
+                  data-page-id={pageId}
+                  data-hf-type="header"
+                  contentEditable
+                  suppressContentEditableWarning
+                  onFocus={() => setActiveHFType("header")}
+                  onKeyDown={handleHFKeyDown}
+                  onInput={(e) => {
+                    isEditingHeaderRef.current = true;
+                    handleHeaderUpdate(e.currentTarget.innerText, e.currentTarget.innerHTML);
+                    setTimeout(() => { isEditingHeaderRef.current = false; }, 300);
+                  }}
+                  className="w-full min-h-5.5 outline-none text-10px cursor-text select-text"
+                />
+              ) : effectiveHeaderHtml ? (
+                <div
+                  className="w-full min-h-5.5"
+                  dangerouslySetInnerHTML={{
+                    __html: replaceDynamicPageFields(effectiveHeaderHtml, pageNumber, totalPages, pageNumberFormat)
+                  }}
+                />
               ) : (
-                isHeaderFooterActive ? (
-                  <div
-                    ref={headerContentRef}
-                    data-page-id={pageId}
-                    data-hf-type="header"
-                    contentEditable
-                    suppressContentEditableWarning
-                    onFocus={() => setActiveHFType("header")}
-                    onKeyDown={handleHFKeyDown}
-                    onInput={(e) => {
-                      isEditingHeaderRef.current = true;
-                      handleHeaderUpdate(e.currentTarget.innerText, e.currentTarget.innerHTML);
-                      setTimeout(() => { isEditingHeaderRef.current = false; }, 300);
-                    }}
-                    className="w-full min-h-5.5 outline-none text-10px cursor-text select-text"
-                  />
-                ) : effectiveHeaderHtml ? (
-                  <div className="w-full" dangerouslySetInnerHTML={{ __html: effectiveHeaderHtml }} />
-                ) : (
-                  <span>{effectiveHeaderText}</span>
-                )
+                <div className="w-full min-h-5.5 text-10px">{effectiveHeaderText || "\u00A0"}</div>
               )}
             </div>
           </div>
@@ -2417,11 +2648,16 @@ function DocumentPage({
           [&_ol]:list-decimal
           [&_ol]:pl-6
 
+          [&_font]:text-inherit
+          [&_font[size]]:text-inherit
+          [&_font[size='7']]:text-inherit
+
           [&_table]:my-4
           [&_table]:box-border
           [&_table]:border-collapse
           [&_table]:table-fixed
           [&_table]:max-w-full
+          [&_table]:overflow-visible
 
           [&_td]:border
           [&_td]:border-border
@@ -2431,13 +2667,16 @@ function DocumentPage({
           [&_td]:align-top
           [&_td]:min-w-0
           [&_td]:box-border
-          [&_td]:overflow-hidden
-          [&_td]:break-words
+          [&_td]:overflow-visible
           [&_td]:[overflow-wrap:anywhere]
           [&_td]:[word-break:break-word]
           [&_td]:whitespace-normal
+
           [&_td_p]:my-0
           [&_td_p]:min-w-0
+          [&_td_p]:max-w-full
+          [&_td_p]:box-border
+          [&_td_p]:overflow-visible
           [&_td_p]:[overflow-wrap:anywhere]
           [&_td_p]:[word-break:break-word]
 
@@ -2450,12 +2689,16 @@ function DocumentPage({
           [&_th]:font-semibold
           [&_th]:min-w-0
           [&_th]:box-border
-          [&_th]:overflow-hidden
-          [&_th]:break-words
+          [&_th]:overflow-visible
           [&_th]:[overflow-wrap:anywhere]
           [&_th]:[word-break:break-word]
+          [&_th]:whitespace-normal
+
           [&_th_p]:my-0
           [&_th_p]:min-w-0
+          [&_th_p]:max-w-full
+          [&_th_p]:box-border
+          [&_th_p]:overflow-visible
           [&_th_p]:[overflow-wrap:anywhere]
           [&_th_p]:[word-break:break-word]
         `}
@@ -2497,15 +2740,18 @@ function DocumentPage({
               enterHeaderFooterMode("footer", section?.id, pageId);
             }}
             className={`
-          relative
+          absolute
+          bottom-0
+          left-0
+          right-0
           box-border
           text-10px
           text-muted-foreground
           transition-all
           ${!isHeaderFooterActive ? "select-none" : "select-text"}
           ${isHeaderFooterActive
-                ? "border-t border-dashed border-brand bg-primary/20 ring-1 ring-navy-300/40 dark:border-primary dark:bg-navy-950/20"
-                : "border-t border-muted hover:bg-primary/15 cursor-pointer dark:border-muted"
+                ? "border-t border-dashed border-sky-500 bg-sky-50/20 ring-1 ring-sky-300/30 dark:border-sky-400 dark:bg-sky-950/20"
+                : "border-t border-transparent hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50/30 cursor-pointer"
               }
         `}
             style={{
@@ -2513,138 +2759,58 @@ function DocumentPage({
               paddingRight: `${marginR}px`,
               paddingTop: `${footerPaddingTop}px`,
               paddingBottom: `${footerPaddingBottom}px`,
-              height: `${footerHeight}px`,
               minHeight: `${footerHeight}px`,
-              maxHeight: isHeaderFooterActive ? undefined : `${footerHeight}px`,
+              height: isHeaderFooterActive ? "auto" : `${footerHeight}px`,
               boxSizing: "border-box",
               overflow: isHeaderFooterActive ? "visible" : "hidden",
               zIndex: 10,
               userSelect: isHeaderFooterActive ? "text" : "none",
               WebkitUserSelect: isHeaderFooterActive ? "text" : "none",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "flex-end",
             }}
           >
             {/* Editor-only Footer Section Label */}
             {isHeaderFooterActive && (
               <div
                 data-editor-ui="true"
-                className="absolute -top-3 left-4 px-2 py-0.5 bg-brand text-primary-foreground text-9px font-bold uppercase tracking-wider rounded shadow-xs print:hidden select-none pointer-events-none z-20 flex items-center gap-1.5"
+                data-hf-label="footer"
+                className="absolute -top-3 left-4 px-2 py-0.5 bg-sky-600 text-white text-9px font-bold uppercase tracking-wider rounded shadow-xs print:hidden select-none pointer-events-none z-20 flex items-center gap-1.5"
               >
                 <span>{footerLabel}</span>
-                {isLinked && (
+                {isFooterLinked && (
                   <span className="opacity-80 font-normal text-8px">(Same as Previous)</span>
                 )}
               </div>
             )}
 
-            <div className="flex items-center justify-between w-full h-full">
-              {Boolean(section?.showPageNumbers) && pageNumberPosition === "footer" ? (
-                <>
-                  {pageNumberAlignment === "left" ? (
-                    <>
-                      <div className="font-medium text-secondary-foreground dark:text-muted-foreground mr-3 shrink-0">
-                        {renderPageNumberContent(pageNumber, totalPages, pageNumberFormat, pageNumberStyle || section?.pageNumberStyle)}
-                      </div>
-                      {isHeaderFooterActive ? (
-                        <div
-                          ref={footerContentRef}
-                          data-page-id={pageId}
-                          data-hf-type="footer"
-                          contentEditable
-                          suppressContentEditableWarning
-                          onFocus={() => setActiveHFType("footer")}
-                          onKeyDown={handleHFKeyDown}
-                          onInput={(e) => {
-                            isEditingFooterRef.current = true;
-                            handleFooterUpdate(e.currentTarget.innerText, e.currentTarget.innerHTML);
-                            setTimeout(() => { isEditingFooterRef.current = false; }, 300);
-                          }}
-                          className="w-full min-h-5.5 outline-none text-10px cursor-text select-text"
-                        />
-                      ) : effectiveFooterHtml ? (
-                        <div className="w-full" dangerouslySetInnerHTML={{ __html: effectiveFooterHtml }} />
-                      ) : (
-                        <span>{effectiveFooterText}</span>
-                      )}
-                    </>
-                  ) : pageNumberAlignment === "center" ? (
-                    <>
-                      {isHeaderFooterActive ? (
-                        <div
-                          ref={footerContentRef}
-                          data-page-id={pageId}
-                          data-hf-type="footer"
-                          contentEditable
-                          suppressContentEditableWarning
-                          onFocus={() => setActiveHFType("footer")}
-                          onKeyDown={handleHFKeyDown}
-                          onInput={(e) => {
-                            isEditingFooterRef.current = true;
-                            handleFooterUpdate(e.currentTarget.innerText, e.currentTarget.innerHTML);
-                            setTimeout(() => { isEditingFooterRef.current = false; }, 300);
-                          }}
-                          className="w-full min-h-5.5 outline-none text-10px cursor-text select-text"
-                        />
-                      ) : effectiveFooterHtml ? (
-                        <div className="w-full" dangerouslySetInnerHTML={{ __html: effectiveFooterHtml }} />
-                      ) : (
-                        <span>{effectiveFooterText}</span>
-                      )}
-                      <div className="font-medium text-secondary-foreground dark:text-muted-foreground absolute left-1/2 -translate-x-1/2">
-                        {renderPageNumberContent(pageNumber, totalPages, pageNumberFormat, pageNumberStyle || section?.pageNumberStyle)}
-                      </div>
-                      <span />
-                    </>
-                  ) : (
-                    <>
-                      {isHeaderFooterActive ? (
-                        <div
-                          ref={footerContentRef}
-                          data-page-id={pageId}
-                          data-hf-type="footer"
-                          contentEditable
-                          suppressContentEditableWarning
-                          onFocus={() => setActiveHFType("footer")}
-                          onKeyDown={handleHFKeyDown}
-                          onInput={(e) => {
-                            isEditingFooterRef.current = true;
-                            handleFooterUpdate(e.currentTarget.innerText, e.currentTarget.innerHTML);
-                            setTimeout(() => { isEditingFooterRef.current = false; }, 300);
-                          }}
-                          className="w-full min-h-5.5 outline-none text-10px cursor-text select-text"
-                        />
-                      ) : effectiveFooterHtml ? (
-                        <div className="w-full" dangerouslySetInnerHTML={{ __html: effectiveFooterHtml }} />
-                      ) : (
-                        <span>{effectiveFooterText}</span>
-                      )}
-                      <div className="font-medium text-secondary-foreground dark:text-muted-foreground ml-3 shrink-0">
-                        {renderPageNumberContent(pageNumber, totalPages, pageNumberFormat, pageNumberStyle || section?.pageNumberStyle)}
-                      </div>
-                    </>
-                  )}
-                </>
+            <div className="flex items-center justify-between w-full h-full min-h-5.5">
+              {isHeaderFooterActive ? (
+                <div
+                  ref={footerContentRef}
+                  data-page-id={pageId}
+                  data-hf-type="footer"
+                  contentEditable
+                  suppressContentEditableWarning
+                  onFocus={() => setActiveHFType("footer")}
+                  onKeyDown={handleHFKeyDown}
+                  onInput={(e) => {
+                    isEditingFooterRef.current = true;
+                    handleFooterUpdate(e.currentTarget.innerText, e.currentTarget.innerHTML);
+                    setTimeout(() => { isEditingFooterRef.current = false; }, 300);
+                  }}
+                  className="w-full min-h-5.5 outline-none text-10px cursor-text select-text"
+                />
+              ) : effectiveFooterHtml ? (
+                <div
+                  className="w-full min-h-5.5"
+                  dangerouslySetInnerHTML={{
+                    __html: replaceDynamicPageFields(effectiveFooterHtml, pageNumber, totalPages, pageNumberFormat)
+                  }}
+                />
               ) : (
-                isHeaderFooterActive ? (
-                  <div
-                    ref={footerContentRef}
-                    data-page-id={pageId}
-                    data-hf-type="footer"
-                    contentEditable
-                    suppressContentEditableWarning
-                    onFocus={() => setActiveHFType("footer")}
-                    onKeyDown={handleHFKeyDown}
-                    onInput={(e) => {
-                      isEditingFooterRef.current = true;
-                      handleFooterUpdate(e.currentTarget.innerText, e.currentTarget.innerHTML);
-                      setTimeout(() => { isEditingFooterRef.current = false; }, 300);
-                    }}
-                    className="w-full min-h-5.5 outline-none text-10px cursor-text select-text"
-                  />
-                ) : effectiveFooterHtml ? (
-                  <div className="w-full" dangerouslySetInnerHTML={{ __html: effectiveFooterHtml }} />
-                ) : (
-                  <span>{effectiveFooterText}</span>
-                )
+                <div className="w-full min-h-5.5 text-10px">{effectiveFooterText || "\u00A0"}</div>
               )}
             </div>
           </div>
@@ -2710,7 +2876,7 @@ function formatPageNumber(n: number, format?: "1" | "i" | "I" | "a" | "A"): stri
   return String(n);
 }
 
-function renderPageNumberContent(
+function _renderPageNumberContent(
   pageNumber: number,
   totalPages: number,
   format?: "1" | "i" | "I" | "a" | "A",
@@ -2784,4 +2950,26 @@ function renderPageNumberContent(
     default:
       return <span>{formattedNum}</span>;
   }
+}
+
+export function replaceDynamicPageFields(
+  html: string,
+  pageNumber: number,
+  totalPages: number,
+  format?: "1" | "i" | "I" | "a" | "A"
+): string {
+  if (!html) return html;
+  const formattedNum = formatPageNumber(pageNumber, format);
+  const formattedTotal = formatPageNumber(totalPages, format);
+
+  let result = html;
+  result = result.replace(
+    /(<span\b[^>]*\bdata-field=["']page-number["'][^>]*>)([\s\S]*?)(<\/span>)/gi,
+    `$1${formattedNum}$3`
+  );
+  result = result.replace(
+    /(<span\b[^>]*\bdata-field=["']total-pages["'][^>]*>)([\s\S]*?)(<\/span>)/gi,
+    `$1${formattedTotal}$3`
+  );
+  return result;
 }

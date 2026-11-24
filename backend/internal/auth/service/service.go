@@ -108,9 +108,11 @@ func (s *serviceImpl) Login(
 		AccessToken:  token,
 		RefreshToken: "",
 		User: model.UserResponse{
-			UserID: user.UserID.String(),
-			Email:  user.Email,
-			Roles:  roleNames,
+			UserID:    user.UserID.String(),
+			Email:     user.Email,
+			FullName:  user.FullName,
+			Workspace: user.Workspace,
+			Roles:     roleNames,
 		},
 	}, nil
 }
