@@ -454,23 +454,24 @@ export default function LayoutTab() {
 
       {/* MARGINS */}
       <DropdownMenu>
-        {/* Radix-based shadcn: use asChild, NOT the `render` prop */}
-        <DropdownMenuTrigger asChild>
-          <button type="button" className={triggerClass} title="Margins">
-            <svg
-              className="h-3.5 w-3.5 text-secondary-foreground dark:text-muted-foreground"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <rect x="4" y="4" width="16" height="16" rx="2" />
-              <path d="M9 4v16M15 4v16M4 9h16M4 15h16" strokeDasharray="2 2" />
-            </svg>
-            <span>Margins</span>
-            <ChevronDown className="h-3 w-3 text-muted-foreground" />
-          </button>
-        </DropdownMenuTrigger>
+        <DropdownMenuTrigger
+          render={
+            <button type="button" className={triggerClass} title="Margins">
+              <svg
+                className="h-3.5 w-3.5 text-secondary-foreground dark:text-muted-foreground"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
+                <rect x="4" y="4" width="16" height="16" rx="2" />
+                <path d="M9 4v16M15 4v16M4 9h16M4 15h16" strokeDasharray="2 2" />
+              </svg>
+              <span>Margins</span>
+              <ChevronDown className="h-3 w-3 text-muted-foreground" />
+            </button>
+          }
+        />
 
         {/* z-index keeps the menu above toolbars / sticky headers / dialogs */}
         <DropdownMenuContent align="start" className="z-[100] w-64 text-xs">

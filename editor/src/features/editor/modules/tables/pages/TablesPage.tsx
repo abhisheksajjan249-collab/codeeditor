@@ -11,14 +11,12 @@
 import { useState } from "react";
 import {
   Table2,
-  Plus,
   Search,
   ChevronRight,
   Sliders,
 } from "lucide-react";
 import {
   TableGridPicker,
-  TableInsertDialog,
   TableActionsToolbar,
   StandardTablesPanel,
 } from "../components";
@@ -27,9 +25,7 @@ import { cn } from "@/lib/utils";
 type TableSection = "quickGrid" | "actions" | "standardTables";
 
 function TablesPageContent() {
-  const [insertDialogOpen, setInsertDialogOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-
   const [activeSection, setActiveSection] = useState<TableSection | null>(null);
 
   const toggleSection = (section: TableSection) => {
@@ -38,20 +34,12 @@ function TablesPageContent() {
 
   return (
     <div className="flex h-full w-full flex-col select-none overflow-hidden bg-background text-foreground">
-      {/* 1. TOP HEADER: TABLES MANAGER & NEW BUTTON */}
+      {/* 1. TOP HEADER: TABLES MANAGER */}
       <div className="border-b border-secondary/80 p-3.5 space-y-3 dark:border-muted/80">
         <div className="flex items-center justify-between">
           <h3 className="text-10px font-bold text-muted-foreground uppercase tracking-wider dark:text-muted-foreground">
             Tables Manager
           </h3>
-          <button
-            type="button"
-            onClick={() => setInsertDialogOpen(true)}
-            className="flex h-7 items-center gap-1 rounded-md bg-button-primary px-2.5 text-xs font-semibold text-button-primary-foreground transition-colors hover:bg-button-primary-hover active:bg-button-primary-active"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Custom Table
-          </button>
         </div>
 
         {/* Search Input */}
@@ -143,11 +131,6 @@ function TablesPageContent() {
           )}
         </div>
       </div>
-
-      <TableInsertDialog
-        open={insertDialogOpen}
-        onClose={() => setInsertDialogOpen(false)}
-      />
     </div>
   );
 }

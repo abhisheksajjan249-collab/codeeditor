@@ -133,18 +133,31 @@ export async function parseUploadedFile(file: File): Promise<ParsedDocument> {
           const { html, pages, pageLayout, pageLayouts } = await parseDocxBuffer(arrayBuffer);
           const safeHtml = html.trim() ? html.trim() : "<p><br/></p>";
           const safePages = pages && pages.length > 0 ? pages : [safeHtml];
-          return {
-            title: cleanTitle,
-            html: safeHtml,
-            pages: safePages,
-            pageLayout,
-            pageLayouts,
-          };
-        } catch (docxErr) {
-          if (!isOle2 && !isHtmlOrXml && extension === "docx") {
-            throw docxErr;
+          if (safeHtml !== "<p><br/></p>") {
+            return {
+              title: cleanTitle,
+              html: safeHtml,
+              pages: safePages,
+              pageLayout,
+              pageLayouts,
+            };
           }
-          console.warn("Failed parsing as DOCX, trying legacy/HTML fallbacks:", docxErr);
+        } catch (docxErr) {
+          console.warn("Failed parsing as DOCX, trying fallbacks:", docxErr);
+        }
+
+        // Fallback: extract text directly from document.xml if full DOCX parse failed or was empty
+        try {
+          const fallback = await extractDocxTextFallback(arrayBuffer);
+          if (fallback.html && fallback.html.trim() && fallback.html !== "<p><br/></p>") {
+            return {
+              title: cleanTitle,
+              html: fallback.html,
+              pages: fallback.pages,
+            };
+          }
+        } catch (fbErr) {
+          console.warn("DOCX text fallback failed:", fbErr);
         }
       }
 
@@ -159,7 +172,21 @@ export async function parseUploadedFile(file: File): Promise<ParsedDocument> {
             };
           }
         } catch (oleErr) {
-          console.warn("Legacy DOC parse failed, attempting HTML/text fallback:", oleErr);
+          console.warn("Legacy DOC parse failed, attempting binary scanner fallback:", oleErr);
+        }
+
+        // Direct binary run extractor fallback
+        const extracted = extractTextRunsFromBinary(bytes);
+        if (extracted && extracted.trim()) {
+          const paragraphs = extracted.split(/[\r\n\x0c]+/).map((p) => p.trim()).filter(Boolean);
+          if (paragraphs.length > 0) {
+            const html = paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("");
+            return {
+              title: cleanTitle,
+              html,
+              pages: splitHtmlIntoPages(html),
+            };
+          }
         }
       }
 
@@ -170,15 +197,29 @@ export async function parseUploadedFile(file: File): Promise<ParsedDocument> {
       }
 
       const hasNullBytes = bytes.subarray(0, Math.min(bytes.length, 4096)).includes(0);
-      if (hasNullBytes) {
-        throw new Error(
-          "The Word document could not be read or is corrupted. Please ensure it is a valid .docx or .doc file."
-        );
+      if (!hasNullBytes) {
+        const text = new TextDecoder("utf-8").decode(arrayBuffer);
+        const { html, pages } = parsePlainText(text);
+        return { title: cleanTitle, html, pages };
       }
 
-      const text = new TextDecoder("utf-8").decode(arrayBuffer);
-      const { html, pages } = parsePlainText(text);
-      return { title: cleanTitle, html, pages };
+      // Final fallback for any binary Word document: extract all text sequences
+      const extracted = extractTextRunsFromBinary(bytes);
+      if (extracted && extracted.trim()) {
+        const paragraphs = extracted.split(/[\r\n\x0c]+/).map((p) => p.trim()).filter(Boolean);
+        if (paragraphs.length > 0) {
+          const html = paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("");
+          return {
+            title: cleanTitle,
+            html,
+            pages: splitHtmlIntoPages(html),
+          };
+        }
+      }
+
+      throw new Error(
+        "The Word document could not be read or contains no readable text."
+      );
     }
 
     // ---------- HTML ----------
@@ -457,9 +498,69 @@ export function splitHtmlIntoPages(
   return pages.length ? pages : ["<p><br/></p>"];
 }
 
+function matchesWordTag(el: Element | null | undefined, tag: string): boolean {
+  if (!el) return false;
+  const target = tag.toLowerCase();
+  const local = el.localName?.toLowerCase();
+  if (local === target) return true;
+  const node = el.nodeName?.toLowerCase();
+  if (node === target || node === `w:${target}` || node.endsWith(`:${target}`)) return true;
+  return false;
+}
+
+function findZipEntry(zip: JSZip, pathOrRegex: string | RegExp): JSZip.JSZipObject | null {
+  if (typeof pathOrRegex === "string") {
+    const direct = zip.file(pathOrRegex);
+    if (direct) return direct;
+    const lower = pathOrRegex.toLowerCase().replace(/^\.?\//, "");
+    const files = zip.file(new RegExp(`^(?:\\./)?${lower.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i"));
+    if (files && files.length > 0) return files[0];
+  } else {
+    const files = zip.file(pathOrRegex);
+    if (files && files.length > 0) return files[0];
+  }
+  return null;
+}
+
+async function extractDocxTextFallback(buffer: ArrayBuffer): Promise<{ html: string; pages: string[] }> {
+  try {
+    const zip = await JSZip.loadAsync(buffer);
+    const documentFile = findZipEntry(zip, "word/document.xml") || findZipEntry(zip, /document\.xml$/i);
+    if (!documentFile) return { html: "<p><br/></p>", pages: ["<p><br/></p>"] };
+    const rawXml = await documentFile.async("text");
+    const paragraphs: string[] = [];
+    const pRegex = /<(?:w:)?p(?:\s[^>]*)?>([\s\S]*?)<\/(?:w:)?p>/gi;
+    let pMatch: RegExpExecArray | null;
+    while ((pMatch = pRegex.exec(rawXml)) !== null) {
+      const pBody = pMatch[1];
+      const tRegex = /<(?:w:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:w:)?t>/gi;
+      let tMatch: RegExpExecArray | null;
+      let pText = "";
+      while ((tMatch = tRegex.exec(pBody)) !== null) {
+        pText += tMatch[1];
+      }
+      pText = pText
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&amp;/g, "&")
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'")
+        .trim();
+      if (pText) {
+        paragraphs.push(`<p>${escapeHtml(pText)}</p>`);
+      }
+    }
+    const html = paragraphs.length > 0 ? paragraphs.join("") : "<p><br/></p>";
+    return { html, pages: splitHtmlIntoPages(html) };
+  } catch (err) {
+    console.warn("extractDocxTextFallback failed:", err);
+    return { html: "<p><br/></p>", pages: ["<p><br/></p>"] };
+  }
+}
+
 async function readDocxPageCount(zip: JSZip): Promise<number> {
   try {
-    const appFile = zip.file("docProps/app.xml");
+    const appFile = findZipEntry(zip, "docProps/app.xml") || findZipEntry(zip, /app\.xml$/i);
     if (!appFile) return 0;
     const xmlText = await appFile.async("text");
     const cleanXml = xmlText.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
@@ -467,7 +568,8 @@ async function readDocxPageCount(zip: JSZip): Promise<number> {
     const pagesNode =
       appDoc.getElementsByTagNameNS("*", "Pages")[0] ||
       appDoc.getElementsByTagName("Pages")[0] ||
-      appDoc.getElementsByTagName("w:Pages")[0];
+      appDoc.getElementsByTagName("w:Pages")[0] ||
+      Array.from(appDoc.getElementsByTagName("*")).find((el) => matchesWordTag(el, "Pages"));
     const count = parseInt(pagesNode?.textContent?.trim() || "0", 10);
     return Number.isFinite(count) && count > 0 ? count : 0;
   } catch {
@@ -484,7 +586,7 @@ async function parseDocxBuffer(buffer: ArrayBuffer): Promise<{
 }> {
   const zip = await JSZip.loadAsync(buffer);
   const docxPageCount = await readDocxPageCount(zip);
-  const documentFile = zip.file("word/document.xml");
+  const documentFile = findZipEntry(zip, "word/document.xml") || findZipEntry(zip, /document\.xml$/i);
   if (!documentFile) throw new Error("This DOCX does not contain a Word document body.");
   const rawXml = await documentFile.async("text");
   const cleanXml = rawXml.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
@@ -507,11 +609,12 @@ async function parseDocxBuffer(buffer: ArrayBuffer): Promise<{
   const body =
     documentXml.getElementsByTagNameNS("*", "body")[0] ||
     documentXml.getElementsByTagName("w:body")[0] ||
-    documentXml.getElementsByTagName("body")[0];
+    documentXml.getElementsByTagName("body")[0] ||
+    Array.from(documentXml.getElementsByTagName("*")).find((el) => matchesWordTag(el, "body"));
   if (!body) throw new Error("This DOCX does not contain a Word document body.");
 
   const relationships = new Map<string, WordRelationship>();
-  const relFile = zip.file("word/_rels/document.xml.rels");
+  const relFile = findZipEntry(zip, "word/_rels/document.xml.rels") || findZipEntry(zip, /document\.xml\.rels$/i);
   if (relFile) {
     try {
       const rawRelXml = await relFile.async("text");
@@ -550,7 +653,7 @@ async function parseDocxBuffer(buffer: ArrayBuffer): Promise<{
   const html = sectionParts.map((part) => part.html).join("").trim();
   const safeHtml = html || "<p><br/></p>";
 
-  const settingsFile = zip.file("word/settings.xml");
+  const settingsFile = findZipEntry(zip, "word/settings.xml") || findZipEntry(zip, /settings\.xml$/i);
   let settingsXml: Document | undefined;
   if (settingsFile) {
     try {
@@ -829,19 +932,19 @@ async function renderWordBlocks(
 ): Promise<string> {
   const rendered: string[] = [];
   for (const block of Array.from(parent.children)) {
-    if (block.localName === "altChunk") {
+    if (matchesWordTag(block, "altChunk")) {
       const relationshipId = wordAttribute(block, "id");
       const relationship = relationshipId ? relationships.get(relationshipId) : undefined;
       const target = relationship && !relationship.external ? resolveTarget(relationship.target) : "";
-      const chunk = target ? zip.file(target) : undefined;
+      const chunk = target ? (zip.file(target) || findZipEntry(zip, target)) : undefined;
       if (chunk && /\.(x?html?)$/i.test(target)) {
         rendered.push(sanitizeImportedHtml(await chunk.async("text")));
       }
-    } else if (block.localName === "p") {
+    } else if (matchesWordTag(block, "p")) {
       rendered.push(await renderWordParagraph(block, zip, relationships, resolveTarget, listFormats, listCounters, wordStyles));
-    } else if (block.localName === "tbl") {
+    } else if (matchesWordTag(block, "tbl")) {
       rendered.push(await renderWordTable(block, zip, relationships, resolveTarget, listFormats, listCounters, wordStyles));
-    } else if (block.localName === "sectPr" || block.localName === "pPr" || block.localName === "tcPr") {
+    } else if (matchesWordTag(block, "sectPr") || matchesWordTag(block, "pPr") || matchesWordTag(block, "tcPr")) {
       continue;
     } else {
       // Word wraps real paragraphs and tables in content controls, tracked
@@ -871,31 +974,31 @@ async function renderWordSections(
   let currentHtml = "";
 
   for (const block of Array.from(parent.children)) {
-    if (block.localName === "p") {
+    if (matchesWordTag(block, "p")) {
       currentHtml += await renderWordParagraph(block, zip, relationships, resolveTarget, listFormats, listCounters, wordStyles);
       const paragraphSection = directChild(directChild(block, "pPr") ?? document.createElement("div"), "sectPr");
       if (paragraphSection) {
         sections.push({ html: currentHtml, properties: paragraphSection });
         currentHtml = "";
       }
-    } else if (block.localName === "tbl") {
+    } else if (matchesWordTag(block, "tbl")) {
       currentHtml += await renderWordTable(block, zip, relationships, resolveTarget, listFormats, listCounters, wordStyles);
-    } else if (block.localName === "altChunk") {
+    } else if (matchesWordTag(block, "altChunk")) {
       const relationshipId = wordAttribute(block, "id");
       const relationship = relationshipId ? relationships.get(relationshipId) : undefined;
       const target = relationship && !relationship.external ? resolveTarget(relationship.target) : "";
-      const chunk = target ? zip.file(target) : undefined;
+      const chunk = target ? (zip.file(target) || findZipEntry(zip, target)) : undefined;
       if (chunk && /\.(x?html?)$/i.test(target)) currentHtml += sanitizeImportedHtml(await chunk.async("text"));
-    } else if (block.localName === "sectPr") {
+    } else if (matchesWordTag(block, "sectPr")) {
       sections.push({ html: currentHtml, properties: block });
       currentHtml = "";
     } else if (
-      block.localName === "lastRenderedPageBreak" ||
+      matchesWordTag(block, "lastRenderedPageBreak") ||
       block.nodeName.toLowerCase().endsWith("lastrenderedpagebreak") ||
-      (block.localName === "br" && wordAttribute(block, "type") === "page")
+      (matchesWordTag(block, "br") && wordAttribute(block, "type") === "page")
     ) {
       currentHtml += '<div data-page-break="true"></div>';
-    } else if (block.localName !== "pPr" && block.localName !== "tcPr") {
+    } else if (!matchesWordTag(block, "pPr") && !matchesWordTag(block, "tcPr")) {
       const nestedSections = await renderWordSections(block, zip, relationships, resolveTarget, listFormats, listCounters, wordStyles);
       for (const nested of nestedSections) {
         currentHtml += nested.html;
@@ -929,7 +1032,7 @@ interface WordStyleContext {
 async function readWordStyles(zip: JSZip): Promise<WordStyleContext> {
   const byId = new Map<string, WordStyleDefinition>();
   const themeColors = new Map<string, string>();
-  const themeFile = zip.file("word/theme/theme1.xml");
+  const themeFile = findZipEntry(zip, "word/theme/theme1.xml") || findZipEntry(zip, /theme1\.xml$/i);
   if (themeFile) {
     const themeXml = new DOMParser().parseFromString(await themeFile.async("text"), "application/xml");
     const colorScheme = Array.from(themeXml.getElementsByTagNameNS("*", "clrScheme"))[0];
@@ -940,7 +1043,7 @@ async function readWordStyles(zip: JSZip): Promise<WordStyleContext> {
       if (colorValue) themeColors.set(color.localName, `#${colorValue}`);
     }
   }
-  const stylesFile = zip.file("word/styles.xml");
+  const stylesFile = findZipEntry(zip, "word/styles.xml") || findZipEntry(zip, /styles\.xml$/i);
   if (!stylesFile) return { byId, themeColors };
   const xml = new DOMParser().parseFromString(await stylesFile.async("text"), "application/xml");
   const defaults = directChild(xml.documentElement, "docDefaults");
@@ -1005,7 +1108,7 @@ function resolvedWordToggle(properties: Array<Element | undefined>, name: string
 
 async function readWordNumberFormats(zip: JSZip): Promise<Map<string, WordListFormat>> {
   const formats = new Map<string, WordListFormat>();
-  const numberingFile = zip.file("word/numbering.xml");
+  const numberingFile = findZipEntry(zip, "word/numbering.xml") || findZipEntry(zip, /numbering\.xml$/i);
   if (!numberingFile) return formats;
   const xml = new DOMParser().parseFromString(await numberingFile.async("text"), "application/xml");
   const abstractFormats = new Map<string, WordListFormat>();
@@ -1437,11 +1540,36 @@ async function renderWordTable(
   wordStyles: WordStyleContext,
 ): Promise<string> {
   const rows: string[] = [];
-  const wordRows = Array.from(table.children).filter((child) => child.localName === "tr");
+  let wordRows = Array.from(table.children).filter((child) => matchesWordTag(child, "tr"));
+  if (wordRows.length === 0) {
+    wordRows = Array.from(table.getElementsByTagNameNS("*", "tr"));
+  }
+  if (wordRows.length === 0) {
+    wordRows = Array.from(table.querySelectorAll("tr"));
+  }
+
+  // Read grid columns from <w:tblGrid>
+  const gridCols = Array.from(table.getElementsByTagNameNS("*", "gridCol"));
+  const gridWidthsDxa: number[] = [];
+  for (const col of gridCols) {
+    const w = Number(wordAttribute(col, "w"));
+    if (w > 0) gridWidthsDxa.push(w);
+  }
+  const totalDxa = gridWidthsDxa.reduce((a, b) => a + b, 0);
+  const colPercentages = gridWidthsDxa.map((w) => (totalDxa > 0 ? (w / totalDxa) * 100 : 0));
+
   for (const [rowIndex, row] of wordRows.entries()) {
     const cells: string[] = [];
     let columnIndex = 0;
-    for (const cell of Array.from(row.children).filter((child) => child.localName === "tc")) {
+    let wordCells = Array.from(row.children).filter((child) => matchesWordTag(child, "tc") || matchesWordTag(child, "td") || matchesWordTag(child, "th"));
+    if (wordCells.length === 0) {
+      wordCells = Array.from(row.getElementsByTagNameNS("*", "tc"));
+    }
+    if (wordCells.length === 0) {
+      wordCells = Array.from(row.querySelectorAll("td, th"));
+    }
+
+    for (const cell of wordCells) {
       const cellProperties = directChild(cell, "tcPr");
       const span = Number(wordValue(cellProperties, "gridSpan", "1"));
       const firstColumn = columnIndex;
@@ -1452,14 +1580,19 @@ async function renderWordTable(
       if (verticalMerge) {
         for (let nextRowIndex = rowIndex + 1; nextRowIndex < wordRows.length; nextRowIndex += 1) {
           let nextColumn = 0;
-          const continuation = Array.from(wordRows[nextRowIndex].children)
-            .filter((child) => child.localName === "tc")
-            .find((nextCell) => {
-              const nextSpan = Number(wordValue(directChild(nextCell, "tcPr"), "gridSpan", "1"));
-              const matchesColumn = nextColumn === firstColumn;
-              nextColumn += nextSpan;
-              return matchesColumn;
-            });
+          let nextCells = Array.from(wordRows[nextRowIndex].children).filter((child) => matchesWordTag(child, "tc") || matchesWordTag(child, "td") || matchesWordTag(child, "th"));
+          if (nextCells.length === 0) {
+            nextCells = Array.from(wordRows[nextRowIndex].getElementsByTagNameNS("*", "tc"));
+          }
+          if (nextCells.length === 0) {
+            nextCells = Array.from(wordRows[nextRowIndex].querySelectorAll("td, th"));
+          }
+          const continuation = nextCells.find((nextCell) => {
+            const nextSpan = Number(wordValue(directChild(nextCell, "tcPr"), "gridSpan", "1"));
+            const matchesColumn = nextColumn === firstColumn;
+            nextColumn += nextSpan;
+            return matchesColumn;
+          });
           const continuationProperties = continuation && directChild(continuation, "tcPr");
           const continuationMerge = directChild(continuationProperties ?? document.createElement("div"), "vMerge");
           if (!continuationMerge || wordAttribute(continuationMerge, "val") === "restart") break;
@@ -1469,17 +1602,39 @@ async function renderWordTable(
       const cellContent = await renderWordBlocks(cell, zip, relationships, resolveTarget, listFormats, listCounters, wordStyles);
       const fill = wordValue(cellProperties, "shd");
       const background = /^[0-9a-f]{6}$/i.test(fill) ? `background-color:#${fill};` : "";
-      cells.push(`<td${span > 1 ? ` colspan="${span}"` : ""}${rowSpan > 1 ? ` rowspan="${rowSpan}"` : ""} style="border:1px solid #94a3b8;padding:6px;vertical-align:top;${background}">${cellContent || "<p><br/></p>"}</td>`);
+
+      let widthCss = "";
+      if (colPercentages.length > 0 && colPercentages[firstColumn]) {
+        let spanPercent = 0;
+        for (let s = 0; s < span && firstColumn + s < colPercentages.length; s++) {
+          spanPercent += colPercentages[firstColumn + s];
+        }
+        if (spanPercent > 0) {
+          widthCss = `width:${spanPercent.toFixed(2)}%;max-width:${spanPercent.toFixed(2)}%;`;
+        }
+      }
+
+      const cleanContent = cellContent && cellContent.trim() ? cellContent : "<p style='margin:0;padding:0;line-height:1.25;'><br/></p>";
+      cells.push(`<td${span > 1 ? ` colspan="${span}"` : ""}${rowSpan > 1 ? ` rowspan="${rowSpan}"` : ""} style="border:1px solid #cbd5e1;padding:4px 8px;vertical-align:top;box-sizing:border-box;line-height:1.25;min-width:0px;word-break:break-word;overflow-wrap:anywhere;${widthCss}${background}">${cleanContent}</td>`);
     }
     rows.push(`<tr>${cells.join("")}</tr>`);
   }
-  return `<table style="border-collapse:collapse;max-width:100%;">${rows.join("")}</table>`;
+  let colgroup = "";
+  if (colPercentages.length > 0) {
+    colgroup = `<colgroup>${colPercentages.map((pct) => `<col style="width:${pct.toFixed(2)}%;">`).join("")}</colgroup>`;
+  }
+  return `<table class="editor-table editor-table-default" data-table="true" data-table-layout="window" style="border-collapse:collapse;margin:8px 0;width:100%;table-layout:fixed;margin-left:0;margin-right:auto;max-width:100%;box-sizing:border-box;" border="1">${colgroup}<tbody>${rows.join("")}</tbody></table><p><br/></p>`;
 }
 
 function sanitizeImportedHtml(html: string): string {
   const doc = new DOMParser().parseFromString(html, "text/html");
   doc.querySelectorAll("script,style,iframe,object,embed,link,meta,base").forEach((node) => node.remove());
-  const allowed = new Set(["class", "style", "href", "src", "alt", "title", "width", "height", "colspan", "rowspan", "start", "type", "data-page-break", "data-imported-pdf-page", "data-source-page"]);
+  const allowed = new Set([
+    "class", "style", "href", "src", "alt", "title", "width", "height", "colspan", "rowspan",
+    "start", "type", "data-page-break", "data-imported-pdf-page", "data-source-page",
+    "data-table", "data-table-layout", "data-active-table", "border", "cellpadding", "cellspacing",
+    "valign", "align"
+  ]);
   doc.body.querySelectorAll("*").forEach((element) => {
     for (const attribute of Array.from(element.attributes)) {
       const name = attribute.name.toLowerCase();
@@ -1491,7 +1646,7 @@ function sanitizeImportedHtml(html: string): string {
       if (name === "src" && !/^data:image\/(png|jpe?g|gif|bmp|webp|svg\+xml);base64,/i.test(attribute.value.trim())) element.removeAttribute(attribute.name);
       if (name === "style") {
         const safe = attribute.value.split(";").filter((declaration) =>
-          /^(color|background-color|font-family|font-size|font-weight|font-style|font-variant|text-transform|text-decoration|text-align|text-indent|letter-spacing|margin|margin-(top|bottom|left|right)|padding|padding-(top|bottom|left|right)|border|border-(top|bottom|left|right)|border-collapse|width|height|line-height|vertical-align|object-fit|display|float|position|left|top)\s*:/i.test(declaration.trim())
+          /^(color|background-color|font-family|font-size|font-weight|font-style|font-variant|text-transform|text-decoration|text-align|text-indent|letter-spacing|margin|margin-(top|bottom|left|right)|padding|padding-(top|bottom|left|right)|border|border-(top|bottom|left|right)|border-collapse|width|height|line-height|vertical-align|object-fit|display|float|position|left|top|table-layout|box-sizing|word-break|overflow-wrap)\s*:/i.test(declaration.trim())
           && !/url\s*\(|expression\s*\(/i.test(declaration)
         );
         if (safe.length) element.setAttribute("style", safe.join(";"));
@@ -1499,6 +1654,46 @@ function sanitizeImportedHtml(html: string): string {
       }
     }
   });
+
+  // Normalize all tables into native editor tables with full control support
+  doc.body.querySelectorAll("table").forEach((tbl) => {
+    tbl.setAttribute("data-table", "true");
+    if (!tbl.getAttribute("data-table-layout")) {
+      tbl.setAttribute("data-table-layout", "window");
+    }
+    const currentClass = tbl.getAttribute("class") || "";
+    if (!currentClass.includes("editor-table")) {
+      tbl.setAttribute("class", `editor-table editor-table-default ${currentClass}`.trim());
+    }
+    const tblStyle = tbl.getAttribute("style") || "";
+    if (!tblStyle.includes("border-collapse")) {
+      tbl.style.borderCollapse = "collapse";
+    }
+    if (!tblStyle.includes("width")) {
+      tbl.style.width = "100%";
+      tbl.style.tableLayout = "fixed";
+    }
+    tbl.querySelectorAll("td, th").forEach((c) => {
+      const cell = c as HTMLElement;
+      if (!cell.style.border) cell.style.border = "1px solid #cbd5e1";
+      if (!cell.style.padding) cell.style.padding = "4px 8px";
+      if (!cell.style.verticalAlign) cell.style.verticalAlign = "top";
+      cell.style.boxSizing = "border-box";
+      cell.style.lineHeight = "1.25";
+      cell.style.wordBreak = "break-word";
+      cell.style.overflowWrap = "anywhere";
+      cell.querySelectorAll("p").forEach((p) => {
+        const pEl = p as HTMLElement;
+        pEl.style.margin = "0";
+        pEl.style.padding = "0";
+        pEl.style.lineHeight = "1.25";
+      });
+      if (!cell.innerHTML.trim()) {
+        cell.innerHTML = "<p style='margin:0;padding:0;line-height:1.25;'><br/></p>";
+      }
+    });
+  });
+
   return doc.body.innerHTML;
 }
 

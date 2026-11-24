@@ -122,6 +122,7 @@ export function TableFloatingFormatToolbar() {
   const [isStrike, setIsStrike] = useState(false);
   const [currentFont, setCurrentFont] = useState("Geist Variable");
   const [currentSize, setCurrentSize] = useState("12");
+  const [activeTextColor, setActiveTextColor] = useState("#000000");
 
   // ------------------------------------------------------------------------
   // State: Open Popovers inside the Floating Toolbar
@@ -140,6 +141,18 @@ export function TableFloatingFormatToolbar() {
   const isPositionLockedRef = useRef<boolean>(false);
   const isFormattingActionRef = useRef<boolean>(false);
   const formatTimerRef = useRef<number | null>(null);
+  const savedRangeRef = useRef<Range | null>(null);
+
+  // Track submenu open states in refs for event listeners
+  const fontMenuOpenRef = useRef(false);
+  const sizeMenuOpenRef = useRef(false);
+  const textColorOpenRef = useRef(false);
+  const highlightOpenRef = useRef(false);
+
+  useEffect(() => { fontMenuOpenRef.current = fontMenuOpen; }, [fontMenuOpen]);
+  useEffect(() => { sizeMenuOpenRef.current = sizeMenuOpen; }, [sizeMenuOpen]);
+  useEffect(() => { textColorOpenRef.current = textColorOpen; }, [textColorOpen]);
+  useEffect(() => { highlightOpenRef.current = highlightOpen; }, [highlightOpen]);
 
   // ------------------------------------------------------------------------
   // Helper: Close all popover dropdowns
@@ -167,6 +180,45 @@ export function TableFloatingFormatToolbar() {
   };
 
   // ------------------------------------------------------------------------
+  // Helper: Ensure the active editor/cell has focus
+  // ------------------------------------------------------------------------
+  const ensureEditorFocus = useCallback(() => {
+    if (activeTableCellRef.current) {
+      const editable = activeTableCellRef.current.closest<HTMLElement>('[contenteditable="true"]');
+      if (editable && document.activeElement !== editable) {
+        editable.focus();
+      }
+    }
+  }, []);
+
+  // ------------------------------------------------------------------------
+  // Helper: Restore saved selection if window selection was collapsed or cleared
+  // ------------------------------------------------------------------------
+  const restoreSelection = useCallback((): Range | null => {
+    const sel = window.getSelection();
+
+    // 1. If active selection in window is valid and non-collapsed, prefer it
+    if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+      const currentRange = sel.getRangeAt(0);
+      savedRangeRef.current = currentRange.cloneRange();
+      return currentRange;
+    }
+
+    // 2. Otherwise restore from savedRangeRef
+    if (savedRangeRef.current && sel) {
+      try {
+        sel.removeAllRanges();
+        sel.addRange(savedRangeRef.current);
+        return savedRangeRef.current;
+      } catch {
+        return null;
+      }
+    }
+
+    return null;
+  }, []);
+
+  // ------------------------------------------------------------------------
   // Helper: Execute formatting command directly on current text selection
   // Dispatches input event to editable container to guarantee auto-saving.
   // ------------------------------------------------------------------------
@@ -174,8 +226,15 @@ export function TableFloatingFormatToolbar() {
     try {
       // Mark active formatting action to guarantee constant position
       startFormattingProtection();
+      ensureEditorFocus();
+      restoreSelection();
 
       document.execCommand(command, false, value);
+
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+        savedRangeRef.current = sel.getRangeAt(0).cloneRange();
+      }
 
       // Notify the active contentEditable container of DOM modification
       if (activeTableCellRef.current) {
@@ -193,7 +252,7 @@ export function TableFloatingFormatToolbar() {
     } catch {
       // Ignore browser command errors
     }
-  }, []);
+  }, [ensureEditorFocus, restoreSelection]);
 
   // ------------------------------------------------------------------------
   // Helper: Change Font Size directly using inline style on selection range
@@ -202,13 +261,14 @@ export function TableFloatingFormatToolbar() {
   const applyFontSize = (sizePt: string) => {
     setCurrentSize(sizePt);
     setSizeMenuOpen(false);
+    startFormattingProtection();
+    ensureEditorFocus();
+
+    const range = restoreSelection();
+    if (!range) return;
 
     const sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0) return;
-    const range = sel.getRangeAt(0);
-
-    // Flag that formatting action is active so position stays strictly constant
-    startFormattingProtection();
+    const selectedText = sel ? sel.toString() : range.toString();
 
     // Check if the current common ancestor or parent is already a font-size span
     const commonNode = range.commonAncestorContainer;
@@ -218,7 +278,7 @@ export function TableFloatingFormatToolbar() {
         : commonNode.parentElement;
     const existingSizeSpan = parentEl?.closest("span[style*='font-size']") as HTMLElement | null;
 
-    if (existingSizeSpan && existingSizeSpan.textContent?.trim() === sel.toString().trim()) {
+    if (existingSizeSpan && existingSizeSpan.textContent?.trim() === selectedText.trim()) {
       // Directly update existing span font-size to avoid nesting redundant spans
       existingSizeSpan.style.fontSize = `${sizePt}pt`;
     } else {
@@ -234,10 +294,13 @@ export function TableFloatingFormatToolbar() {
       }
 
       // Reselect contents of the newly styled span so user selection continues
-      sel.removeAllRanges();
-      const newRange = document.createRange();
-      newRange.selectNodeContents(span);
-      sel.addRange(newRange);
+      if (sel) {
+        sel.removeAllRanges();
+        const newRange = document.createRange();
+        newRange.selectNodeContents(span);
+        sel.addRange(newRange);
+        savedRangeRef.current = newRange.cloneRange();
+      }
     }
 
     // Keep position firmly locked
@@ -280,15 +343,121 @@ export function TableFloatingFormatToolbar() {
     setCurrentFont(font);
     setFontMenuOpen(false);
     loadGoogleFont(font);
-    execFormat("fontName", font);
+    startFormattingProtection();
+    ensureEditorFocus();
+
+    const range = restoreSelection();
+    if (!range) return;
+
+    const sel = window.getSelection();
+    const selectedText = sel ? sel.toString() : range.toString();
+
+    const commonNode = range.commonAncestorContainer;
+    const parentEl =
+      commonNode.nodeType === Node.ELEMENT_NODE
+        ? (commonNode as HTMLElement)
+        : commonNode.parentElement;
+
+    const existingFontSpan = parentEl?.closest("span[style*='font-family']") as HTMLElement | null;
+    if (existingFontSpan && existingFontSpan.textContent?.trim() === selectedText.trim()) {
+      existingFontSpan.style.fontFamily = font;
+    } else {
+      const span = document.createElement("span");
+      span.style.fontFamily = font;
+
+      try {
+        range.surroundContents(span);
+      } catch {
+        const fragment = range.extractContents();
+        span.appendChild(fragment);
+        range.insertNode(span);
+      }
+
+      if (sel) {
+        sel.removeAllRanges();
+        const newRange = document.createRange();
+        newRange.selectNodeContents(span);
+        sel.addRange(newRange);
+        savedRangeRef.current = newRange.cloneRange();
+      }
+    }
+
+    isPositionLockedRef.current = true;
+
+    if (activeTableCellRef.current) {
+      const editable = activeTableCellRef.current.closest('[contenteditable="true"]');
+      if (editable) {
+        editable.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    }
   };
 
   // ------------------------------------------------------------------------
-  // Helper: Change Text Foreground Color
+  // Helper: Change Text Foreground Color with Guaranteed Direct Styling
+  // Works reliably across all browsers, table cells, headers, and themes!
   // ------------------------------------------------------------------------
   const applyTextColor = (color: string) => {
+    setActiveTextColor(color);
     setTextColorOpen(false);
-    execFormat("foreColor", color);
+    startFormattingProtection();
+    ensureEditorFocus();
+
+    const range = restoreSelection();
+    if (!range) return;
+
+    const sel = window.getSelection();
+    const selectedText = sel ? sel.toString() : range.toString();
+
+    const commonNode = range.commonAncestorContainer;
+    const parentEl =
+      commonNode.nodeType === Node.ELEMENT_NODE
+        ? (commonNode as HTMLElement)
+        : commonNode.parentElement;
+
+    // Check if the current common ancestor or parent is already a styled color span
+    const existingColorSpan = parentEl?.closest("span[style*='color']") as HTMLElement | null;
+
+    if (existingColorSpan && existingColorSpan.textContent?.trim() === selectedText.trim()) {
+      existingColorSpan.style.color = color;
+      existingColorSpan.setAttribute("data-text-color", color);
+    } else {
+      const span = document.createElement("span");
+      span.style.color = color;
+      span.setAttribute("data-text-color", color);
+
+      try {
+        range.surroundContents(span);
+      } catch {
+        const fragment = range.extractContents();
+        span.appendChild(fragment);
+        range.insertNode(span);
+      }
+
+      // Reselect contents of the newly styled span so user selection continues
+      if (sel) {
+        sel.removeAllRanges();
+        const newRange = document.createRange();
+        newRange.selectNodeContents(span);
+        sel.addRange(newRange);
+        savedRangeRef.current = newRange.cloneRange();
+      }
+    }
+
+    // Secondary sync with browser execCommand for undo history
+    try {
+      document.execCommand("styleWithCSS", false, "true");
+    } catch {
+      // ignore
+    }
+
+    isPositionLockedRef.current = true;
+
+    if (activeTableCellRef.current) {
+      const editable = activeTableCellRef.current.closest('[contenteditable="true"]');
+      if (editable) {
+        editable.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    }
   };
 
   // ------------------------------------------------------------------------
@@ -296,18 +465,60 @@ export function TableFloatingFormatToolbar() {
   // ------------------------------------------------------------------------
   const applyHighlightColor = (color: string) => {
     setHighlightOpen(false);
+    startFormattingProtection();
+    ensureEditorFocus();
+
+    const range = restoreSelection();
+    if (!range) return;
+
+    const sel = window.getSelection();
+    const selectedText = sel ? sel.toString() : range.toString();
+
+    const commonNode = range.commonAncestorContainer;
+    const parentEl =
+      commonNode.nodeType === Node.ELEMENT_NODE
+        ? (commonNode as HTMLElement)
+        : commonNode.parentElement;
+
     if (color === "transparent") {
-      execFormat("removeFormat");
-    } else {
-      startFormattingProtection();
-      if (!document.execCommand("hiliteColor", false, color)) {
-        document.execCommand("backColor", false, color);
+      const existingHighlight = parentEl?.closest("span[style*='background-color'], mark") as HTMLElement | null;
+      if (existingHighlight) {
+        existingHighlight.style.backgroundColor = "transparent";
+      } else {
+        execFormat("removeFormat");
       }
-      if (activeTableCellRef.current) {
-        const editable = activeTableCellRef.current.closest('[contenteditable="true"]');
-        if (editable) {
-          editable.dispatchEvent(new Event("input", { bubbles: true }));
+    } else {
+      const existingHighlight = parentEl?.closest("span[style*='background-color']") as HTMLElement | null;
+      if (existingHighlight && existingHighlight.textContent?.trim() === selectedText.trim()) {
+        existingHighlight.style.backgroundColor = color;
+      } else {
+        const span = document.createElement("span");
+        span.style.backgroundColor = color;
+
+        try {
+          range.surroundContents(span);
+        } catch {
+          const fragment = range.extractContents();
+          span.appendChild(fragment);
+          range.insertNode(span);
         }
+
+        if (sel) {
+          sel.removeAllRanges();
+          const newRange = document.createRange();
+          newRange.selectNodeContents(span);
+          sel.addRange(newRange);
+          savedRangeRef.current = newRange.cloneRange();
+        }
+      }
+    }
+
+    isPositionLockedRef.current = true;
+
+    if (activeTableCellRef.current) {
+      const editable = activeTableCellRef.current.closest('[contenteditable="true"]');
+      if (editable) {
+        editable.dispatchEvent(new Event("input", { bubbles: true }));
       }
     }
   };
@@ -328,18 +539,26 @@ export function TableFloatingFormatToolbar() {
 
     // 1. If selection is collapsed or empty, hide toolbar and unlock position
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+      if (textColorOpenRef.current || highlightOpenRef.current || fontMenuOpenRef.current || sizeMenuOpenRef.current) {
+        return;
+      }
       setIsVisible(false);
       isPositionLockedRef.current = false;
       activeTableCellRef.current = null;
+      savedRangeRef.current = null;
       closeAllSubmenus();
       return;
     }
 
     const selectedText = sel.toString().trim();
     if (selectedText.length === 0) {
+      if (textColorOpenRef.current || highlightOpenRef.current || fontMenuOpenRef.current || sizeMenuOpenRef.current) {
+        return;
+      }
       setIsVisible(false);
       isPositionLockedRef.current = false;
       activeTableCellRef.current = null;
+      savedRangeRef.current = null;
       closeAllSubmenus();
       return;
     }
@@ -366,6 +585,7 @@ export function TableFloatingFormatToolbar() {
     }
 
     activeTableCellRef.current = cell;
+    savedRangeRef.current = range.cloneRange();
 
     // Read active formatting states from document
     try {
@@ -389,6 +609,15 @@ export function TableFloatingFormatToolbar() {
         const ptVal = parseInt(sizeSpan.style.fontSize, 10);
         if (!isNaN(ptVal)) {
           setCurrentSize(String(ptVal));
+        }
+      }
+
+      // Read current text color if available on selection
+      const colorSpan = parentEl?.closest("span[style*='color'], font[color]") as HTMLElement | null;
+      if (colorSpan) {
+        const foundColor = colorSpan.style.color || colorSpan.getAttribute("color");
+        if (foundColor) {
+          setActiveTextColor(foundColor);
         }
       }
     } catch {
@@ -461,6 +690,9 @@ export function TableFloatingFormatToolbar() {
       // 3. Check if text selection is collapsed or empty
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed || sel.rangeCount === 0 || sel.toString().trim().length === 0) {
+        if (textColorOpenRef.current || highlightOpenRef.current || fontMenuOpenRef.current || sizeMenuOpenRef.current) {
+          return;
+        }
         setIsVisible(false);
         isPositionLockedRef.current = false;
         return;
@@ -538,7 +770,7 @@ export function TableFloatingFormatToolbar() {
       className="
         fixed z-50 flex items-center gap-1 rounded-lg border border-secondary/90 bg-card px-2 py-1
         shadow-lg shadow-foreground/10 select-none text-xs text-secondary-foreground
-        dark:border-secondary-foreground/80 dark:bg-foreground dark:text-muted-foreground
+        dark:border-slate-700 dark:bg-[#0f172a] dark:text-slate-200
         animate-in fade-in zoom-in-95 duration-100 print:hidden
       "
     >
@@ -548,29 +780,41 @@ export function TableFloatingFormatToolbar() {
       <div className="relative shrink-0">
         <button
           type="button"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
+          onMouseDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
             const next = !fontMenuOpen;
             closeAllSubmenus();
             setFontMenuOpen(next);
           }}
-          className="flex h-7 items-center gap-1 rounded px-1.5 hover:bg-muted dark:hover:bg-muted text-11px font-medium w-24 justify-between shrink-0"
+          className="flex h-7 items-center gap-1 rounded px-1.5 hover:bg-muted dark:hover:bg-slate-700/60 text-11px font-medium w-24 justify-between shrink-0 dark:text-slate-200 cursor-pointer"
           title="Font Family"
         >
           <span className="truncate">{currentFont}</span>
-          <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
+          <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground dark:text-slate-400" />
         </button>
 
         {fontMenuOpen && (
-          <div className="absolute left-0 top-full mt-1 z-50 w-36 rounded-md border border-secondary bg-card py-1 shadow-lg dark:border-muted dark:bg-foreground">
+          <div className="absolute left-0 top-full mt-1 z-50 w-36 max-h-56 overflow-y-auto rounded-md border border-border bg-card py-1 shadow-lg dark:border-slate-700 dark:bg-[#1e293b] dark:text-slate-100 space-y-0.5">
             {FONT_OPTIONS.map((f) => (
               <button
                 key={f}
                 type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => applyFontFamily(f)}
-                className={`w-full text-left px-2.5 py-1 text-xs hover:bg-muted dark:hover:bg-muted ${
-                  currentFont === f ? "font-semibold text-primary dark:text-primary" : ""
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  applyFontFamily(f);
+                }}
+                className={`w-full text-left px-2.5 py-1 text-xs hover:bg-muted dark:hover:bg-slate-700/60 cursor-pointer transition-colors ${
+                  currentFont === f ? "font-semibold text-primary dark:text-sky-400 bg-primary/10 dark:bg-sky-950/40" : ""
                 }`}
                 style={{ fontFamily: f }}
               >
@@ -587,29 +831,41 @@ export function TableFloatingFormatToolbar() {
       <div className="relative shrink-0">
         <button
           type="button"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
+          onMouseDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
             const next = !sizeMenuOpen;
             closeAllSubmenus();
             setSizeMenuOpen(next);
           }}
-          className="flex h-7 items-center gap-0.5 rounded px-1.5 hover:bg-muted dark:hover:bg-muted text-11px font-medium w-14 justify-between shrink-0"
+          className="flex h-7 items-center gap-0.5 rounded px-1.5 hover:bg-muted dark:hover:bg-slate-700/60 text-11px font-medium w-14 justify-between shrink-0 dark:text-slate-200 cursor-pointer"
           title="Font Size"
         >
           <span>{currentSize}</span>
-          <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
+          <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground dark:text-slate-400" />
         </button>
 
         {sizeMenuOpen && (
-          <div className="absolute left-0 top-full mt-1 z-50 w-20 max-h-48 overflow-y-auto rounded-md border border-secondary bg-card py-1 shadow-lg dark:border-muted dark:bg-foreground">
+          <div className="absolute left-0 top-full mt-1 z-50 w-20 max-h-48 overflow-y-auto rounded-md border border-border bg-card py-1 shadow-lg dark:border-slate-700 dark:bg-[#1e293b] dark:text-slate-100 space-y-0.5">
             {FONT_SIZE_OPTIONS.map((s) => (
               <button
                 key={s}
                 type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => applyFontSize(s)}
-                className={`w-full text-left px-2.5 py-1 text-xs hover:bg-muted dark:hover:bg-muted ${
-                  currentSize === s ? "font-semibold text-primary dark:text-primary" : ""
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  applyFontSize(s);
+                }}
+                className={`w-full text-center px-1.5 py-1 text-xs hover:bg-muted dark:hover:bg-slate-700/60 cursor-pointer transition-colors ${
+                  currentSize === s ? "font-semibold text-primary dark:text-sky-400 bg-primary/10 dark:bg-sky-950/40" : ""
                 }`}
               >
                 {s} pt
@@ -625,9 +881,16 @@ export function TableFloatingFormatToolbar() {
           ------------------------------------------------------------------ */}
       <button
         type="button"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => stepFontSize(1)}
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-muted dark:hover:bg-muted text-11px font-bold"
+        onMouseDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          stepFontSize(1);
+        }}
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-muted dark:hover:bg-slate-700/60 text-11px font-bold dark:text-slate-200 cursor-pointer"
         title="Increase Font Size (A+)"
       >
         A<sup>+</sup>
@@ -635,28 +898,42 @@ export function TableFloatingFormatToolbar() {
 
       <button
         type="button"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => stepFontSize(-1)}
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-muted dark:hover:bg-muted text-11px font-bold"
+        onMouseDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          stepFontSize(-1);
+        }}
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-muted dark:hover:bg-slate-700/60 text-11px font-bold dark:text-slate-200 cursor-pointer"
         title="Decrease Font Size (A-)"
       >
         A<sup>-</sup>
       </button>
 
       {/* Vertical Divider */}
-      <div className="h-4 w-px bg-secondary dark:bg-secondary-foreground mx-0.5 shrink-0" />
+      <div className="h-4 w-px bg-secondary dark:bg-slate-700 mx-0.5 shrink-0" />
 
       {/* ------------------------------------------------------------------
           4. BOLD TOGGLE
           ------------------------------------------------------------------ */}
       <button
         type="button"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => execFormat("bold")}
-        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded transition-colors ${
+        onMouseDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          execFormat("bold");
+        }}
+        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded transition-colors cursor-pointer ${
           isBold
-            ? "bg-primary/15 text-primary/90 dark:bg-navy-950 dark:text-navy-300 font-bold"
-            : "hover:bg-muted dark:hover:bg-muted"
+            ? "bg-primary/15 text-primary/90 dark:bg-sky-950 dark:text-sky-300 font-bold"
+            : "hover:bg-muted dark:hover:bg-slate-700/60 dark:text-slate-200"
         }`}
         title="Bold (Ctrl+B)"
       >
@@ -668,12 +945,19 @@ export function TableFloatingFormatToolbar() {
           ------------------------------------------------------------------ */}
       <button
         type="button"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => execFormat("italic")}
-        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded transition-colors ${
+        onMouseDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          execFormat("italic");
+        }}
+        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded transition-colors cursor-pointer ${
           isItalic
-            ? "bg-primary/15 text-primary/90 dark:bg-navy-950 dark:text-navy-300 italic"
-            : "hover:bg-muted dark:hover:bg-muted"
+            ? "bg-primary/15 text-primary/90 dark:bg-sky-950 dark:text-sky-300 italic"
+            : "hover:bg-muted dark:hover:bg-slate-700/60 dark:text-slate-200"
         }`}
         title="Italic (Ctrl+I)"
       >
@@ -685,12 +969,19 @@ export function TableFloatingFormatToolbar() {
           ------------------------------------------------------------------ */}
       <button
         type="button"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => execFormat("underline")}
-        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded transition-colors ${
+        onMouseDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          execFormat("underline");
+        }}
+        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded transition-colors cursor-pointer ${
           isUnderline
-            ? "bg-primary/15 text-primary/90 dark:bg-navy-950 dark:text-navy-300 underline"
-            : "hover:bg-muted dark:hover:bg-muted"
+            ? "bg-primary/15 text-primary/90 dark:bg-sky-950 dark:text-sky-300 underline"
+            : "hover:bg-muted dark:hover:bg-slate-700/60 dark:text-slate-200"
         }`}
         title="Underline (Ctrl+U)"
       >
@@ -702,12 +993,19 @@ export function TableFloatingFormatToolbar() {
           ------------------------------------------------------------------ */}
       <button
         type="button"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => execFormat("strikeThrough")}
-        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded transition-colors ${
+        onMouseDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          execFormat("strikeThrough");
+        }}
+        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded transition-colors cursor-pointer ${
           isStrike
-            ? "bg-primary/15 text-primary/90 dark:bg-navy-950 dark:text-navy-300"
-            : "hover:bg-muted dark:hover:bg-muted"
+            ? "bg-primary/15 text-primary/90 dark:bg-sky-950 dark:text-sky-300"
+            : "hover:bg-muted dark:hover:bg-slate-700/60 dark:text-slate-200"
         }`}
         title="Strikethrough"
       >
@@ -715,16 +1013,23 @@ export function TableFloatingFormatToolbar() {
       </button>
 
       {/* Vertical Divider */}
-      <div className="h-4 w-px bg-secondary dark:bg-secondary-foreground mx-0.5 shrink-0" />
+      <div className="h-4 w-px bg-secondary dark:bg-slate-700 mx-0.5 shrink-0" />
 
       {/* ------------------------------------------------------------------
           8. TEXT ALIGNMENT (Left, Center, Right)
           ------------------------------------------------------------------ */}
       <button
         type="button"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => execFormat("justifyLeft")}
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-muted dark:hover:bg-muted"
+        onMouseDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          execFormat("justifyLeft");
+        }}
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-muted dark:hover:bg-slate-700/60 dark:text-slate-200 cursor-pointer"
         title="Align Left"
       >
         <AlignLeft className="h-3.5 w-3.5" />
@@ -732,9 +1037,16 @@ export function TableFloatingFormatToolbar() {
 
       <button
         type="button"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => execFormat("justifyCenter")}
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-muted dark:hover:bg-muted"
+        onMouseDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          execFormat("justifyCenter");
+        }}
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-muted dark:hover:bg-slate-700/60 dark:text-slate-200 cursor-pointer"
         title="Align Center"
       >
         <AlignCenter className="h-3.5 w-3.5" />
@@ -742,9 +1054,16 @@ export function TableFloatingFormatToolbar() {
 
       <button
         type="button"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => execFormat("justifyRight")}
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-muted dark:hover:bg-muted"
+        onMouseDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          execFormat("justifyRight");
+        }}
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-muted dark:hover:bg-slate-700/60 dark:text-slate-200 cursor-pointer"
         title="Align Right"
       >
         <AlignRight className="h-3.5 w-3.5" />
@@ -755,9 +1074,16 @@ export function TableFloatingFormatToolbar() {
           ------------------------------------------------------------------ */}
       <button
         type="button"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => execFormat("outdent")}
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-muted dark:hover:bg-muted"
+        onMouseDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          execFormat("outdent");
+        }}
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-muted dark:hover:bg-slate-700/60 dark:text-slate-200 cursor-pointer"
         title="Decrease Indent"
       >
         <Outdent className="h-3.5 w-3.5" />
@@ -765,56 +1091,101 @@ export function TableFloatingFormatToolbar() {
 
       <button
         type="button"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => execFormat("indent")}
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-muted dark:hover:bg-muted"
+        onMouseDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          execFormat("indent");
+        }}
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-muted dark:hover:bg-slate-700/60 dark:text-slate-200 cursor-pointer"
         title="Increase Indent"
       >
         <Indent className="h-3.5 w-3.5" />
       </button>
 
       {/* Vertical Divider */}
-      <div className="h-4 w-px bg-secondary dark:bg-secondary-foreground mx-0.5 shrink-0" />
+      <div className="h-4 w-px bg-secondary dark:bg-slate-700 mx-0.5 shrink-0" />
 
       {/* ------------------------------------------------------------------
-          9. TEXT FOREGROUND COLOR DROPDOWN
+          9. TEXT FOREGROUND COLOR DROPDOWN (Word Style with Active Indicator)
           ------------------------------------------------------------------ */}
       <div className="relative shrink-0">
         <button
           type="button"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
+          onMouseDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
             const next = !textColorOpen;
             closeAllSubmenus();
             setTextColorOpen(next);
           }}
-          className="flex h-7 items-center gap-0.5 rounded px-1 hover:bg-muted dark:hover:bg-muted shrink-0"
+          className="flex h-7 items-center gap-0.5 rounded px-1.5 hover:bg-muted dark:hover:bg-slate-700/60 shrink-0 cursor-pointer"
           title="Text Color"
         >
-          <Baseline className="h-3.5 w-3.5 text-primary dark:text-primary" />
-          <ChevronDown className="h-2.5 w-2.5 text-muted-foreground" />
+          <div className="flex flex-col items-center justify-center">
+            <Baseline className="h-3.5 w-3.5 text-foreground dark:text-slate-200" />
+            <div
+              className="h-[2.5px] w-3.5 rounded-full mt-0.5 transition-colors"
+              style={{ backgroundColor: activeTextColor || "#000000" }}
+            />
+          </div>
+          <ChevronDown className="h-2.5 w-2.5 text-muted-foreground dark:text-slate-400" />
         </button>
 
         {textColorOpen && (
-          <div className="absolute left-0 top-full mt-1 z-50 w-36 rounded-md border border-secondary bg-card p-1.5 shadow-lg dark:border-muted dark:bg-foreground space-y-1">
-            <div className="text-9px font-bold uppercase tracking-wider text-muted-foreground px-1">
+          <div className="absolute left-0 top-full mt-1 z-50 w-44 rounded-md border border-border bg-card p-1.5 shadow-lg dark:border-slate-700 dark:bg-[#1e293b] dark:text-slate-100 space-y-1">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground dark:text-slate-300 px-1 py-0.5">
               Text Color
             </div>
             {TEXT_COLORS.map((c) => (
               <button
                 key={c.color}
                 type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => applyTextColor(c.color)}
-                className="w-full text-left flex items-center gap-2 px-2 py-1 rounded hover:bg-muted dark:hover:bg-muted text-xs"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  applyTextColor(c.color);
+                }}
+                className="w-full text-left flex items-center gap-2 px-2 py-1 rounded hover:bg-muted dark:hover:bg-slate-700/60 text-xs text-foreground dark:text-slate-100 cursor-pointer transition-colors"
               >
                 <div
-                  className="h-3 w-3 rounded-full border border-border shrink-0"
+                  className="h-3.5 w-3.5 rounded-full border border-border/80 dark:border-slate-500 shrink-0 shadow-xs"
                   style={{ backgroundColor: c.color }}
                 />
                 <span className="truncate">{c.label}</span>
               </button>
             ))}
+
+            <div className="border-t border-border/60 dark:border-slate-700 my-1 pt-1">
+              <label
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                className="w-full text-left flex items-center gap-2 px-2 py-1 rounded hover:bg-muted dark:hover:bg-slate-700/60 text-xs text-foreground dark:text-slate-100 cursor-pointer transition-colors"
+              >
+                <input
+                  type="color"
+                  className="h-4 w-4 rounded border-0 p-0 cursor-pointer bg-transparent shrink-0"
+                  defaultValue={activeTextColor || "#2563eb"}
+                  onChange={(e) => {
+                    applyTextColor(e.target.value);
+                  }}
+                />
+                <span className="truncate">Custom Color...</span>
+              </label>
+            </div>
           </div>
         )}
       </div>
@@ -825,34 +1196,46 @@ export function TableFloatingFormatToolbar() {
       <div className="relative shrink-0">
         <button
           type="button"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
+          onMouseDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
             const next = !highlightOpen;
             closeAllSubmenus();
             setHighlightOpen(next);
           }}
-          className="flex h-7 items-center gap-0.5 rounded px-1 hover:bg-muted dark:hover:bg-muted shrink-0"
+          className="flex h-7 items-center gap-0.5 rounded px-1.5 hover:bg-muted dark:hover:bg-slate-700/60 shrink-0 cursor-pointer"
           title="Highlight Color"
         >
-          <Highlighter className="h-3.5 w-3.5 text-warning-500" />
-          <ChevronDown className="h-2.5 w-2.5 text-muted-foreground" />
+          <Highlighter className="h-3.5 w-3.5 text-warning-500 dark:text-amber-400" />
+          <ChevronDown className="h-2.5 w-2.5 text-muted-foreground dark:text-slate-400" />
         </button>
 
         {highlightOpen && (
-          <div className="absolute left-0 top-full mt-1 z-50 w-36 rounded-md border border-secondary bg-card p-1.5 shadow-lg dark:border-muted dark:bg-foreground space-y-1">
-            <div className="text-9px font-bold uppercase tracking-wider text-muted-foreground px-1">
+          <div className="absolute left-0 top-full mt-1 z-50 w-40 rounded-md border border-border bg-card p-1.5 shadow-lg dark:border-slate-700 dark:bg-[#1e293b] dark:text-slate-100 space-y-1">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground dark:text-slate-300 px-1 py-0.5">
               Highlight Color
             </div>
             {HIGHLIGHT_COLORS.map((c) => (
               <button
                 key={c.label}
                 type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => applyHighlightColor(c.color)}
-                className="w-full text-left flex items-center gap-2 px-2 py-1 rounded hover:bg-muted dark:hover:bg-muted text-xs"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  applyHighlightColor(c.color);
+                }}
+                className="w-full text-left flex items-center gap-2 px-2 py-1 rounded hover:bg-muted dark:hover:bg-slate-700/60 text-xs text-foreground dark:text-slate-100 cursor-pointer transition-colors"
               >
                 <div
-                  className="h-3 w-3 rounded border border-border shrink-0"
+                  className="h-3.5 w-3.5 rounded border border-border/80 dark:border-slate-500 shrink-0 shadow-xs"
                   style={{ backgroundColor: c.color }}
                 />
                 <span className="truncate">{c.label}</span>
@@ -867,9 +1250,16 @@ export function TableFloatingFormatToolbar() {
           ------------------------------------------------------------------ */}
       <button
         type="button"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => execFormat("removeFormat")}
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-muted dark:hover:bg-muted text-muted-foreground"
+        onMouseDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          execFormat("removeFormat");
+        }}
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded hover:bg-muted dark:hover:bg-slate-700/60 text-muted-foreground dark:text-slate-300 cursor-pointer"
         title="Clear Formatting"
       >
         <RemoveFormatting className="h-3.5 w-3.5" />
