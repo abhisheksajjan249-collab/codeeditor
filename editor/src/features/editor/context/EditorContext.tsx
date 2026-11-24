@@ -526,6 +526,13 @@ export interface EditorContextType {
 export const EditorContext =
   createContext<EditorContextType | null>(null);
 
+function cleanLegacyFontTags(html: string): string {
+  if (!html || !html.includes("<font")) return html;
+  return html
+    .replace(/<font\b[^>]*size=["']?7["']?[^>]*>(.*?)<\/font>/gis, "$1")
+    .replace(/<font\b[^>]*>(.*?)<\/font>/gis, "$1");
+}
+
 export function EditorProvider({
   children,
 }: {
@@ -1002,6 +1009,12 @@ export function EditorProvider({
     const cleanSize = String(size).replace(/pt$/i, "").trim();
     const sizePt = `${cleanSize}pt`;
 
+    // Ensure pre-change state is captured in history before modifying DOM
+    const pageId = startPageEl.getAttribute("data-page-id") || "";
+    if (pageId && docModel) {
+      recordSnapshot(pageId, startPageEl.innerHTML, undefined, "Before Format");
+    }
+
     // Collapsed selection on single page
     if (fullRange.collapsed) {
       const span = document.createElement("span");
@@ -1022,35 +1035,43 @@ export function EditorProvider({
     preserveSelectionRef.current = true;
     const pagesToFormat = getPagesInSelection(startPageEl, endPageEl);
 
-    pagesToFormat.forEach((pEl) => {
-      const subRange = createPageSubRange(pEl, fullRange, startPageEl!, endPageEl!);
-      sel.removeAllRanges();
-      sel.addRange(subRange);
+    // Mute intermediate snapshot capture during execCommand so intermediate <font size="7"> (36pt) is never recorded in undo history
+    isUndoingRedoingRef.current = true;
+    try {
+      pagesToFormat.forEach((pEl) => {
+        const subRange = createPageSubRange(pEl, fullRange, startPageEl!, endPageEl!);
+        sel.removeAllRanges();
+        sel.addRange(subRange);
 
-      document.execCommand("styleWithCSS", false, "false");
-      document.execCommand("fontSize", false, "7");
+        document.execCommand("styleWithCSS", false, "false");
+        document.execCommand("fontSize", false, "7");
 
-      const fontElements = Array.from(
-        pEl.querySelectorAll<HTMLElement>('font[size="7"], span[style*="xxx-large"]')
-      );
-      if (fontElements.length > 0) {
-        fontElements.forEach((el) => {
-          if (el.tagName === "FONT") {
-            const span = document.createElement("span");
-            span.style.fontSize = sizePt;
-            while (el.firstChild) {
-              span.appendChild(el.firstChild);
+        const fontElements = Array.from(
+          pEl.querySelectorAll<HTMLElement>('font[size="7"], font[size], span[style*="xxx-large"]')
+        );
+        if (fontElements.length > 0) {
+          fontElements.forEach((el) => {
+            if (el.tagName === "FONT") {
+              const span = document.createElement("span");
+              span.style.fontSize = sizePt;
+              while (el.firstChild) {
+                span.appendChild(el.firstChild);
+              }
+              span.querySelectorAll<HTMLElement>("span[style*='font-size']").forEach((inner) => {
+                inner.style.fontSize = "";
+              });
+              el.parentNode?.replaceChild(span, el);
+            } else {
+              el.style.fontSize = sizePt;
             }
-            span.querySelectorAll<HTMLElement>("span[style*='font-size']").forEach((inner) => {
-              inner.style.fontSize = "";
-            });
-            el.parentNode?.replaceChild(span, el);
-          } else {
-            el.style.fontSize = sizePt;
-          }
-        });
-      }
+          });
+        }
+      });
+    } finally {
+      isUndoingRedoingRef.current = false;
+    }
 
+    pagesToFormat.forEach((pEl) => {
       pEl.dispatchEvent(new Event("input", { bubbles: true }));
     });
 
@@ -1063,7 +1084,6 @@ export function EditorProvider({
           docModel.setPageHtml(pid, p.innerHTML);
         }
       });
-      const pageId = startPageEl.getAttribute("data-page-id") || "";
       if (pageId) {
         recordSnapshot(pageId, startPageEl.innerHTML, undefined, `Font Size: ${sizePt}`);
       }
@@ -1106,6 +1126,11 @@ export function EditorProvider({
 
     const fontCss = `${font}, Calibri, sans-serif`;
 
+    const pageId = startPageEl.getAttribute("data-page-id") || "";
+    if (pageId && docModel) {
+      recordSnapshot(pageId, startPageEl.innerHTML, undefined, "Before Format");
+    }
+
     if (fullRange.collapsed) {
       const span = document.createElement("span");
       span.style.fontFamily = fontCss;
@@ -1125,27 +1150,34 @@ export function EditorProvider({
     preserveSelectionRef.current = true;
     const pagesToFormat = getPagesInSelection(startPageEl, endPageEl);
 
+    isUndoingRedoingRef.current = true;
+    try {
+      pagesToFormat.forEach((pEl) => {
+        const subRange = createPageSubRange(pEl, fullRange, startPageEl!, endPageEl!);
+        sel.removeAllRanges();
+        sel.addRange(subRange);
+
+        document.execCommand("fontName", false, font);
+
+        const fontElements = Array.from(
+          pEl.querySelectorAll<HTMLElement>(`font[face="${font}"], font[face*="${font}"]`)
+        );
+        if (fontElements.length > 0) {
+          fontElements.forEach((el) => {
+            const span = document.createElement("span");
+            span.style.fontFamily = fontCss;
+            while (el.firstChild) {
+              span.appendChild(el.firstChild);
+            }
+            el.parentNode?.replaceChild(span, el);
+          });
+        }
+      });
+    } finally {
+      isUndoingRedoingRef.current = false;
+    }
+
     pagesToFormat.forEach((pEl) => {
-      const subRange = createPageSubRange(pEl, fullRange, startPageEl!, endPageEl!);
-      sel.removeAllRanges();
-      sel.addRange(subRange);
-
-      document.execCommand("fontName", false, font);
-
-      const fontElements = Array.from(
-        pEl.querySelectorAll<HTMLElement>(`font[face="${font}"], font[face*="${font}"]`)
-      );
-      if (fontElements.length > 0) {
-        fontElements.forEach((el) => {
-          const span = document.createElement("span");
-          span.style.fontFamily = fontCss;
-          while (el.firstChild) {
-            span.appendChild(el.firstChild);
-          }
-          el.parentNode?.replaceChild(span, el);
-        });
-      }
-
       pEl.dispatchEvent(new Event("input", { bubbles: true }));
     });
 
@@ -2331,8 +2363,9 @@ export function EditorProvider({
         const pageNode = document.querySelector<HTMLDivElement>(
           `[contenteditable="true"][data-page-id="${pId}"]`
         );
-        if (pageNode && pageNode.innerHTML !== pHtml) {
-          pageNode.innerHTML = pHtml;
+        const sanitizedHtml = cleanLegacyFontTags(pHtml);
+        if (pageNode && pageNode.innerHTML !== sanitizedHtml) {
+          pageNode.innerHTML = sanitizedHtml;
         }
       });
       if (docModel.activePage !== snapshot.pageId) {
@@ -2350,12 +2383,13 @@ export function EditorProvider({
         }
       }
 
+      const cleanHtml = cleanLegacyFontTags(snapshot.html || "<p><br></p>");
       if (el) {
-        el.innerHTML = snapshot.html || "<p><br></p>";
+        el.innerHTML = cleanHtml;
       }
 
       if (docModel) {
-        docModel.setPageHtml(snapshot.pageId, snapshot.html || "<p><br></p>");
+        docModel.setPageHtml(snapshot.pageId, cleanHtml);
         if (docModel.activePage !== snapshot.pageId) {
           docModel.setActivePage(snapshot.pageId);
         }
@@ -2467,8 +2501,9 @@ export function EditorProvider({
         const pageNode = document.querySelector<HTMLDivElement>(
           `[contenteditable="true"][data-page-id="${pId}"]`
         );
-        if (pageNode && pageNode.innerHTML !== pHtml) {
-          pageNode.innerHTML = pHtml;
+        const sanitizedHtml = cleanLegacyFontTags(pHtml);
+        if (pageNode && pageNode.innerHTML !== sanitizedHtml) {
+          pageNode.innerHTML = sanitizedHtml;
         }
       });
       if (docModel.activePage !== snapshot.pageId) {
@@ -2486,12 +2521,13 @@ export function EditorProvider({
         }
       }
 
+      const cleanHtml = cleanLegacyFontTags(snapshot.html || "<p><br></p>");
       if (el) {
-        el.innerHTML = snapshot.html || "<p><br></p>";
+        el.innerHTML = cleanHtml;
       }
 
       if (docModel) {
-        docModel.setPageHtml(snapshot.pageId, snapshot.html || "<p><br></p>");
+        docModel.setPageHtml(snapshot.pageId, cleanHtml);
         if (docModel.activePage !== snapshot.pageId) {
           docModel.setActivePage(snapshot.pageId);
         }

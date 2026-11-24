@@ -548,6 +548,60 @@ function storeOptionalDocumentSnapshot(doc: DocumentModel): void {
   }
 }
 
+function clearOldSnapshots(): void {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith("editor_snapshot.")) {
+        localStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function persistActiveDocument(doc: DocumentModel): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(doc));
+  } catch {
+    clearOldSnapshots();
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(doc));
+    } catch {
+      try {
+        localStorage.removeItem(SAVED_DOCS_KEY);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(doc));
+      } catch (err) {
+        console.warn("Storage quota exceeded: unable to cache active document to localStorage.", err);
+      }
+    }
+  }
+}
+
+function persistSavedDocuments(docs: DocumentModel[]): void {
+  let list = [...docs];
+  while (list.length > 0) {
+    try {
+      localStorage.setItem(SAVED_DOCS_KEY, JSON.stringify(list));
+      return;
+    } catch {
+      clearOldSnapshots();
+      if (list.length > 1) {
+        list.pop();
+      } else {
+        break;
+      }
+    }
+  }
+}
+
+function persistDocumentStorage(activeDoc: DocumentModel, savedDocs: DocumentModel[]): void {
+  clearOldSnapshots();
+  persistActiveDocument(activeDoc);
+  persistSavedDocuments(savedDocs);
+}
+
 /* ============================================================
    Context
 ============================================================ */
@@ -1185,16 +1239,10 @@ export function DocumentModelProvider({
         };
 
         try {
-          // 1. Save active document
-          localStorage.setItem(
-            STORAGE_KEY,
-            JSON.stringify(saved)
-          );
-
-          // 2. Snapshot
+          // 1. Snapshot
           storeOptionalDocumentSnapshot(saved);
 
-          // 3. Update saved documents list without duplicates
+          // 2. Update saved documents list without duplicates
           const existingSaved = getStoredSavedDocuments();
           const docIndex = existingSaved.findIndex((d) => d.id === saved.id);
           let nextSaved: DocumentModel[];
@@ -1209,10 +1257,8 @@ export function DocumentModelProvider({
           }
           nextSaved = nextSaved.slice(0, MAX_DOCUMENTS);
 
-          localStorage.setItem(
-            SAVED_DOCS_KEY,
-            JSON.stringify(nextSaved)
-          );
+          // 3. Persist active document and saved documents safely
+          persistDocumentStorage(saved, nextSaved);
           setSavedDocuments(nextSaved);
 
           // 4. Update history without duplicate IDs
@@ -1264,11 +1310,6 @@ export function DocumentModelProvider({
         };
 
         try {
-          localStorage.setItem(
-            STORAGE_KEY,
-            JSON.stringify(saved)
-          );
-
           storeOptionalDocumentSnapshot(saved);
 
           const existingSaved = getStoredSavedDocuments();
@@ -1294,10 +1335,7 @@ export function DocumentModelProvider({
           }
           nextSaved = nextSaved.slice(0, MAX_DOCUMENTS);
 
-          localStorage.setItem(
-            SAVED_DOCS_KEY,
-            JSON.stringify(nextSaved)
-          );
+          persistDocumentStorage(saved, nextSaved);
           setSavedDocuments(nextSaved);
 
           const historyItems = getInitialHistory().filter((h) => h.id !== saved.id);
@@ -1360,14 +1398,13 @@ export function DocumentModelProvider({
 
         if (target) {
           const normalizedTarget = normalizeDoc(target);
-          localStorage.setItem(SAVED_DOCS_KEY, JSON.stringify(nextSaved));
+          persistDocumentStorage(normalizedTarget, nextSaved);
           setSavedDocuments(nextSaved);
           setActivePage(normalizedTarget.pages[0]?.id ?? null);
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(normalizedTarget));
           return normalizedTarget;
         }
 
-        localStorage.setItem(SAVED_DOCS_KEY, JSON.stringify(nextSaved));
+        persistSavedDocuments(nextSaved);
         setSavedDocuments(nextSaved);
       } catch {
         // ignore
@@ -1455,9 +1492,8 @@ export function DocumentModelProvider({
         // 3. Prepend fresh document to the document list
         const nextSaved = [fresh, ...prunedList].slice(0, MAX_DOCUMENTS);
 
-        localStorage.setItem(SAVED_DOCS_KEY, JSON.stringify(nextSaved));
+        persistDocumentStorage(fresh, nextSaved);
         setSavedDocuments(nextSaved);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
       } catch {
         // ignore
       }
@@ -1585,27 +1621,6 @@ export function DocumentModelProvider({
       }
       const nextSaved = [freshDoc, ...retained];
 
-      const oldSaved = localStorage.getItem(SAVED_DOCS_KEY);
-      const oldActive = localStorage.getItem(STORAGE_KEY);
-      try {
-        localStorage.setItem(SAVED_DOCS_KEY, JSON.stringify(nextSaved));
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(freshDoc));
-      } catch (error) {
-        try {
-          if (oldSaved === null) localStorage.removeItem(SAVED_DOCS_KEY);
-          else localStorage.setItem(SAVED_DOCS_KEY, oldSaved);
-          if (oldActive === null) localStorage.removeItem(STORAGE_KEY);
-          else localStorage.setItem(STORAGE_KEY, oldActive);
-        } catch (rollbackError) {
-          console.error("Could not roll back an incomplete document import:", rollbackError);
-        }
-        throw new Error("The imported document could not be saved. Your current document was kept unchanged.", { cause: error });
-      }
-
-      setModel(freshDoc);
-      setSavedDocuments(nextSaved);
-      setActivePage(freshDoc.pages[0]?.id ?? null);
-
       const retainedIds = new Set(retained.map((doc) => doc.id));
       const prunedIds = new Set(uniqueList.filter((doc) => !retainedIds.has(doc.id)).map((doc) => doc.id));
       for (let index = localStorage.length - 1; index >= 0; index -= 1) {
@@ -1614,6 +1629,13 @@ export function DocumentModelProvider({
           localStorage.removeItem(key);
         }
       }
+
+      // Safely persist active document and saved documents list without failing upload on storage quota limits
+      persistDocumentStorage(freshDoc, nextSaved);
+
+      setModel(freshDoc);
+      setSavedDocuments(nextSaved);
+      setActivePage(freshDoc.pages[0]?.id ?? null);
       const latest = getInitialHistory().filter((entry) => !prunedIds.has(entry.id) && entry.id !== freshDoc.id);
       latest.unshift({ id: freshDoc.id, title: freshDoc.title, savedAt: freshDoc.savedAt! });
       const nextHistory = latest.slice(0, 50);
@@ -1639,7 +1661,7 @@ export function DocumentModelProvider({
       try {
         const savedList = getStoredSavedDocuments();
         const nextSaved = savedList.filter((d) => d.id !== documentId);
-        localStorage.setItem(SAVED_DOCS_KEY, JSON.stringify(nextSaved));
+        persistSavedDocuments(nextSaved);
         setSavedDocuments(nextSaved);
 
         // Remove snapshots
@@ -1652,7 +1674,11 @@ export function DocumentModelProvider({
 
         // Clean from history
         const nextHistory = getInitialHistory().filter((h) => h.id !== documentId);
-        localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory));
+        try {
+          localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory));
+        } catch {
+          // ignore
+        }
         setHistory(nextHistory);
 
         // If the deleted document is currently active
@@ -1661,14 +1687,13 @@ export function DocumentModelProvider({
             if (nextSaved.length > 0) {
               const nextDoc = nextSaved[0];
               setActivePage(nextDoc.pages[0]?.id ?? null);
-              localStorage.setItem(STORAGE_KEY, JSON.stringify(nextDoc));
+              persistActiveDocument(nextDoc);
               return nextDoc;
             } else {
               const fresh = createEmptyDocument();
               setActivePage(fresh.pages[0]?.id ?? null);
-              localStorage.setItem(SAVED_DOCS_KEY, JSON.stringify([fresh]));
+              persistDocumentStorage(fresh, [fresh]);
               setSavedDocuments([fresh]);
-              localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
               return fresh;
             }
           }

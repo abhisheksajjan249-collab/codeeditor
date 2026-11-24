@@ -181,13 +181,12 @@ export default function Workspace() {
     };
   }, [activePage, setActivePage]);
 
-  // Close table context menu when navigating pages
+  // Close table context menu if table is detached from DOM
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setTableContextMenu((prev: TableContextMenuState) => (prev.open ? { ...prev, open: false } : prev));
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [activePage]);
+    if (tableContextMenu.open && tableContextMenu.table && !tableContextMenu.table.isConnected) {
+      setTableContextMenu((prev: TableContextMenuState) => ({ ...prev, open: false }));
+    }
+  }, [tableContextMenu.open, tableContextMenu.table]);
 
   // Native contextmenu detection specifically for table cells (td, th)
   useEffect(() => {
@@ -200,39 +199,37 @@ export default function Workspace() {
       const table = cell?.closest("table") as HTMLTableElement | null;
 
       if (cell && table) {
+        // 1. Prevent browser's default context menu
+        e.preventDefault();
+
+        // 2. Update active table and active page
+        setActiveTable(table);
         const pageSection = table.closest("section[data-page-id]");
-        if (pageSection) {
-          // 1. Prevent browser's default context menu
-          e.preventDefault();
-
-          // 2. Update active table and active page
-          setActiveTable(table);
-          const pageId = pageSection.getAttribute("data-page-id");
-          if (pageId && activePage !== pageId) {
-            setActivePage(pageId);
-          }
-
-          // 3. Preserve text selection range if inside cell
-          let savedRange: Range | null = null;
-          const sel = window.getSelection();
-          if (sel && sel.rangeCount > 0) {
-            const r = sel.getRangeAt(0);
-            if (cell.contains(r.commonAncestorContainer)) {
-              savedRange = r.cloneRange();
-            }
-          }
-
-          // 4. Open table context menu at pointer position
-          setTableContextMenu({
-            open: true,
-            x: e.clientX,
-            y: e.clientY,
-            table,
-            cell,
-            savedRange,
-          });
-          return;
+        const pageId = pageSection?.getAttribute("data-page-id") || table.closest<HTMLElement>('[contenteditable="true"]')?.getAttribute("data-page-id");
+        if (pageId && activePage !== pageId) {
+          setActivePage(pageId);
         }
+
+        // 3. Preserve text selection range if inside cell
+        let savedRange: Range | null = null;
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount > 0) {
+          const r = sel.getRangeAt(0);
+          if (cell.contains(r.commonAncestorContainer)) {
+            savedRange = r.cloneRange();
+          }
+        }
+
+        // 4. Open table context menu at pointer position
+        setTableContextMenu({
+          open: true,
+          x: e.clientX,
+          y: e.clientY,
+          table,
+          cell,
+          savedRange,
+        });
+        return;
       }
 
       // If clicked outside a table cell, close any open table context menu and leave default behavior
@@ -627,13 +624,21 @@ function isCursorAtStart(container: HTMLElement): boolean {
  * so that live interactive DOM is never baked into static page HTML.
  */
 export function cleanChartMountsForHtml(html: string): string {
+  if (!html) return html;
+
+  // Clean any temporary browser execCommand font tags so intermediate sizing (such as 36pt font size 7) is never persisted
+  if (html.includes("<font")) {
+    html = html
+      .replace(/<font\b[^>]*size=["']?7["']?[^>]*>(.*?)<\/font>/gis, "$1")
+      .replace(/<font\b[^>]*>(.*?)<\/font>/gis, "$1");
+  }
+
   if (
-    !html ||
-    (!html.includes("editor-chart-mount") &&
-      !html.includes("editor-smartart-mount") &&
-      !html.includes("editor-picture-mount") &&
-      !html.includes("editor-icon-mount") &&
-      !html.includes("editor-shape-mount"))
+    !html.includes("editor-chart-mount") &&
+    !html.includes("editor-smartart-mount") &&
+    !html.includes("editor-picture-mount") &&
+    !html.includes("editor-icon-mount") &&
+    !html.includes("editor-shape-mount")
   )
     return html;
   try {
@@ -920,8 +925,9 @@ function setColumnWidthAcrossRows(table: HTMLTableElement, targetColIdx: number,
       const span = c.colSpan || 1;
       if (col === targetColIdx && span === 1) {
         c.style.width = `${newWidth}px`;
-        c.style.minWidth = `${newWidth}px`;
-        c.style.maxWidth = "";
+        c.style.maxWidth = `${newWidth}px`;
+        c.style.minWidth = "0px";
+        c.style.boxSizing = "border-box";
         break;
       }
       col += span;
@@ -2641,6 +2647,10 @@ function DocumentPage({
           [&_ol]:my-3
           [&_ol]:list-decimal
           [&_ol]:pl-6
+
+          [&_font]:text-inherit
+          [&_font[size]]:text-inherit
+          [&_font[size='7']]:text-inherit
 
           [&_table]:my-4
           [&_table]:box-border

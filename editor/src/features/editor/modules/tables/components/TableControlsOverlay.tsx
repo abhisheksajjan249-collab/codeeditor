@@ -169,7 +169,12 @@ export function TableControlsOverlay({
       table.setAttribute("data-table-layout", layoutMode);
     }
 
-    if (layoutMode === "window") {
+    if (table.style.width && table.style.width.endsWith("px") && layoutMode !== "fixed") {
+      layoutMode = "fixed";
+      table.setAttribute("data-table-layout", "fixed");
+    }
+
+    if (layoutMode === "window" && !isResizing) {
       setInlineStyleIfChanged(table, "width", "100%");
       setInlineStyleIfChanged(table, "table-layout", "fixed");
       const columnCount = Math.max(
@@ -178,6 +183,13 @@ export function TableControlsOverlay({
         ),
         1
       );
+      const colgroup = table.querySelector("colgroup");
+      if (colgroup) {
+        const cols = Array.from(colgroup.querySelectorAll("col"));
+        cols.forEach((col) => {
+          setInlineStyleIfChanged(col, "width", `${(100 / columnCount).toFixed(4)}%`);
+        });
+      }
       Array.from(table.rows).forEach((row) => {
         Array.from(row.cells).forEach((cell) => {
           const span = Math.max(1, cell.colSpan);
@@ -367,16 +379,26 @@ export function TableControlsOverlay({
    * that tables shrink cleanly without resisting, jumping, or expanding horizontally.
    * ------------------------------------------------------------------------- */
   const applyColumnWidthsToTable = (tbl: HTMLTableElement, colWidths: number[]) => {
-    // 1. Update colgroup if present
-    const colgroup = tbl.querySelector("colgroup");
-    if (colgroup) {
-      const cols = Array.from(colgroup.querySelectorAll("col"));
-      cols.forEach((col, idx) => {
-        if (colWidths[idx] !== undefined) {
-          col.style.width = `${colWidths[idx]}px`;
-        }
-      });
+    // 1. Maintain and sync colgroup
+    let colgroup = tbl.querySelector("colgroup");
+    if (!colgroup) {
+      colgroup = document.createElement("colgroup");
+      tbl.insertBefore(colgroup, tbl.firstChild);
     }
+    while (colgroup.children.length < colWidths.length) {
+      colgroup.appendChild(document.createElement("col"));
+    }
+    while (colgroup.children.length > colWidths.length) {
+      colgroup.lastChild?.remove();
+    }
+    const cols = Array.from(colgroup.querySelectorAll("col"));
+    cols.forEach((col, idx) => {
+      if (colWidths[idx] !== undefined) {
+        col.style.width = `${colWidths[idx]}px`;
+        col.style.minWidth = "0px";
+        col.style.boxSizing = "border-box";
+      }
+    });
 
     // 2. Update each cell across rows
     Array.from(tbl.rows).forEach((row) => {
@@ -406,7 +428,7 @@ export function TableControlsOverlay({
         cell.style.whiteSpace = "normal";
 
         // Remove rigid maxWidth on inner text elements so typed text wraps naturally
-        cell.querySelectorAll<HTMLElement>("p, span, div").forEach((node) => {
+        cell.querySelectorAll<HTMLElement>("p, span, div, b, strong, i, em, u, a").forEach((node) => {
           node.style.minWidth = "0px";
           node.style.maxWidth = "100%";
           node.style.boxSizing = "border-box";
@@ -552,7 +574,9 @@ export function TableControlsOverlay({
         const pageContainer = table.closest('[contenteditable="true"]') as HTMLElement | null;
         if (pageContainer) {
           pageContainer.dispatchEvent(new Event("input", { bubbles: true }));
-          const pageId = pageContainer.closest("section[data-page-id]")?.getAttribute("data-page-id");
+          const pageId =
+            (pageContainer.closest("section[data-page-id]") || pageContainer.closest("[data-page-id]"))?.getAttribute("data-page-id") ||
+            pageContainer.getAttribute("data-page-id");
           if (pageId && setPageHtml) {
             setPageHtml(pageId, pageContainer.innerHTML);
           }
@@ -661,7 +685,9 @@ export function TableControlsOverlay({
         const pageContainer = table.closest('[contenteditable="true"]') as HTMLElement | null;
         if (pageContainer) {
           pageContainer.dispatchEvent(new Event("input", { bubbles: true }));
-          const pageId = pageContainer.closest("section[data-page-id]")?.getAttribute("data-page-id");
+          const pageId =
+            (pageContainer.closest("section[data-page-id]") || pageContainer.closest("[data-page-id]"))?.getAttribute("data-page-id") ||
+            pageContainer.getAttribute("data-page-id");
           if (pageId && setPageHtml) {
             setPageHtml(pageId, pageContainer.innerHTML);
           }
@@ -784,7 +810,9 @@ export function TableControlsOverlay({
       const pageContainer = table.closest('[contenteditable="true"]') as HTMLElement | null;
       if (pageContainer) {
         pageContainer.dispatchEvent(new Event("input", { bubbles: true }));
-        const pageId = pageContainer.closest("section[data-page-id]")?.getAttribute("data-page-id");
+        const pageId =
+          (pageContainer.closest("section[data-page-id]") || pageContainer.closest("[data-page-id]"))?.getAttribute("data-page-id") ||
+          pageContainer.getAttribute("data-page-id");
         if (pageId && setPageHtml) {
           setPageHtml(pageId, pageContainer.innerHTML);
         }
@@ -901,7 +929,9 @@ export function TableControlsOverlay({
       const pageContainer = table.closest('[contenteditable="true"]') as HTMLElement | null;
       if (pageContainer) {
         pageContainer.dispatchEvent(new Event("input", { bubbles: true }));
-        const pageId = pageContainer.closest("section[data-page-id]")?.getAttribute("data-page-id");
+        const pageId =
+          (pageContainer.closest("section[data-page-id]") || pageContainer.closest("[data-page-id]"))?.getAttribute("data-page-id") ||
+          pageContainer.getAttribute("data-page-id");
         if (pageId && setPageHtml) {
           setPageHtml(pageId, pageContainer.innerHTML);
         }
@@ -1008,10 +1038,12 @@ export function TableControlsOverlay({
           maxAvailableHeight,
           Math.max(minTableHeight, Math.round(startTableHeight + deltaY))
         );
+        finalHeight = targetHeight;
         const newHeights = distributeProportionalHeights(targetHeight, startRowHeights, minRowHeight);
         applyRowHeightsToTable(table, newHeights);
       } else {
         // Clear rigid row height so rows dynamically wrap and expand to fit text
+        table.style.height = "";
         tableRows.forEach((r) => {
           r.style.height = "";
           Array.from(r.cells).forEach((c) => {
@@ -1021,12 +1053,12 @@ export function TableControlsOverlay({
       }
 
       const renderedRect = table.getBoundingClientRect();
-      const currentRenderedW = Math.round(renderedRect.width / scale);
       const currentRenderedH = Math.round(renderedRect.height / scale);
-      finalWidth = currentRenderedW;
-      finalHeight = currentRenderedH;
 
-      setResizeDimensions({ width: currentRenderedW, height: currentRenderedH });
+      setResizeDimensions({
+        width: targetWidth,
+        height: deltaY > 5 ? finalHeight : currentRenderedH,
+      });
       updatePosition();
     };
 
@@ -1058,6 +1090,7 @@ export function TableControlsOverlay({
         const finalHeights = distributeProportionalHeights(finalHeight, startRowHeights, minRowHeight);
         applyRowHeightsToTable(table, finalHeights);
       } else {
+        table.style.height = "";
         tableRows.forEach((r) => {
           r.style.height = "";
           Array.from(r.cells).forEach((c) => {
@@ -1076,7 +1109,9 @@ export function TableControlsOverlay({
       const pageContainer = table.closest('[contenteditable="true"]') as HTMLElement | null;
       if (pageContainer) {
         pageContainer.dispatchEvent(new Event("input", { bubbles: true }));
-        const pageId = pageContainer.closest("section[data-page-id]")?.getAttribute("data-page-id");
+        const pageId =
+          (pageContainer.closest("section[data-page-id]") || pageContainer.closest("[data-page-id]"))?.getAttribute("data-page-id") ||
+          pageContainer.getAttribute("data-page-id");
         if (pageId && setPageHtml) {
           setPageHtml(pageId, pageContainer.innerHTML);
         }
@@ -1170,8 +1205,8 @@ export function TableControlsOverlay({
 
       // Find which page section the pointer is currently over or closest to
       const allPageSections = Array.from(
-        document.querySelectorAll<HTMLElement>("section[data-page-id]")
-      );
+        document.querySelectorAll<HTMLElement>("section[data-page-id], [data-page-id]")
+      ).filter((sec) => !sec.parentElement?.closest("[data-page-id]"));
 
       let targetSection: HTMLElement | null = null;
       let minSectionDist = Infinity;
@@ -1350,20 +1385,41 @@ export function TableControlsOverlay({
       const targetContainer = targetInfo?.targetContainer || container;
       const targetNode = targetInfo?.targetNode || null;
       const insertAfter = targetInfo?.insertAfter || false;
-      const sourceContainer = table.parentElement as HTMLElement | null;
 
-      const blockChildren = Array.from(targetContainer.children).filter(
+      // Identify source container and page BEFORE moving table
+      const sourceEditable = (
+        table.closest<HTMLElement>('[data-editor-page][contenteditable="true"]') ||
+        table.closest<HTMLElement>('[contenteditable="true"]:not([data-hf-type])') ||
+        table.closest<HTMLElement>('[contenteditable="true"]') ||
+        container
+      ) as HTMLElement;
+      const sourcePageId =
+        sourceEditable?.closest("section[data-page-id]")?.getAttribute("data-page-id") ||
+        sourceEditable?.getAttribute("data-page-id");
+
+      // Identify target container and page
+      const destEditable = (
+        targetContainer.closest<HTMLElement>('[data-editor-page][contenteditable="true"]') ||
+        targetContainer.closest<HTMLElement>('[contenteditable="true"]:not([data-hf-type])') ||
+        targetContainer.closest<HTMLElement>('[contenteditable="true"]') ||
+        targetContainer
+      ) as HTMLElement;
+      const destPageId =
+        destEditable?.closest("section[data-page-id]")?.getAttribute("data-page-id") ||
+        destEditable?.getAttribute("data-page-id");
+
+      const blockChildren = Array.from(destEditable.children).filter(
         (child) => !child.hasAttribute("data-editor-ui") && child !== table
       );
 
       if (targetNode && targetNode !== table) {
         if (insertAfter) {
-          targetContainer.insertBefore(table, targetNode.nextSibling);
+          destEditable.insertBefore(table, targetNode.nextSibling);
         } else {
-          targetContainer.insertBefore(table, targetNode);
+          destEditable.insertBefore(table, targetNode);
         }
       } else if (!targetNode) {
-        targetContainer.appendChild(table);
+        destEditable.appendChild(table);
       }
 
       // Apply clamped horizontal position and update alignment tag
@@ -1372,14 +1428,14 @@ export function TableControlsOverlay({
       table.setAttribute("data-table-align", "custom");
 
       // Apply clamped vertical position:
-      const targetContainerRect = targetContainer.getBoundingClientRect();
-      const compStyle = window.getComputedStyle(targetContainer);
+      const destEditableRect = destEditable.getBoundingClientRect();
+      const compStyle = window.getComputedStyle(destEditable);
       const padTop = parseFloat(compStyle.paddingTop) || 0;
 
       if (!targetNode || blockChildren.length === 0) {
         table.style.marginTop = `${latestClampedMarginTop}px`;
       } else if (insertAfter && targetNode === blockChildren[blockChildren.length - 1]) {
-        const lastBlockBottom = (targetNode.getBoundingClientRect().bottom - targetContainerRect.top) / scale - padTop;
+        const lastBlockBottom = (targetNode.getBoundingClientRect().bottom - destEditableRect.top) / scale - padTop;
         const verticalGap = Math.max(0, Math.round(latestClampedMarginTop - lastBlockBottom));
         table.style.marginTop = `${verticalGap}px`;
       } else {
@@ -1389,26 +1445,23 @@ export function TableControlsOverlay({
       dragTargetRef.current = null;
 
       // Synchronize source and destination pages
-      if (sourceContainer && sourceContainer !== targetContainer) {
-        if (!sourceContainer.innerHTML.trim() || sourceContainer.innerHTML.trim() === "<br>") {
-          sourceContainer.innerHTML = "<p><br></p>";
+      if (sourceEditable && sourceEditable !== destEditable) {
+        if (!sourceEditable.innerHTML.trim() || sourceEditable.innerHTML.trim() === "<br>") {
+          sourceEditable.innerHTML = "<p><br></p>";
         }
-
-        const sourcePageId = sourceContainer.closest("section[data-page-id]")?.getAttribute("data-page-id");
-        const destPageId = targetContainer.closest("section[data-page-id]")?.getAttribute("data-page-id");
 
         if (sourcePageId && setPageHtml) {
-          setPageHtml(sourcePageId, sourceContainer.innerHTML);
+          setPageHtml(sourcePageId, sourceEditable.innerHTML);
         }
         if (destPageId && setPageHtml) {
-          setPageHtml(destPageId, targetContainer.innerHTML);
+          setPageHtml(destPageId, destEditable.innerHTML);
         }
         if (destPageId && setActivePage) {
           setActivePage(destPageId);
         }
 
-        sourceContainer.dispatchEvent(new Event("input", { bubbles: true }));
-        targetContainer.dispatchEvent(new Event("input", { bubbles: true }));
+        sourceEditable.dispatchEvent(new Event("input", { bubbles: true }));
+        destEditable.dispatchEvent(new Event("input", { bubbles: true }));
 
         // Activate table on destination page and focus first cell
         onActivateTable?.(table);
@@ -1417,12 +1470,12 @@ export function TableControlsOverlay({
         if (cell) {
           focusTableCellAtStart(cell);
         }
-      } else if (sourceContainer) {
-        const pageId = sourceContainer.closest("section[data-page-id]")?.getAttribute("data-page-id");
+      } else if (destEditable) {
+        const pageId = destPageId || sourcePageId;
         if (pageId && setPageHtml) {
-          setPageHtml(pageId, sourceContainer.innerHTML);
+          setPageHtml(pageId, destEditable.innerHTML);
         }
-        sourceContainer.dispatchEvent(new Event("input", { bubbles: true }));
+        destEditable.dispatchEvent(new Event("input", { bubbles: true }));
 
         onUpdate();
         onActivateTable?.(table);
@@ -1463,6 +1516,14 @@ export function TableControlsOverlay({
       1
     );
 
+    const colgroup = table.querySelector("colgroup");
+    if (colgroup) {
+      const cols = Array.from(colgroup.querySelectorAll("col"));
+      cols.forEach((col) => {
+        col.style.width = `${(100 / numCols).toFixed(4)}%`;
+      });
+    }
+
     Array.from(table.rows).forEach((row) => {
       Array.from(row.cells).forEach((cell) => {
         const span = Math.max(1, cell.colSpan);
@@ -1483,7 +1544,7 @@ export function TableControlsOverlay({
     const pageContainer = table.closest('[contenteditable="true"]') as HTMLElement | null;
     if (pageContainer) {
       pageContainer.dispatchEvent(new Event("input", { bubbles: true }));
-      const pageId = pageContainer.closest("section[data-page-id]")?.getAttribute("data-page-id");
+      const pageId = pageContainer.closest("section[data-page-id]")?.getAttribute("data-page-id") || pageContainer.getAttribute("data-page-id");
       if (pageId && setPageHtml) {
         setPageHtml(pageId, pageContainer.innerHTML);
       }
@@ -1496,6 +1557,14 @@ export function TableControlsOverlay({
     table.style.width = "auto";
     table.style.minWidth = "0px";
     table.style.maxWidth = "100%";
+
+    const colgroup = table.querySelector("colgroup");
+    if (colgroup) {
+      const cols = Array.from(colgroup.querySelectorAll("col"));
+      cols.forEach((col) => {
+        col.style.width = "";
+      });
+    }
 
     Array.from(table.rows).forEach((row) => {
       Array.from(row.cells).forEach((cell) => {
@@ -1515,7 +1584,7 @@ export function TableControlsOverlay({
     const pageContainer = table.closest('[contenteditable="true"]') as HTMLElement | null;
     if (pageContainer) {
       pageContainer.dispatchEvent(new Event("input", { bubbles: true }));
-      const pageId = pageContainer.closest("section[data-page-id]")?.getAttribute("data-page-id");
+      const pageId = pageContainer.closest("section[data-page-id]")?.getAttribute("data-page-id") || pageContainer.getAttribute("data-page-id");
       if (pageId && setPageHtml) {
         setPageHtml(pageId, pageContainer.innerHTML);
       }
@@ -1546,7 +1615,7 @@ export function TableControlsOverlay({
     const pageContainer = table.closest('[contenteditable="true"]') as HTMLElement | null;
     if (pageContainer) {
       pageContainer.dispatchEvent(new Event("input", { bubbles: true }));
-      const pageId = pageContainer.closest("section[data-page-id]")?.getAttribute("data-page-id");
+      const pageId = pageContainer.closest("section[data-page-id]")?.getAttribute("data-page-id") || pageContainer.getAttribute("data-page-id");
       if (pageId && setPageHtml) {
         setPageHtml(pageId, pageContainer.innerHTML);
       }

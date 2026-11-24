@@ -30,29 +30,30 @@ export interface TableContextValue {
   insertTemplate: (template: TableTemplate) => void;
   insertQuickTable: (rows: number, cols: number) => void;
   insertCustomTableHTML: (html: string) => void;
-  insertRowAbove: () => void;
-  insertRowBelow: () => void;
-  insertColLeft: () => void;
-  insertColRight: () => void;
-  deleteCurrentRow: () => void;
-  deleteCurrentCol: () => void;
-  deleteCurrentTable: () => void;
-  mergeCells: () => void;
-  splitCell: () => void;
+  setActiveCellAndTable: (cell: HTMLTableCellElement | null, table: HTMLTableElement | null) => void;
+  insertRowAbove: (targetCell?: any, targetTable?: HTMLTableElement | null) => void;
+  insertRowBelow: (targetCell?: any, targetTable?: HTMLTableElement | null) => void;
+  insertColLeft: (targetCell?: any, targetTable?: HTMLTableElement | null) => void;
+  insertColRight: (targetCell?: any, targetTable?: HTMLTableElement | null) => void;
+  deleteCurrentRow: (targetCell?: any, targetTable?: HTMLTableElement | null) => void;
+  deleteCurrentCol: (targetCell?: any, targetTable?: HTMLTableElement | null) => void;
+  deleteCurrentTable: (targetTable?: any) => void;
+  mergeCells: (targetCell?: any, targetTable?: HTMLTableElement | null) => void;
+  splitCell: (targetCell?: any, targetTable?: HTMLTableElement | null) => void;
   // Aliases for compatibility
-  mergeSelectedCells: () => void;
-  splitSelectedCell: () => void;
-  splitCurrentTable: () => void;
-  mergeWithNextTable: () => void;
-  setCellHorizontalAlign: (align: "left" | "center" | "right") => void;
-  setCellVerticalAlign: (align: "top" | "middle" | "bottom") => void;
-  toggleCellTextDirection: () => void;
+  mergeSelectedCells: (targetCell?: any, targetTable?: HTMLTableElement | null) => void;
+  splitSelectedCell: (targetCell?: any, targetTable?: HTMLTableElement | null) => void;
+  splitCurrentTable: (targetRow?: any, targetTable?: HTMLTableElement | null) => void;
+  mergeWithNextTable: (targetTable?: any) => void;
+  setCellHorizontalAlign: (align: "left" | "center" | "right", targetCell?: any, targetTable?: HTMLTableElement | null) => void;
+  setCellVerticalAlign: (align: "top" | "middle" | "bottom", targetCell?: any, targetTable?: HTMLTableElement | null) => void;
+  toggleCellTextDirection: (targetCell?: any, targetTable?: HTMLTableElement | null) => void;
   activeCellFormat: ActiveCellFormat;
-  autoFitWindow: () => void;
-  autoFitContent: () => void;
-  fixedColumnWidth: () => void;
-  distributeColumns: () => void;
-  distributeRows: () => void;
+  autoFitWindow: (targetTable?: any) => void;
+  autoFitContent: (targetTable?: any) => void;
+  fixedColumnWidth: (targetTable?: any) => void;
+  distributeColumns: (targetTable?: any) => void;
+  distributeRows: (targetTable?: any) => void;
 }
 
 const TableContext = createContext<TableContextValue | null>(null);
@@ -159,7 +160,44 @@ export function TableProvider({
     isVerticalText: false,
   });
 
-  const findActiveTarget = () => {
+  const setActiveCellAndTable = useCallback((cell: HTMLTableCellElement | null, table: HTMLTableElement | null) => {
+    if (table) {
+      lastActiveTableRef.current = table;
+    }
+    if (cell) {
+      lastActiveCellRef.current = cell;
+      if (!table) {
+        lastActiveTableRef.current = cell.closest("table");
+      }
+    }
+  }, []);
+
+  const findActiveTarget = (
+    overrideCell?: any,
+    overrideTable?: HTMLTableElement | null
+  ) => {
+    // -1. Explicitly passed target cell or table (e.g. from context menu)
+    const passedCell = (overrideCell instanceof HTMLElement && (overrideCell.tagName.toLowerCase() === "td" || overrideCell.tagName.toLowerCase() === "th"))
+      ? (overrideCell as HTMLTableCellElement)
+      : null;
+    const passedTable = (overrideTable instanceof HTMLTableElement)
+      ? overrideTable
+      : (overrideCell instanceof HTMLTableElement
+        ? overrideCell
+        : (passedCell?.closest("table") || null));
+
+    if (passedCell || passedTable) {
+      const table = passedTable || passedCell?.closest("table") || null;
+      const cell = passedCell || (table ? (table.querySelector("td, th") as HTMLTableCellElement | null) : null);
+      if (cell) lastActiveCellRef.current = cell;
+      if (table) lastActiveTableRef.current = table;
+      return {
+        cell,
+        tr: cell ? cell.closest("tr") : (table?.querySelector("tr") || null),
+        table,
+      };
+    }
+
     // 0. Currently active table marked by overlay or selection
     const activeOverlayTable = document.querySelector<HTMLTableElement>('table[data-active-table="true"]');
     if (activeOverlayTable && activeOverlayTable.isConnected) {
@@ -286,8 +324,25 @@ export function TableProvider({
   };
 
   // Helper to retrieve all target cells: either multi-selection, single cell, or table cells
-  const getTargetCells = (): { cells: HTMLTableCellElement[]; table: HTMLTableElement | null } => {
-    const { cell, table } = findActiveTarget();
+  const getTargetCells = (
+    overrideCell?: any,
+    overrideTable?: HTMLTableElement | null
+  ): { cells: HTMLTableCellElement[]; table: HTMLTableElement | null } => {
+    const passedCell = (overrideCell instanceof HTMLElement && (overrideCell.tagName.toLowerCase() === "td" || overrideCell.tagName.toLowerCase() === "th"))
+      ? (overrideCell as HTMLTableCellElement)
+      : null;
+    const passedTable = (overrideTable instanceof HTMLTableElement)
+      ? overrideTable
+      : (overrideCell instanceof HTMLTableElement
+        ? overrideCell
+        : (passedCell?.closest("table") || null));
+
+    if (passedCell) {
+      const targetTable = passedTable || passedCell.closest("table") || null;
+      return { cells: [passedCell], table: targetTable };
+    }
+
+    const { cell, table } = findActiveTarget(overrideCell, overrideTable);
     const targetTable = table || cell?.closest("table") || null;
     if (!targetTable && !cell) return { cells: [], table: null };
 
@@ -409,6 +464,18 @@ export function TableProvider({
       updateCellFormatState();
     };
 
+    const handleContextMenu = (e: MouseEvent) => {
+      const targetEl = getNodeElement(e.target as Node);
+      const table = targetEl?.closest("table");
+      if (table) {
+        lastActiveTableRef.current = table;
+        const cell = targetEl?.closest("td, th") as HTMLTableCellElement | null;
+        if (cell) {
+          lastActiveCellRef.current = cell;
+        }
+      }
+    };
+
     // Initial inspection
     updateCellFormatState();
 
@@ -416,6 +483,7 @@ export function TableProvider({
     document.addEventListener("pointerdown", handleEvents);
     document.addEventListener("keyup", handleEvents);
     document.addEventListener("focusin", handleEvents);
+    document.addEventListener("contextmenu", handleContextMenu, true);
     window.addEventListener("table:updated", updateCellFormatState);
 
     return () => {
@@ -423,6 +491,7 @@ export function TableProvider({
       document.removeEventListener("pointerdown", handleEvents);
       document.removeEventListener("keyup", handleEvents);
       document.removeEventListener("focusin", handleEvents);
+      document.removeEventListener("contextmenu", handleContextMenu, true);
       window.removeEventListener("table:updated", updateCellFormatState);
     };
   }, [updateCellFormatState]);
@@ -432,13 +501,14 @@ export function TableProvider({
       (node ? (getNodeElement(node)?.closest('[contenteditable="true"]') as HTMLElement | null) : null) ||
       (lastActiveTableRef.current?.closest('[contenteditable="true"]') as HTMLElement | null) ||
       editorRef.current ||
+      (document.querySelector('[data-editor-page][contenteditable="true"]') as HTMLElement | null) ||
       (document.querySelector('[contenteditable="true"]') as HTMLElement | null);
 
     if (editable) {
       editable.dispatchEvent(new Event("input", { bubbles: true }));
 
-      const pageSection = editable.closest("section[data-page-id]");
-      const pageId = pageSection?.getAttribute("data-page-id");
+      const pageSection = editable.closest("section[data-page-id]") || editable.closest("[data-page-id]");
+      const pageId = pageSection?.getAttribute("data-page-id") || editable.getAttribute("data-page-id") || (editable.getAttribute("data-editor-page") ? activePage : null);
       if (pageId && setPageHtml) {
         setPageHtml(pageId, editable.innerHTML);
       }
@@ -629,8 +699,8 @@ export function TableProvider({
     executeInsertTable(html);
   };
 
-  const insertRowAbove = () => {
-    const { tr, table, cell } = findActiveTarget();
+  const insertRowAbove = (targetCell?: HTMLTableCellElement | null, targetTable?: HTMLTableElement | null) => {
+    const { tr, table, cell } = findActiveTarget(targetCell, targetTable);
     if (!table) return;
 
     const allRows = Array.from(table.querySelectorAll("tr"));
@@ -663,17 +733,17 @@ export function TableProvider({
     }
 
     targetRow.parentElement.insertBefore(newTr, targetRow);
-    const targetCell = (newTr.children[cell?.cellIndex ?? 0] as HTMLTableCellElement) || (newTr.firstElementChild as HTMLTableCellElement);
-    if (targetCell) {
-      lastActiveCellRef.current = targetCell;
+    const focusCell = (newTr.children[cell?.cellIndex ?? 0] as HTMLTableCellElement) || (newTr.firstElementChild as HTMLTableCellElement);
+    if (focusCell) {
+      lastActiveCellRef.current = focusCell;
       lastActiveTableRef.current = table;
-      placeCaretInCell(targetCell);
+      placeCaretInCell(focusCell);
     }
     notifyDomChange(table);
   };
 
-  const insertRowBelow = () => {
-    const { tr, table, cell } = findActiveTarget();
+  const insertRowBelow = (targetCell?: HTMLTableCellElement | null, targetTable?: HTMLTableElement | null) => {
+    const { tr, table, cell } = findActiveTarget(targetCell, targetTable);
     if (!table) return;
 
     const allRows = Array.from(table.querySelectorAll("tr"));
@@ -706,17 +776,17 @@ export function TableProvider({
     }
 
     targetRow.parentElement.insertBefore(newTr, targetRow.nextSibling);
-    const targetCell = (newTr.children[cell?.cellIndex ?? 0] as HTMLTableCellElement) || (newTr.firstElementChild as HTMLTableCellElement);
-    if (targetCell) {
-      lastActiveCellRef.current = targetCell;
+    const focusCell = (newTr.children[cell?.cellIndex ?? 0] as HTMLTableCellElement) || (newTr.firstElementChild as HTMLTableCellElement);
+    if (focusCell) {
+      lastActiveCellRef.current = focusCell;
       lastActiveTableRef.current = table;
-      placeCaretInCell(targetCell);
+      placeCaretInCell(focusCell);
     }
     notifyDomChange(table);
   };
 
-  const insertColLeft = () => {
-    const { cell, table } = findActiveTarget();
+  const insertColLeft = (targetCell?: HTMLTableCellElement | null, targetTable?: HTMLTableElement | null) => {
+    const { cell, table } = findActiveTarget(targetCell, targetTable);
     if (!table) return;
 
     const rows = Array.from(table.querySelectorAll("tr"));
@@ -778,8 +848,8 @@ export function TableProvider({
     notifyDomChange(table);
   };
 
-  const insertColRight = () => {
-    const { cell, table } = findActiveTarget();
+  const insertColRight = (targetCell?: HTMLTableCellElement | null, targetTable?: HTMLTableElement | null) => {
+    const { cell, table } = findActiveTarget(targetCell, targetTable);
     if (!table) return;
 
     const rows = Array.from(table.querySelectorAll("tr"));
@@ -844,8 +914,8 @@ export function TableProvider({
     notifyDomChange(table);
   };
 
-  const deleteCurrentRow = () => {
-    const { tr, table } = findActiveTarget();
+  const deleteCurrentRow = (targetCell?: HTMLTableCellElement | null, targetTable?: HTMLTableElement | null) => {
+    const { tr, table } = findActiveTarget(targetCell, targetTable);
     if (!table) return;
 
     const allRows = Array.from(table.querySelectorAll("tr"));
@@ -870,8 +940,8 @@ export function TableProvider({
     notifyDomChange(table);
   };
 
-  const deleteCurrentCol = () => {
-    const { cell, table } = findActiveTarget();
+  const deleteCurrentCol = (targetCell?: HTMLTableCellElement | null, targetTable?: HTMLTableElement | null) => {
+    const { cell, table } = findActiveTarget(targetCell, targetTable);
     if (!table) return;
 
     const colIndex = cell ? cell.cellIndex : 0;
@@ -905,8 +975,8 @@ export function TableProvider({
     notifyDomChange(table);
   };
 
-  const deleteCurrentTable = () => {
-    const { table } = findActiveTarget();
+  const deleteCurrentTable = (targetTable?: HTMLTableElement | null) => {
+    const { table } = findActiveTarget(null, targetTable);
     if (!table) return;
 
     const parentNode = table.parentNode;
@@ -916,8 +986,8 @@ export function TableProvider({
     notifyDomChange(parentNode);
   };
 
-  const mergeCells = () => {
-    const { cell, tr, table } = findActiveTarget();
+  const mergeCells = (targetCell?: HTMLTableCellElement | null, targetTable?: HTMLTableElement | null) => {
+    const { cell, tr, table } = findActiveTarget(targetCell, targetTable);
     if (!table) return;
 
     // Check if user selected multiple cells via mouse selection
@@ -977,31 +1047,31 @@ export function TableProvider({
     }
 
     // Fallback: merge active cell with next adjacent cell
-    const targetCell = cell || (table.querySelector("td, th") as HTMLTableCellElement | null);
-    const targetTr = tr || targetCell?.closest("tr");
-    if (!targetCell || !targetTr) return;
+    const targetCellEl = cell || (table.querySelector("td, th") as HTMLTableCellElement | null);
+    const targetTr = tr || targetCellEl?.closest("tr");
+    if (!targetCellEl || !targetTr) return;
 
-    const nextCell = targetCell.nextElementSibling as HTMLTableCellElement | null;
+    const nextCell = targetCellEl.nextElementSibling as HTMLTableCellElement | null;
     if (nextCell) {
-      const curText = targetCell.textContent?.trim();
+      const curText = targetCellEl.textContent?.trim();
       const nxtText = nextCell.textContent?.trim();
       if (nxtText && nxtText !== "" && nxtText !== "\u00a0") {
         if (curText && curText !== "" && curText !== "\u00a0") {
-          targetCell.innerHTML = `${targetCell.innerHTML.trim()} ${nextCell.innerHTML.trim()}`;
+          targetCellEl.innerHTML = `${targetCellEl.innerHTML.trim()} ${nextCell.innerHTML.trim()}`;
         } else {
-          targetCell.innerHTML = nextCell.innerHTML;
+          targetCellEl.innerHTML = nextCell.innerHTML;
         }
       }
-      const w1 = parseFloat(targetCell.style.width) || 0;
+      const w1 = parseFloat(targetCellEl.style.width) || 0;
       const w2 = parseFloat(nextCell.style.width) || 0;
       if (w1 > 0 || w2 > 0) {
-        targetCell.style.width = `${(w1 + w2).toFixed(2)}%`;
+        targetCellEl.style.width = `${(w1 + w2).toFixed(2)}%`;
       }
-      targetCell.colSpan = (targetCell.colSpan || 1) + (nextCell.colSpan || 1);
+      targetCellEl.colSpan = (targetCellEl.colSpan || 1) + (nextCell.colSpan || 1);
       nextCell.remove();
-      lastActiveCellRef.current = targetCell;
+      lastActiveCellRef.current = targetCellEl;
       lastActiveTableRef.current = table;
-      placeCaretInCell(targetCell);
+      placeCaretInCell(targetCellEl);
       notifyDomChange(table);
       return;
     }
@@ -1009,60 +1079,60 @@ export function TableProvider({
     // If at end of row, merge vertically with cell below
     const nextRow = targetTr.nextElementSibling as HTMLTableRowElement | null;
     if (nextRow) {
-      const colIndex = targetCell.cellIndex;
+      const colIndex = targetCellEl.cellIndex;
       const cellBelow = nextRow.children[colIndex] as HTMLTableCellElement | undefined;
       if (cellBelow) {
-        const curText = targetCell.textContent?.trim();
+        const curText = targetCellEl.textContent?.trim();
         const blwText = cellBelow.textContent?.trim();
         if (blwText && blwText !== "" && blwText !== "\u00a0") {
           if (curText && curText !== "" && curText !== "\u00a0") {
-            targetCell.innerHTML = `${targetCell.innerHTML.trim()} ${cellBelow.innerHTML.trim()}`;
+            targetCellEl.innerHTML = `${targetCellEl.innerHTML.trim()} ${cellBelow.innerHTML.trim()}`;
           } else {
-            targetCell.innerHTML = cellBelow.innerHTML;
+            targetCellEl.innerHTML = cellBelow.innerHTML;
           }
         }
-        targetCell.rowSpan = (targetCell.rowSpan || 1) + (cellBelow.rowSpan || 1);
+        targetCellEl.rowSpan = (targetCellEl.rowSpan || 1) + (cellBelow.rowSpan || 1);
         cellBelow.remove();
-        lastActiveCellRef.current = targetCell;
+        lastActiveCellRef.current = targetCellEl;
         lastActiveTableRef.current = table;
-        placeCaretInCell(targetCell);
+        placeCaretInCell(targetCellEl);
         notifyDomChange(table);
       }
     }
   };
 
-  const splitCell = () => {
-    const { cell, tr, table } = findActiveTarget();
-    const targetCell = cell || (table?.querySelector("td, th") as HTMLTableCellElement | null);
-    const targetTr = tr || targetCell?.closest("tr");
-    const targetTable = table || targetCell?.closest("table");
-    if (!targetCell || !targetTr || !targetTable) return;
+  const splitCell = (targetCell?: any, targetTable?: HTMLTableElement | null) => {
+    const { cell, tr, table } = findActiveTarget(targetCell, targetTable);
+    const targetCellEl = cell || (table?.querySelector("td, th") as HTMLTableCellElement | null);
+    const targetTr = tr || targetCellEl?.closest("tr");
+    const targetTableEl = table || targetCellEl?.closest("table");
+    if (!targetCellEl || !targetTr || !targetTableEl) return;
 
-    const { grid, cellInfos, maxCols, rows } = getTableGridMap(targetTable);
-    const targetInfo = cellInfos.get(targetCell);
+    const { grid, cellInfos, maxCols, rows } = getTableGridMap(targetTableEl);
+    const targetInfo = cellInfos.get(targetCellEl);
     const targetRowIndex = targetInfo ? targetInfo.rowIndex : rows.indexOf(targetTr);
-    const targetColIndex = targetInfo ? targetInfo.colIndex : targetCell.cellIndex;
+    const targetColIndex = targetInfo ? targetInfo.colIndex : targetCellEl.cellIndex;
 
-    const colSpan = targetCell.colSpan || 1;
-    const rowSpan = targetCell.rowSpan || 1;
-    const isHeader = targetCell.tagName.toLowerCase() === "th";
+    const colSpan = targetCellEl.colSpan || 1;
+    const rowSpan = targetCellEl.rowSpan || 1;
+    const isHeader = targetCellEl.tagName.toLowerCase() === "th";
 
     // 1. If cell is merged horizontally (colspan > 1), split into individual cells
     if (colSpan > 1) {
-      targetCell.colSpan = 1;
-      const curWidth = parseFloat(targetCell.style.width);
+      targetCellEl.colSpan = 1;
+      const curWidth = parseFloat(targetCellEl.style.width);
       const splitPct = (!isNaN(curWidth) && curWidth > 0)
         ? (curWidth / colSpan).toFixed(2) + "%"
         : `${(100 / (maxCols || 1)).toFixed(2)}%`;
-      targetCell.style.width = splitPct;
+      targetCellEl.style.width = splitPct;
 
-      let insertAfter: Node = targetCell;
+      let insertAfter: Node = targetCellEl;
       for (let i = 0; i < colSpan - 1; i++) {
         const newCell = document.createElement(isHeader ? "th" : "td") as HTMLTableCellElement;
-        newCell.style.border = targetCell.style.border || "1px solid #cbd5e1";
-        newCell.style.padding = targetCell.style.padding || "8px 12px";
-        newCell.style.verticalAlign = targetCell.style.verticalAlign || "top";
-        newCell.style.textAlign = targetCell.style.textAlign || "left";
+        newCell.style.border = targetCellEl.style.border || "1px solid #cbd5e1";
+        newCell.style.padding = targetCellEl.style.padding || "8px 12px";
+        newCell.style.verticalAlign = targetCellEl.style.verticalAlign || "top";
+        newCell.style.textAlign = targetCellEl.style.textAlign || "left";
         newCell.style.wordBreak = "break-word";
         newCell.style.overflowWrap = "anywhere";
         newCell.style.boxSizing = "border-box";
@@ -1071,9 +1141,9 @@ export function TableProvider({
         newCell.rowSpan = rowSpan;
         newCell.innerHTML = "<p><br></p>";
         if (isHeader) {
-          newCell.style.backgroundColor = targetCell.style.backgroundColor || "#f1f5f9";
-          newCell.style.fontWeight = targetCell.style.fontWeight || "600";
-          newCell.style.color = targetCell.style.color || "#1e293b";
+          newCell.style.backgroundColor = targetCellEl.style.backgroundColor || "#f1f5f9";
+          newCell.style.fontWeight = targetCellEl.style.fontWeight || "600";
+          newCell.style.color = targetCellEl.style.color || "#1e293b";
         }
         if (insertAfter.nextSibling) {
           targetTr.insertBefore(newCell, insertAfter.nextSibling);
@@ -1084,20 +1154,20 @@ export function TableProvider({
       }
     } else if (rowSpan > 1) {
       // 2. If cell is merged vertically (rowspan > 1), restore into separate rows
-      targetCell.rowSpan = 1;
+      targetCellEl.rowSpan = 1;
       if (targetRowIndex !== -1) {
         for (let r = 1; r < rowSpan; r++) {
           const rowElem = rows[targetRowIndex + r];
           if (rowElem) {
             const newCell = document.createElement("td") as HTMLTableCellElement;
-            newCell.style.border = targetCell.style.border || "1px solid #cbd5e1";
-            newCell.style.padding = targetCell.style.padding || "8px 12px";
-            newCell.style.verticalAlign = targetCell.style.verticalAlign || "top";
-            newCell.style.textAlign = targetCell.style.textAlign || "left";
+            newCell.style.border = targetCellEl.style.border || "1px solid #cbd5e1";
+            newCell.style.padding = targetCellEl.style.padding || "8px 12px";
+            newCell.style.verticalAlign = targetCellEl.style.verticalAlign || "top";
+            newCell.style.textAlign = targetCellEl.style.textAlign || "left";
             newCell.style.wordBreak = "break-word";
             newCell.style.overflowWrap = "anywhere";
             newCell.style.boxSizing = "border-box";
-            newCell.style.width = targetCell.style.width;
+            newCell.style.width = targetCellEl.style.width;
             newCell.colSpan = colSpan;
             newCell.rowSpan = 1;
             newCell.innerHTML = "<p><br></p>";
@@ -1122,18 +1192,18 @@ export function TableProvider({
       }
     } else {
       // 3. Normal unmerged cell: Split this cell horizontally into two cells
-      const curWidth = parseFloat(targetCell.style.width);
+      const curWidth = parseFloat(targetCellEl.style.width);
       const halfPct = (!isNaN(curWidth) && curWidth > 0)
         ? (curWidth / 2).toFixed(2) + "%"
         : `${(100 / ((maxCols || 1) + 1)).toFixed(2)}%`;
 
-      targetCell.style.width = halfPct;
+      targetCellEl.style.width = halfPct;
 
       const newCell = document.createElement(isHeader ? "th" : "td") as HTMLTableCellElement;
-      newCell.style.border = targetCell.style.border || "1px solid #cbd5e1";
-      newCell.style.padding = targetCell.style.padding || "8px 12px";
-      newCell.style.verticalAlign = targetCell.style.verticalAlign || "top";
-      newCell.style.textAlign = targetCell.style.textAlign || "left";
+      newCell.style.border = targetCellEl.style.border || "1px solid #cbd5e1";
+      newCell.style.padding = targetCellEl.style.padding || "8px 12px";
+      newCell.style.verticalAlign = targetCellEl.style.verticalAlign || "top";
+      newCell.style.textAlign = targetCellEl.style.textAlign || "left";
       newCell.style.wordBreak = "break-word";
       newCell.style.overflowWrap = "anywhere";
       newCell.style.boxSizing = "border-box";
@@ -1142,13 +1212,13 @@ export function TableProvider({
       newCell.rowSpan = 1;
       newCell.innerHTML = "<p><br></p>";
       if (isHeader) {
-        newCell.style.backgroundColor = targetCell.style.backgroundColor || "#f1f5f9";
-        newCell.style.fontWeight = targetCell.style.fontWeight || "600";
-        newCell.style.color = targetCell.style.color || "#1e293b";
+        newCell.style.backgroundColor = targetCellEl.style.backgroundColor || "#f1f5f9";
+        newCell.style.fontWeight = targetCellEl.style.fontWeight || "600";
+        newCell.style.color = targetCellEl.style.color || "#1e293b";
       }
 
-      if (targetCell.nextSibling) {
-        targetTr.insertBefore(newCell, targetCell.nextSibling);
+      if (targetCellEl.nextSibling) {
+        targetTr.insertBefore(newCell, targetCellEl.nextSibling);
       } else {
         targetTr.appendChild(newCell);
       }
@@ -1166,27 +1236,27 @@ export function TableProvider({
       }
 
       lastActiveCellRef.current = newCell;
-      lastActiveTableRef.current = targetTable;
+      lastActiveTableRef.current = targetTableEl;
       placeCaretInCell(newCell);
-      notifyDomChange(targetTable);
+      notifyDomChange(targetTableEl);
       return;
     }
 
-    lastActiveCellRef.current = targetCell;
-    lastActiveTableRef.current = targetTable;
-    placeCaretInCell(targetCell);
-    notifyDomChange(targetTable);
+    lastActiveCellRef.current = targetCellEl;
+    lastActiveTableRef.current = targetTableEl;
+    placeCaretInCell(targetCellEl);
+    notifyDomChange(targetTableEl);
   };
 
-  const splitCurrentTable = () => {
-    const { tr, table } = findActiveTarget();
-    const targetTable = table || (document.querySelector('[contenteditable="true"] table') as HTMLTableElement | null);
-    if (!targetTable || !targetTable.parentNode) return;
+  const splitCurrentTable = (targetRow?: HTMLTableRowElement | null, targetTable?: HTMLTableElement | null) => {
+    const { tr, table } = findActiveTarget(null, targetTable);
+    const activeTable = targetTable || table || (document.querySelector('[contenteditable="true"] table') as HTMLTableElement | null);
+    if (!activeTable || !activeTable.parentNode) return;
 
-    const allRows = Array.from(targetTable.querySelectorAll("tr"));
+    const allRows = Array.from(activeTable.querySelectorAll("tr"));
     if (allRows.length === 0) return;
 
-    const activeRow = tr || allRows[Math.floor(allRows.length / 2)];
+    const activeRow = targetRow || tr || allRows[Math.floor(allRows.length / 2)];
     let rowIndex = allRows.indexOf(activeRow);
     if (rowIndex <= 0) {
       if (allRows.length > 1) {
@@ -1198,7 +1268,7 @@ export function TableProvider({
         Array.from(clonedRow.querySelectorAll("td, th")).forEach((c) => {
           c.innerHTML = "&nbsp;";
         });
-        targetTable.appendChild(clonedRow);
+        activeTable.appendChild(clonedRow);
         allRows.push(clonedRow);
       }
     }
@@ -1206,7 +1276,7 @@ export function TableProvider({
     const rowsToMove = allRows.slice(rowIndex);
     if (rowsToMove.length === 0) return;
 
-    const newTable = targetTable.cloneNode(false) as HTMLTableElement;
+    const newTable = activeTable.cloneNode(false) as HTMLTableElement;
     const newTbody = document.createElement("tbody");
     newTable.appendChild(newTbody);
 
@@ -1219,12 +1289,12 @@ export function TableProvider({
 
     // Sequential Title Caption for split table (Table 1 on first split, Table 2 on next, etc.)
     const container =
-      targetTable.closest('[contenteditable="true"]') ||
+      activeTable.closest('[contenteditable="true"]') ||
       editorRef.current ||
       (document.querySelector('[contenteditable="true"]') as HTMLElement | null) ||
       document;
 
-    const prevElem = targetTable.previousElementSibling;
+    const prevElem = activeTable.previousElementSibling;
     const hasTargetCaption =
       prevElem &&
       (prevElem.classList.contains("doc-table-caption") ||
@@ -1279,9 +1349,9 @@ export function TableProvider({
     continueCaption.style.cssText = "font-size: 11pt; font-weight: 700; margin: 12px 0 4px 0; font-family: Calibri, 'Segoe UI', Arial, sans-serif;";
     continueCaption.textContent = newCaptionText;
 
-    const parentNode = targetTable.parentNode;
-    if (targetTable.nextSibling) {
-      parentNode.insertBefore(spacer, targetTable.nextSibling);
+    const parentNode = activeTable.parentNode;
+    if (activeTable.nextSibling) {
+      parentNode.insertBefore(spacer, activeTable.nextSibling);
       parentNode.insertBefore(continueCaption, spacer.nextSibling);
       parentNode.insertBefore(newTable, continueCaption.nextSibling);
     } else {
@@ -1297,11 +1367,11 @@ export function TableProvider({
       placeCaretInCell(firstCell);
     }
 
-    notifyDomChange(targetTable);
+    notifyDomChange(activeTable);
   };
 
-  const mergeWithNextTable = () => {
-    const { table } = findActiveTarget();
+  const mergeWithNextTable = (targetTable?: HTMLTableElement | null) => {
+    const { table } = findActiveTarget(null, targetTable);
     const container =
       (table ? table.closest('[contenteditable="true"]') : null) ||
       editorRef.current ||
@@ -1361,8 +1431,12 @@ export function TableProvider({
     notifyDomChange(firstTable);
   };
 
-  const setCellHorizontalAlign = (align: "left" | "center" | "right") => {
-    const { cells, table } = getTargetCells();
+  const setCellHorizontalAlign = (
+    align: "left" | "center" | "right",
+    targetCell?: HTMLTableCellElement | null,
+    targetTable?: HTMLTableElement | null
+  ) => {
+    const { cells, table } = getTargetCells(targetCell, targetTable);
     if (cells.length === 0) return;
 
     cells.forEach((cell) => {
@@ -1379,8 +1453,12 @@ export function TableProvider({
     window.dispatchEvent(new CustomEvent("table:updated"));
   };
 
-  const setCellVerticalAlign = (align: "top" | "middle" | "bottom") => {
-    const { cells, table } = getTargetCells();
+  const setCellVerticalAlign = (
+    align: "top" | "middle" | "bottom",
+    targetCell?: HTMLTableCellElement | null,
+    targetTable?: HTMLTableElement | null
+  ) => {
+    const { cells, table } = getTargetCells(targetCell, targetTable);
     if (cells.length === 0) return;
 
     cells.forEach((cell) => {
@@ -1413,8 +1491,11 @@ export function TableProvider({
     window.dispatchEvent(new CustomEvent("table:updated"));
   };
 
-  const toggleCellTextDirection = () => {
-    const { cells, table } = getTargetCells();
+  const toggleCellTextDirection = (
+    targetCell?: HTMLTableCellElement | null,
+    targetTable?: HTMLTableElement | null
+  ) => {
+    const { cells, table } = getTargetCells(targetCell, targetTable);
     if (cells.length === 0) return;
 
     const primary = cells[0];
@@ -1489,8 +1570,8 @@ export function TableProvider({
     window.dispatchEvent(new CustomEvent("table:updated"));
   };
 
-  const autoFitWindow = () => {
-    const { table } = findActiveTarget();
+  const autoFitWindow = (targetTable?: HTMLTableElement | null) => {
+    const { table } = findActiveTarget(null, targetTable);
     if (!table) return;
 
     table.setAttribute("data-table-layout", "window");
@@ -1505,6 +1586,13 @@ export function TableProvider({
       ),
       1
     );
+    const colgroup = table.querySelector("colgroup");
+    if (colgroup) {
+      const cols = Array.from(colgroup.querySelectorAll("col"));
+      cols.forEach((col) => {
+        col.style.width = `${((100 / numCols)).toFixed(2)}%`;
+      });
+    }
     Array.from(table.rows).forEach((row) => {
       Array.from(row.cells).forEach((cell) => {
         cell.style.width = `${((100 / numCols) * Math.max(1, cell.colSpan)).toFixed(2)}%`;
@@ -1516,8 +1604,8 @@ export function TableProvider({
     notifyDomChange(table);
   };
 
-  const autoFitContent = () => {
-    const { table } = findActiveTarget();
+  const autoFitContent = (targetTable?: HTMLTableElement | null) => {
+    const { table } = findActiveTarget(null, targetTable);
     if (!table) return;
 
     table.setAttribute("data-table-layout", "contents");
@@ -1525,6 +1613,14 @@ export function TableProvider({
     table.style.minWidth = "0px";
     table.style.maxWidth = "100%";
     table.style.tableLayout = "auto";
+
+    const colgroup = table.querySelector("colgroup");
+    if (colgroup) {
+      const cols = Array.from(colgroup.querySelectorAll("col"));
+      cols.forEach((col) => {
+        col.style.width = "";
+      });
+    }
 
     Array.from(table.rows).forEach((row) => {
       Array.from(row.cells).forEach((cell) => {
@@ -1537,8 +1633,8 @@ export function TableProvider({
     notifyDomChange(table);
   };
 
-  const fixedColumnWidth = () => {
-    const { table } = findActiveTarget();
+  const fixedColumnWidth = (targetTable?: HTMLTableElement | null) => {
+    const { table } = findActiveTarget(null, targetTable);
     if (!table) return;
 
     table.setAttribute("data-table-layout", "fixed");
@@ -1555,6 +1651,24 @@ export function TableProvider({
       Array.from(firstRow.cells).forEach((cell) => {
         const w = Math.round(cell.getBoundingClientRect().width / scale);
         colWidths.push(Math.max(20, w));
+      });
+
+      let colgroup = table.querySelector("colgroup");
+      if (!colgroup) {
+        colgroup = document.createElement("colgroup");
+        table.insertBefore(colgroup, table.firstChild);
+      }
+      while (colgroup.children.length < colWidths.length) {
+        colgroup.appendChild(document.createElement("col"));
+      }
+      while (colgroup.children.length > colWidths.length) {
+        colgroup.lastChild?.remove();
+      }
+      const cols = Array.from(colgroup.querySelectorAll("col"));
+      cols.forEach((col, idx) => {
+        if (colWidths[idx] !== undefined) {
+          col.style.width = `${colWidths[idx]}px`;
+        }
       });
 
       Array.from(table.rows).forEach((row) => {
@@ -1578,8 +1692,8 @@ export function TableProvider({
     window.dispatchEvent(new CustomEvent("table:updated"));
   };
 
-  const distributeColumns = () => {
-    const { table } = findActiveTarget();
+  const distributeColumns = (targetTable?: HTMLTableElement | null) => {
+    const { table } = findActiveTarget(null, targetTable);
     if (!table) return;
 
     table.setAttribute("data-table-layout", "fixed");
@@ -1592,6 +1706,16 @@ export function TableProvider({
     const colWidthPct = (100 / numCols).toFixed(2) + "%";
     const tableWidth = table.getBoundingClientRect().width / scale;
     const colWidthPx = Math.max(20, Math.floor(tableWidth / numCols));
+
+    const colgroup = table.querySelector("colgroup");
+    if (colgroup) {
+      const cols = Array.from(colgroup.querySelectorAll("col"));
+      cols.forEach((col) => {
+        col.style.width = table.style.width && table.style.width.endsWith("px")
+          ? `${colWidthPx}px`
+          : colWidthPct;
+      });
+    }
 
     Array.from(table.rows).forEach((row) => {
       Array.from(row.cells).forEach((cell) => {
@@ -1608,8 +1732,8 @@ export function TableProvider({
     window.dispatchEvent(new CustomEvent("table:updated"));
   };
 
-  const distributeRows = () => {
-    const { table } = findActiveTarget();
+  const distributeRows = (targetTable?: HTMLTableElement | null) => {
+    const { table } = findActiveTarget(null, targetTable);
     if (!table) return;
 
     const rows = Array.from(table.rows);
@@ -1661,6 +1785,7 @@ export function TableProvider({
       insertTemplate,
       insertQuickTable,
       insertCustomTableHTML: executeInsertTable,
+      setActiveCellAndTable,
       insertRowAbove,
       insertRowBelow,
       insertColLeft,

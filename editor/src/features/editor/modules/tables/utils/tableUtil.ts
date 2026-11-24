@@ -60,6 +60,12 @@ export function generateTableHtml(config: TableConfig): string {
   const cellCommonStyle = `${cellWidthStyle} min-width: 0; word-break: break-word; overflow-wrap: anywhere; white-space: normal; box-sizing: border-box; padding: 6px 10px; vertical-align: top; text-align: left;`;
   const innerParagraphStyle = `margin: 0; padding: 0; line-height: 1.2; min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; box-sizing: border-box;`;
 
+  html += "<colgroup>";
+  for (let c = 0; c < cols; c++) {
+    html += `<col style="${cellWidthStyle}">`;
+  }
+  html += "</colgroup>";
+
   let rowStart = 0;
   if (hasHeader) {
     rowStart = 1;
@@ -115,6 +121,11 @@ export function generateTemplateTableHtml(template: TableTemplate): string {
   const innerParagraphStyle = `margin: 0; padding: 0; line-height: 1.2; min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; box-sizing: border-box;`;
 
   let html = `<table class="editor-table ${getTableStyleClass(style)}" style="${styleAttr}" data-table="true" data-table-layout="window" border="1">`;
+  html += "<colgroup>";
+  for (let c = 0; c < cols; c++) {
+    html += `<col style="width: ${colWidth}%;">`;
+  }
+  html += "</colgroup>";
   html += "<thead><tr>";
   headers.forEach((h) => {
     html += `<th style="border: ${borderStyle}; background-color: ${headerBg}; color: ${headerColor}; font-weight: 600; ${cellCommonStyle}"><p style="${innerParagraphStyle}">${h}</p></th>`;

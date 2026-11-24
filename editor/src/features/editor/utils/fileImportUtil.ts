@@ -44,6 +44,10 @@ export interface ParsedDocument {
 
 /**
  * Main entry point: parses any uploaded document file into title, full HTML, and individual page HTMLs.
+ *
+ * Replace BOTH existing `parseUploadedFile` definitions in fileImportUtil.ts
+ * (the original near the top and the truncated duplicate at the bottom)
+ * with this single function.
  */
 export async function parseUploadedFile(file: File): Promise<ParsedDocument> {
   if (!(file instanceof File) || !file.name.trim()) {
@@ -55,35 +59,61 @@ export async function parseUploadedFile(file: File): Promise<ParsedDocument> {
   const fileName = file.name.trim();
   const cleanTitle = fileName.replace(/\.[^/.]+$/, "") || "Uploaded Document";
   const extension = fileName.toLowerCase().split(".").pop() || "";
-  if (extension === "pdf" || (file.type && ["application/pdf", "application/x-pdf"].includes(file.type.toLowerCase()))) {
-    throw new Error("PDF files cannot be uploaded directly. Please upload a Word (.docx), HTML, or text document.");
+
+  const supported = new Set([
+    "pdf", "docx", "doc", "html", "htm", "json", "md", "markdown", "txt", "text", "rtf",
+  ]);
+
+  const isPdfByNameOrType =
+    extension === "pdf" ||
+    ["application/pdf", "application/x-pdf"].includes((file.type || "").toLowerCase());
+
+  if (!supported.has(extension) && !isPdfByNameOrType) {
+    throw new Error(`The .${extension || "unknown"} format is not supported.`);
   }
 
-  const supported = new Set(["docx", "doc", "html", "htm", "json", "md", "markdown", "txt", "text", "rtf"]);
-  if (!supported.has(extension)) throw new Error(`The .${extension || "unknown"} format is not supported.`);
+  let isPdf = isPdfByNameOrType;
 
   try {
     const arrayBuffer = await file.arrayBuffer();
     const bytes = new Uint8Array(arrayBuffer);
 
-    // 1. Detect ZIP archive (OpenXML DOCX) by magic bytes (PK\x03\x04 or PK\x05\x06 or PK\x07\x08)
+    // PDF magic bytes: %PDF
+    if (
+      !isPdf &&
+      bytes.length >= 4 &&
+      bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46
+    ) {
+      isPdf = true;
+    }
+
+    // ---------- PDF ----------
+    if (isPdf) {
+      const parsedPdf = await parsePdfBuffer(arrayBuffer);
+      if (!parsedPdf.pages.length) {
+        throw new Error("The PDF contains no readable pages.");
+      }
+      return {
+        title: cleanTitle,
+        html: parsedPdf.html,
+        pages: parsedPdf.pages,
+        pageLayout: parsedPdf.pageLayout,
+        pageLayouts: parsedPdf.pageLayouts,
+      };
+    }
+
+    // 1. Detect ZIP archive (OpenXML DOCX) by magic bytes
     const isZip =
       bytes.length >= 4 &&
       bytes[0] === 0x50 &&
       bytes[1] === 0x4b &&
       (bytes[2] === 0x03 || bytes[2] === 0x05 || bytes[2] === 0x07);
 
-    // 2. Detect OLE2 Compound Document (Word 97-2003 binary .doc) by magic bytes (\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1)
+    // 2. Detect OLE2 Compound Document (Word 97-2003 binary .doc)
     const isOle2 =
       bytes.length >= 8 &&
-      bytes[0] === 0xd0 &&
-      bytes[1] === 0xcf &&
-      bytes[2] === 0x11 &&
-      bytes[3] === 0xe0 &&
-      bytes[4] === 0xa1 &&
-      bytes[5] === 0xb1 &&
-      bytes[6] === 0x1a &&
-      bytes[7] === 0xe1;
+      bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0 &&
+      bytes[4] === 0xa1 && bytes[5] === 0xb1 && bytes[6] === 0x1a && bytes[7] === 0xe1;
 
     // 3. Detect HTML/XML disguised as doc or html
     const headSnippet = new TextDecoder("utf-8", { fatal: false })
@@ -96,6 +126,7 @@ export async function parseUploadedFile(file: File): Promise<ParsedDocument> {
       headSnippet.startsWith("<?xml") ||
       headSnippet.includes("<w:worddocument");
 
+    // ---------- DOCX / DOC ----------
     if (extension === "docx" || extension === "doc" || isZip || isOle2) {
       if (isZip || extension === "docx") {
         try {
@@ -138,7 +169,6 @@ export async function parseUploadedFile(file: File): Promise<ParsedDocument> {
         return { title: cleanTitle, html, pages };
       }
 
-      // Check if binary / corrupted
       const hasNullBytes = bytes.subarray(0, Math.min(bytes.length, 4096)).includes(0);
       if (hasNullBytes) {
         throw new Error(
@@ -151,25 +181,28 @@ export async function parseUploadedFile(file: File): Promise<ParsedDocument> {
       return { title: cleanTitle, html, pages };
     }
 
+    // ---------- HTML ----------
     if (extension === "html" || extension === "htm") {
       const text = new TextDecoder("utf-8").decode(arrayBuffer);
       const { html, pages } = parseHtmlText(text);
       return { title: cleanTitle, html, pages };
     }
 
+    // ---------- JSON ----------
     if (extension === "json") {
       const text = new TextDecoder("utf-8").decode(arrayBuffer);
       const { html, pages } = parseJsonText(text);
       return { title: cleanTitle, html, pages };
     }
 
+    // ---------- Markdown ----------
     if (extension === "md" || extension === "markdown") {
       const text = new TextDecoder("utf-8").decode(arrayBuffer);
       const { html, pages } = parseMarkdownText(text);
       return { title: cleanTitle, html, pages };
     }
 
-    // txt, text, rtf
+    // ---------- txt, text, rtf ----------
     const hasNullBytes = bytes.subarray(0, Math.min(bytes.length, 4096)).includes(0);
     if (hasNullBytes) {
       throw new Error("The file contains binary data and cannot be read as plain text.");
@@ -180,7 +213,7 @@ export async function parseUploadedFile(file: File): Promise<ParsedDocument> {
   } catch (err) {
     console.error("Error parsing uploaded file:", err);
     if (err instanceof Error && err.message.startsWith("The ")) throw err;
-    if (extension === "pdf") {
+    if (isPdf) {
       const errorName = err instanceof Error ? err.name : "PDF parser error";
       throw new Error(
         `Unable to read “${fileName}” (${errorName}). The PDF may be damaged or too complex for the browser. Try opening and re-saving it as a new PDF, then import that copy.`,
@@ -195,53 +228,63 @@ export async function parseUploadedFile(file: File): Promise<ParsedDocument> {
  * Splits HTML content into individual pages based on explicit page-break markers,
  * and auto-paginates continuous content to fit document page dimensions without cutoffs.
  */
-export function splitHtmlIntoPages(html: string): string[] {
+export function splitHtmlIntoPages(
+  html: string,
+  layout?: ImportedPageLayout,
+  targetPageCount?: number,
+): string[] {
   if (!html || !html.trim()) return ["<p><br/></p>"];
   const doc = new DOMParser().parseFromString(html, "text/html");
-  const pages: string[] = [];
-  let current: string[] = [];
-  const isBreak = (element: Element) => element.matches(
-    '[data-page-break], .page-break, hr[class*="page-break"], [style*="page-break-before: always"], [style*="break-before: page"]'
-  );
-  const flush = () => {
-    let content = current.join("").trim();
-    if (content) {
-      // Strip any residual page-break marker elements from the page content
-      // so they do not trigger cascading secondary runtime splits in the workspace
-      const pageDoc = new DOMParser().parseFromString(content, "text/html");
-      pageDoc.querySelectorAll('[data-page-break="true"], [data-page-break], .page-break').forEach((marker) => {
-        // If the marker has no meaningful text, remove it
-        if (!marker.textContent?.trim()) {
-          marker.remove();
-        } else {
-          marker.removeAttribute("data-page-break");
-          marker.classList.remove("page-break");
-        }
-      });
-      content = pageDoc.body.innerHTML.trim();
-      if (content) pages.push(content);
-    }
-    current = [];
-  };
+
+  const isBreak = (element: Element) =>
+    element.matches(
+      '[data-page-break], .page-break, hr[class*="page-break"], [style*="page-break-before: always"], [style*="break-before: page"], [data-last-rendered-page-break]'
+    );
+
   const splitTableAtRowBreaks = (table: Element): Element[] => {
-    const segments = [table.cloneNode(false) as Element];
-    for (const child of Array.from(table.childNodes)) {
-      if (child instanceof Element && child.localName === "tr") {
-        const row = child.cloneNode(true) as Element;
-        const hasPageBreak = row.matches("[data-page-break], .page-break")
-          || Boolean(row.querySelector("[data-page-break], .page-break"));
-        row.querySelectorAll("[data-page-break], .page-break").forEach((marker) => marker.remove());
-        segments[segments.length - 1].appendChild(row);
-        if (hasPageBreak) segments.push(table.cloneNode(false) as Element);
-      } else {
-        segments[segments.length - 1].appendChild(child.cloneNode(true));
+    const rows = Array.from(table.querySelectorAll("tr"));
+    if (rows.length === 0) return [table];
+
+    const hasAnyBreak = rows.some(
+      (r) =>
+        r.matches("[data-page-break], .page-break") ||
+        Boolean(r.querySelector("[data-page-break], .page-break"))
+    );
+    if (!hasAnyBreak) return [table];
+
+    const segments: Element[] = [];
+    let currentTable = table.cloneNode(false) as Element;
+    let currentTbody = document.createElement("tbody");
+    currentTable.appendChild(currentTbody);
+    segments.push(currentTable);
+
+    const colgroup = table.querySelector("colgroup");
+    if (colgroup) currentTable.insertBefore(colgroup.cloneNode(true), currentTbody);
+
+    for (let rIdx = 0; rIdx < rows.length; rIdx += 1) {
+      const row = rows[rIdx];
+      const hasBreak =
+        row.matches("[data-page-break], .page-break") ||
+        Boolean(row.querySelector("[data-page-break], .page-break"));
+
+      const cleanRow = row.cloneNode(true) as Element;
+      cleanRow.querySelectorAll("[data-page-break], .page-break").forEach((m) => m.remove());
+
+      if (hasBreak && rIdx > 0) {
+        currentTable = table.cloneNode(false) as Element;
+        currentTbody = document.createElement("tbody");
+        if (colgroup) currentTable.appendChild(colgroup.cloneNode(true));
+        currentTable.appendChild(currentTbody);
+        segments.push(currentTable);
       }
+      currentTbody.appendChild(cleanRow);
     }
     return segments;
   };
+
   const splitElement = (element: Element): Element[] => {
     if (element.localName === "table") return splitTableAtRowBreaks(element);
-    const segments = [element.cloneNode(false) as Element];
+    const segments: Element[] = [element.cloneNode(false) as Element];
     for (const child of Array.from(element.childNodes)) {
       if (child instanceof Element && isBreak(child)) {
         segments.push(element.cloneNode(false) as Element);
@@ -256,42 +299,180 @@ export function splitHtmlIntoPages(html: string): string[] {
     }
     return segments;
   };
+
+  type BlockItem = { type: "block"; html: string; el: Element } | { type: "break" };
+  const items: BlockItem[] = [];
+
   for (const node of Array.from(doc.body.childNodes)) {
     if (node instanceof Element && isBreak(node)) {
-      flush();
-      const isMarkerOnly =
-        (node.getAttribute("data-page-break") === "true" ||
-          node.classList.contains("page-break") ||
-          node.localName === "hr") &&
-        !node.textContent?.trim();
-      if (!isMarkerOnly) {
-        const cleanNode = node.cloneNode(true) as Element;
-        cleanNode.removeAttribute("data-page-break");
-        cleanNode.classList.remove("page-break");
-        const existingStyle = cleanNode.getAttribute("style") || "";
-        const cleanStyle = existingStyle
-          .replace(/page-break-before\s*:\s*always;?/gi, "")
-          .replace(/break-before\s*:\s*page;?/gi, "")
-          .trim();
-        if (cleanStyle) cleanNode.setAttribute("style", cleanStyle);
-        else cleanNode.removeAttribute("style");
-        current.push(sanitizeImportedHtml(cleanNode.outerHTML));
-      }
+      items.push({ type: "break" });
     } else if (node.nodeType === Node.COMMENT_NODE && /page[-_ ]?break/i.test(node.textContent || "")) {
-      flush();
+      items.push({ type: "break" });
     } else if (node.nodeType === Node.ELEMENT_NODE) {
       const element = node as Element;
       const segments = splitElement(element).filter((segment) => segment.innerHTML.trim());
       segments.forEach((segment, index) => {
-        if (index > 0) flush();
-        current.push(sanitizeImportedHtml(segment.outerHTML));
+        if (index > 0) items.push({ type: "break" });
+        const cleanNode = segment.cloneNode(true) as Element;
+        cleanNode.querySelectorAll('[data-page-break="true"], [data-page-break], .page-break').forEach((marker) => {
+          if (!marker.textContent?.trim()) {
+            marker.remove();
+          } else {
+            marker.removeAttribute("data-page-break");
+            marker.classList.remove("page-break");
+          }
+        });
+        const htmlStr = sanitizeImportedHtml(cleanNode.outerHTML);
+        if (htmlStr.trim()) {
+          items.push({ type: "block", html: htmlStr, el: cleanNode });
+        }
       });
     } else if (node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) {
-      current.push(`<p>${escapeHtml(node.textContent)}</p>`);
+      const p = document.createElement("p");
+      p.innerHTML = escapeHtml(node.textContent);
+      items.push({ type: "block", html: `<p>${escapeHtml(node.textContent)}</p>`, el: p });
     }
   }
-  flush();
+
+  // Calculate usable dimensions
+  const orientation = layout?.orientation || "portrait";
+  const paperWidth = layout?.paperSize?.width ?? 816;
+  const paperHeight = layout?.paperSize?.height ?? 1056;
+  const pageWidth = orientation === "landscape" ? Math.max(paperWidth, paperHeight) : Math.min(paperWidth, paperHeight);
+  const pageHeight = orientation === "landscape" ? Math.min(paperWidth, paperHeight) : Math.max(paperWidth, paperHeight);
+
+  const marginT = layout?.marginConfig?.top ?? 96;
+  const marginB = layout?.marginConfig?.bottom ?? 96;
+  const marginL = layout?.marginConfig?.left ?? 96;
+  const marginR = layout?.marginConfig?.right ?? 96;
+
+  const contentHeight = Math.max(200, pageHeight - marginT - marginB);
+  const contentWidth = Math.max(200, pageWidth - marginL - marginR);
+
+  const paginateItems = (maxHeight: number): string[] => {
+    const resultPages: string[] = [];
+    let currentBlocks: string[] = [];
+
+    let measureContainer: HTMLElement | null = null;
+    if (typeof document !== "undefined" && document.body) {
+      measureContainer = document.createElement("div");
+      measureContainer.style.cssText = `position:absolute;visibility:hidden;pointer-events:none;left:-99999px;top:0;width:${contentWidth}px;box-sizing:border-box;word-break:break-word;`;
+      measureContainer.className =
+        "text-sm leading-7 [&_p]:my-2 [&_h1]:mb-4 [&_h1]:mt-6 [&_h1]:text-2xl [&_h2]:mb-3 [&_h2]:mt-5 [&_h2]:text-xl";
+      document.body.appendChild(measureContainer);
+    }
+
+    const flushPage = () => {
+      const content = currentBlocks.join("").trim();
+      if (content) {
+        resultPages.push(content);
+      } else if (resultPages.length > 0) {
+        resultPages.push("<p><br/></p>");
+      }
+      currentBlocks = [];
+      if (measureContainer) measureContainer.innerHTML = "";
+    };
+
+    for (const item of items) {
+      if (item.type === "break") {
+        flushPage();
+        continue;
+      }
+
+      if (measureContainer) {
+        measureContainer.appendChild(item.el.cloneNode(true));
+        const currentH = measureContainer.scrollHeight;
+
+        if (currentH > maxHeight && currentBlocks.length > 0) {
+          flushPage();
+          measureContainer.appendChild(item.el.cloneNode(true));
+          currentBlocks.push(item.html);
+        } else if (currentH > maxHeight && currentBlocks.length === 0 && item.el.localName === "table") {
+          const rows = Array.from(item.el.querySelectorAll("tr"));
+          if (rows.length > 1) {
+            measureContainer.innerHTML = "";
+            let tableSeg = item.el.cloneNode(false) as Element;
+            let tbodySeg = document.createElement("tbody");
+            tableSeg.appendChild(tbodySeg);
+            const colgroup = item.el.querySelector("colgroup");
+            if (colgroup) tableSeg.insertBefore(colgroup.cloneNode(true), tbodySeg);
+
+            for (let rIdx = 0; rIdx < rows.length; rIdx += 1) {
+              const rowClone = rows[rIdx].cloneNode(true);
+              tbodySeg.appendChild(rowClone);
+              measureContainer.innerHTML = "";
+              measureContainer.appendChild(tableSeg.cloneNode(true));
+
+              if (measureContainer.scrollHeight > maxHeight && tbodySeg.children.length > 1) {
+                (rowClone as Element).remove();
+                resultPages.push(tableSeg.outerHTML);
+
+                tableSeg = item.el.cloneNode(false) as Element;
+                tbodySeg = document.createElement("tbody");
+                if (colgroup) tableSeg.appendChild(colgroup.cloneNode(true));
+                tableSeg.appendChild(tbodySeg);
+                tbodySeg.appendChild(rows[rIdx].cloneNode(true));
+              }
+            }
+            if (tbodySeg.children.length > 0) {
+              currentBlocks.push(tableSeg.outerHTML);
+            }
+          } else {
+            currentBlocks.push(item.html);
+          }
+        } else {
+          currentBlocks.push(item.html);
+        }
+      } else {
+        currentBlocks.push(item.html);
+      }
+    }
+
+    if (currentBlocks.length > 0) {
+      flushPage();
+    }
+    if (measureContainer) {
+      measureContainer.remove();
+    }
+
+    return resultPages;
+  };
+
+  let pages = paginateItems(contentHeight);
+
+  // If Word documented an exact page count in docProps/app.xml that is higher than height measurement:
+  if (
+    targetPageCount &&
+    targetPageCount > pages.length &&
+    targetPageCount <= 100 &&
+    pages.length > 0
+  ) {
+    const adjustedHeight = Math.max(150, contentHeight * (pages.length / targetPageCount));
+    const refinedPages = paginateItems(adjustedHeight);
+    if (refinedPages.length >= targetPageCount) {
+      pages = refinedPages;
+    }
+  }
+
   return pages.length ? pages : ["<p><br/></p>"];
+}
+
+async function readDocxPageCount(zip: JSZip): Promise<number> {
+  try {
+    const appFile = zip.file("docProps/app.xml");
+    if (!appFile) return 0;
+    const xmlText = await appFile.async("text");
+    const cleanXml = xmlText.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
+    const appDoc = new DOMParser().parseFromString(cleanXml, "application/xml");
+    const pagesNode =
+      appDoc.getElementsByTagNameNS("*", "Pages")[0] ||
+      appDoc.getElementsByTagName("Pages")[0] ||
+      appDoc.getElementsByTagName("w:Pages")[0];
+    const count = parseInt(pagesNode?.textContent?.trim() || "0", 10);
+    return Number.isFinite(count) && count > 0 ? count : 0;
+  } catch {
+    return 0;
+  }
 }
 
 /** Reads editable WordprocessingML content and embedded media from the DOCX package. */
@@ -302,6 +483,7 @@ async function parseDocxBuffer(buffer: ArrayBuffer): Promise<{
   pageLayouts?: ImportedPageLayout[];
 }> {
   const zip = await JSZip.loadAsync(buffer);
+  const docxPageCount = await readDocxPageCount(zip);
   const documentFile = zip.file("word/document.xml");
   if (!documentFile) throw new Error("This DOCX does not contain a Word document body.");
   const rawXml = await documentFile.async("text");
@@ -414,14 +596,14 @@ async function parseDocxBuffer(buffer: ArrayBuffer): Promise<{
     previousHeader = layout.headerHtml;
     previousFooter = layout.footerHtml;
     if (!part.html.trim()) continue;
-    const sectionPages = splitHtmlIntoPages(part.html);
+    const sectionPages = splitHtmlIntoPages(part.html, layout, docxPageCount);
     for (const page of sectionPages) {
       if (!page.trim()) continue;
       pages.push(page);
       pageLayouts.push(layout);
     }
   }
-  if (pages.length === 0) pages.push(...splitHtmlIntoPages(safeHtml));
+  if (pages.length === 0) pages.push(...splitHtmlIntoPages(safeHtml, undefined, docxPageCount));
   const pageLayout = pageLayouts[0] ?? getWordPageLayout(sectionProperties, mirroredMargins);
   return { html: safeHtml, pages, pageLayout, pageLayouts: pageLayouts.length ? pageLayouts : undefined };
 }
@@ -707,6 +889,12 @@ async function renderWordSections(
     } else if (block.localName === "sectPr") {
       sections.push({ html: currentHtml, properties: block });
       currentHtml = "";
+    } else if (
+      block.localName === "lastRenderedPageBreak" ||
+      block.nodeName.toLowerCase().endsWith("lastrenderedpagebreak") ||
+      (block.localName === "br" && wordAttribute(block, "type") === "page")
+    ) {
+      currentHtml += '<div data-page-break="true"></div>';
     } else if (block.localName !== "pPr" && block.localName !== "tcPr") {
       const nestedSections = await renderWordSections(block, zip, relationships, resolveTarget, listFormats, listCounters, wordStyles);
       for (const nested of nestedSections) {
@@ -1117,6 +1305,9 @@ async function renderWordInlineChildren(
         : content);
     } else if (child.localName === "lastRenderedPageBreak" || child.nodeName.toLowerCase().endsWith("lastrenderedpagebreak")) {
       parts.push('<div data-page-break="true"></div>');
+    } else if (child.localName === "br" || child.localName === "cr") {
+      if (wordAttribute(child, "type") === "page") parts.push('<div data-page-break="true"></div>');
+      else parts.push("<br/>");
     } else if (["sdt", "sdtcontent", "customxml", "smarttag", "ins", "del", "moveto", "movefrom", "dir", "bdo", "fldsimple", "ruby", "rt", "flddata"].includes(child.localName?.toLowerCase() || child.nodeName.replace(/^.*:/, "").toLowerCase())) {
       parts.push(await renderWordInlineChildren(child, zip, relationships, resolveTarget, wordStyles, paragraphRunProperties));
     }

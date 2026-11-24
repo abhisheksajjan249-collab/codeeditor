@@ -1,0 +1,4772 @@
+[
+  {
+    "id": "TC001",
+    "title": "Sign in and reach the main workspace",
+    "description": "A user can sign in with valid credentials and land in the main workspace area.",
+    "category": "User Login",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the user lands in the authenticated workspace area"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the dashboard or editor becomes available"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC002",
+    "title": "Create a new blank document from the dashboard",
+    "description": "An authenticated user can create a new blank document and open it in the editor.",
+    "category": "Document Dashboard & File Management",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Create a new blank document from the dashboard"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the editor opens with a new document"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a blank editing area is displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC003",
+    "title": "Sign in with an optional workspace and reach the correct area",
+    "description": "A user can provide an optional workspace during sign-in and be taken to the appropriate authenticated area.",
+    "category": "User Login",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the workspace field with a valid workspace name"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the user lands in the authenticated workspace area"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the expected authenticated landing area is shown"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC004",
+    "title": "Open an existing document from the dashboard",
+    "description": "An authenticated user can browse the dashboard and open an existing document in the editor.",
+    "category": "Document Dashboard & File Management",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Open an existing document from the dashboard"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the editor opens for the selected document"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the document content area is displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC005",
+    "title": "Export the current document to PDF",
+    "description": "This test verifies that a signed-in user can export the current document and see the export preview render correctly.",
+    "category": "Document Export & Print",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Open the export actions"
+      },
+      {
+        "type": "action",
+        "description": "Export the document to PDF"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the export preview is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the document pages are rendered in the export preview"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC006",
+    "title": "Open print preview for the current document",
+    "description": "This test verifies that a signed-in user can open print preview from the editor.",
+    "category": "Document Export & Print",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Open the export actions"
+      },
+      {
+        "type": "action",
+        "description": "Trigger printing for the document"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the browser print preview is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the document is ready for hardcopy output"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC007",
+    "title": "Search and filter workspace users",
+    "description": "An admin can filter the workspace user list by role and search for matching users by name or email.",
+    "category": "User Management",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the form"
+      },
+      {
+        "type": "action",
+        "description": "Click the user management area from the dashboard"
+      },
+      {
+        "type": "action",
+        "description": "Filter the user list by role"
+      },
+      {
+        "type": "action",
+        "description": "Search for a user by name or email"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the matching users are displayed in the list"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC008",
+    "title": "Apply inline text styling",
+    "description": "A selected passage can be made bold, italic, and underlined in the editor.",
+    "category": "Typography & Font Formatting",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select a passage of text"
+      },
+      {
+        "type": "action",
+        "description": "Apply bold to the selection"
+      },
+      {
+        "type": "action",
+        "description": "Apply italic to the selection"
+      },
+      {
+        "type": "action",
+        "description": "Apply underline to the selection"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the selected text shows inline styling changes"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC009",
+    "title": "Insert a table using the grid picker",
+    "description": "This verifies that an authenticated user can open the table grid picker and insert a new table into the document.",
+    "category": "Table Insertion & Quick Grids",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Open table insertion"
+      },
+      {
+        "type": "action",
+        "description": "Hover over the grid to choose a table size"
+      },
+      {
+        "type": "action",
+        "description": "Select a grid cell"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a new table is inserted into the document"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC010",
+    "title": "Merge adjacent table cells",
+    "description": "A user can combine selected neighboring cells into one cell and keep the combined content visible.",
+    "category": "Table Cell Merge & Split",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the form"
+      },
+      {
+        "type": "action",
+        "description": "Open the editor"
+      },
+      {
+        "type": "action",
+        "description": "Drag across two adjacent table cells"
+      },
+      {
+        "type": "action",
+        "description": "Merge the selected cells"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the table now contains a merged cell with combined content"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC011",
+    "title": "Show the table context menu on right-click",
+    "description": "Verifies that right-clicking inside a table cell opens the table context menu at the pointer location.",
+    "category": "Table Context Menu",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Open the editor workspace"
+      },
+      {
+        "type": "action",
+        "description": "Right-click inside a table cell"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the table context menu is displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the menu appears at the pointer location"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC012",
+    "title": "Insert a chart into the document",
+    "description": "Verifies that a signed-in user can add a chart to the editor and see it appear in the document.",
+    "category": "Charts & Data Visualization",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the link to open the editor"
+      },
+      {
+        "type": "action",
+        "description": "Click the chart insertion control"
+      },
+      {
+        "type": "action",
+        "description": "Choose a bar chart type"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a chart is displayed in the document"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC013",
+    "title": "Switch page orientation",
+    "description": "The user can change the document between portrait and landscape orientation and see the page update.",
+    "category": "Page Setup & Layout Margins",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the link to open the editor"
+      },
+      {
+        "type": "action",
+        "description": "Open the layout controls"
+      },
+      {
+        "type": "action",
+        "description": "Switch the page orientation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the page orientation updates"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC014",
+    "title": "Import a DOCX document into the editor",
+    "description": "This test verifies that a signed-in user can import a DOCX file and see the document render in the editor.",
+    "category": "Document Import & Upload",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Open the document import flow"
+      },
+      {
+        "type": "action",
+        "description": "Upload a DOCX file"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the imported document is displayed in the editor"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the document content renders across pages"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC015",
+    "title": "Search for a document by title on the dashboard",
+    "description": "An authenticated user can filter the dashboard by a search query and see matching documents.",
+    "category": "Document Dashboard & File Management",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Type a document title into the search field"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify matching documents are displayed"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify non-matching documents are hidden"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC016",
+    "title": "Invite a new workspace user",
+    "description": "An admin can open the invite flow and send a workspace invitation to a new user.",
+    "category": "User Management",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the form"
+      },
+      {
+        "type": "action",
+        "description": "Click the user management area from the dashboard"
+      },
+      {
+        "type": "action",
+        "description": "Open the invite user flow"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the invitee email field with invitee@example.com"
+      },
+      {
+        "type": "action",
+        "description": "Submit the invite"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC017",
+    "title": "Apply heading levels with automatic numbering",
+    "description": "Paragraphs can be promoted to headings and receive outline numbering in the editor.",
+    "category": "Heading Styles & Numbering",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select a paragraph of text"
+      },
+      {
+        "type": "action",
+        "description": "Apply a heading style"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the heading is displayed with automatic outline numbering"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC018",
+    "title": "Split a merged table cell",
+    "description": "A user can split a previously merged cell and restore the original grid structure.",
+    "category": "Table Cell Merge & Split",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the form"
+      },
+      {
+        "type": "action",
+        "description": "Open the editor"
+      },
+      {
+        "type": "action",
+        "description": "Create or locate a merged table cell"
+      },
+      {
+        "type": "action",
+        "description": "Click inside the merged cell"
+      },
+      {
+        "type": "action",
+        "description": "Split the cell"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the original table grid is restored"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC019",
+    "title": "Insert a row below from the table context menu",
+    "description": "Verifies that the table context menu can insert a new row below the selected cell.",
+    "category": "Table Context Menu",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Open the editor workspace"
+      },
+      {
+        "type": "action",
+        "description": "Right-click inside a table cell"
+      },
+      {
+        "type": "action",
+        "description": "Open the insert submenu"
+      },
+      {
+        "type": "action",
+        "description": "Insert a row below"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify an additional table row is displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC020",
+    "title": "Accept all tracked changes",
+    "description": "The user can accept all tracked changes and see every pending edit applied to the document.",
+    "category": "Track Changes & Collaboration",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the link to open the editor"
+      },
+      {
+        "type": "action",
+        "description": "Turn on track changes"
+      },
+      {
+        "type": "action",
+        "description": "Make multiple edits in the document body"
+      },
+      {
+        "type": "action",
+        "description": "Accept all tracked changes"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify all edits are applied to the document"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC021",
+    "title": "Preserve headings and tables during document import",
+    "description": "This test verifies that a signed-in user can import a document with headings and tables and keep its formatting intact.",
+    "category": "Document Import & Upload",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Open the document import flow"
+      },
+      {
+        "type": "action",
+        "description": "Upload a file that contains headings and a table"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify headings are preserved in the imported document"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the table is preserved in the imported document"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC022",
+    "title": "Delete a document from the dashboard",
+    "description": "An authenticated user can remove a document from the dashboard and see it disappear from the list.",
+    "category": "Document Dashboard & File Management",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Delete an existing document from the dashboard"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the deleted document is no longer shown"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the dashboard still displays the remaining documents"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC023",
+    "title": "Create a table with custom dimensions",
+    "description": "This verifies that an authenticated user can open the custom table dialog, enter dimensions, and insert the table successfully.",
+    "category": "Table Insertion & Quick Grids",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Open the custom table dialog"
+      },
+      {
+        "type": "action",
+        "description": "Enter row and column counts"
+      },
+      {
+        "type": "action",
+        "description": "Confirm insertion"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the table is added to the page"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC024",
+    "title": "Split one table into two tables",
+    "description": "A user can separate a table into two independent tables from within the editor.",
+    "category": "Table Cell Merge & Split",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the form"
+      },
+      {
+        "type": "action",
+        "description": "Open the editor"
+      },
+      {
+        "type": "action",
+        "description": "Create or locate a table with multiple rows"
+      },
+      {
+        "type": "action",
+        "description": "Split the table"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the document now contains two separate tables"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC025",
+    "title": "Clear the selected table cell from the context menu",
+    "description": "Verifies that the delete submenu can clear the contents of a table cell without removing the table.",
+    "category": "Table Context Menu",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Open the editor workspace"
+      },
+      {
+        "type": "action",
+        "description": "Right-click inside a table cell that contains content"
+      },
+      {
+        "type": "action",
+        "description": "Open the delete submenu"
+      },
+      {
+        "type": "action",
+        "description": "Clear the cell content"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the selected cell is empty"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the table remains visible"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC026",
+    "title": "Change paper size",
+    "description": "The user can change the document paper size and see the page dimensions update.",
+    "category": "Page Setup & Layout Margins",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the link to open the editor"
+      },
+      {
+        "type": "action",
+        "description": "Open the layout controls"
+      },
+      {
+        "type": "action",
+        "description": "Change the paper size"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the page dimensions update"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC027",
+    "title": "Track edits in the document",
+    "description": "The user can turn on tracked changes and see inline revision marks when text is edited.",
+    "category": "Track Changes & Collaboration",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the link to open the editor"
+      },
+      {
+        "type": "action",
+        "description": "Turn on track changes"
+      },
+      {
+        "type": "action",
+        "description": "Type new text into the document body"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify inline revision marks are visible"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC028",
+    "title": "Show validation feedback for an invalid email format",
+    "description": "The login form blocks submission and shows validation feedback when the email format is invalid.",
+    "category": "User Login",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with an invalid email format"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a validation error for the email field is visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the form is not accepted"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC029",
+    "title": "Change paragraph alignment",
+    "description": "A selected paragraph can be aligned left, center, right, and justified from the editor.",
+    "category": "Paragraph Alignment & Spacing",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select a paragraph of text"
+      },
+      {
+        "type": "action",
+        "description": "Change the paragraph alignment"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the paragraph alignment updates"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC030",
+    "title": "Merge adjacent tables",
+    "description": "A user can join two neighboring tables into one combined table.",
+    "category": "Table Cell Merge & Split",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the form"
+      },
+      {
+        "type": "action",
+        "description": "Open the editor"
+      },
+      {
+        "type": "action",
+        "description": "Create or locate two adjacent tables"
+      },
+      {
+        "type": "action",
+        "description": "Merge the current table with the next table"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the two tables become one combined table"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC031",
+    "title": "Switch chart type from the insertion flow",
+    "description": "Verifies that a signed-in user can choose a different chart type during insertion and see the selected chart render.",
+    "category": "Charts & Data Visualization",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the link to open the editor"
+      },
+      {
+        "type": "action",
+        "description": "Click the chart insertion control"
+      },
+      {
+        "type": "action",
+        "description": "Choose a line chart type"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a chart is displayed in the document"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC032",
+    "title": "Accept a tracked change",
+    "description": "The user can accept an individual tracked change and see the document update accordingly.",
+    "category": "Track Changes & Collaboration",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the link to open the editor"
+      },
+      {
+        "type": "action",
+        "description": "Turn on track changes"
+      },
+      {
+        "type": "action",
+        "description": "Make an edit in the document body"
+      },
+      {
+        "type": "action",
+        "description": "Accept the tracked change"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the edit is applied to the document"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC033",
+    "title": "Renumber headings after editing a heading title",
+    "description": "Editing a heading title causes the document outline numbers to update dynamically.",
+    "category": "Heading Styles & Numbering",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Apply heading styles to at least two sections"
+      },
+      {
+        "type": "action",
+        "description": "Edit one heading title"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the heading numbering updates after the edit"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC034",
+    "title": "Switch dashboard layout between grid and list views",
+    "description": "An authenticated user can change the dashboard layout and still see the document collection.",
+    "category": "Document Dashboard & File Management",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Switch the dashboard to the alternate document view"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the document collection remains visible"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the dashboard view changes"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC035",
+    "title": "Insert a styled table template",
+    "description": "This verifies that an authenticated user can choose a table template and insert a formatted table into the document.",
+    "category": "Table Insertion & Quick Grids",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Open table templates"
+      },
+      {
+        "type": "action",
+        "description": "Choose a styled table template"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a formatted table is inserted into the document"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC036",
+    "title": "Update chart data and see the chart refresh",
+    "description": "Verifies that a user can modify chart sample data and the chart updates to reflect the new values.",
+    "category": "Charts & Data Visualization",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the link to open the editor"
+      },
+      {
+        "type": "action",
+        "description": "Click the chart in the document"
+      },
+      {
+        "type": "action",
+        "description": "Open the chart properties panel"
+      },
+      {
+        "type": "action",
+        "description": "Modify the sample data series"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the chart re-renders with updated data"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC037",
+    "title": "Apply a margin preset",
+    "description": "The user can choose a margin preset and see the document content area resize accordingly.",
+    "category": "Page Setup & Layout Margins",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the link to open the editor"
+      },
+      {
+        "type": "action",
+        "description": "Open the layout controls"
+      },
+      {
+        "type": "action",
+        "description": "Choose a margin preset"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the page content area resizes"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC038",
+    "title": "Add a review comment",
+    "description": "The user can select text, add a comment, and see the comment appear in the review sidebar.",
+    "category": "Track Changes & Collaboration",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the link to open the editor"
+      },
+      {
+        "type": "action",
+        "description": "Select text in the document body"
+      },
+      {
+        "type": "action",
+        "description": "Add a comment"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the comment appears in the review sidebar"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC039",
+    "title": "Edit the running header",
+    "description": "The user can enter header content and see it appear in the document header area.",
+    "category": "Headers, Footers & Page Numbers",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the link to open the editor"
+      },
+      {
+        "type": "action",
+        "description": "Enter header editing mode"
+      },
+      {
+        "type": "action",
+        "description": "Type the header text"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the header content is visible"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC040",
+    "title": "Change font family and size",
+    "description": "Selected text can be restyled with a different font family and size.",
+    "category": "Typography & Font Formatting",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select a passage of text"
+      },
+      {
+        "type": "action",
+        "description": "Change the font family of the selection"
+      },
+      {
+        "type": "action",
+        "description": "Change the font size of the selection"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the selected text uses the chosen typography"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC041",
+    "title": "Reject a tracked change",
+    "description": "The user can reject an individual tracked change and see the document revert accordingly.",
+    "category": "Track Changes & Collaboration",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the link to open the editor"
+      },
+      {
+        "type": "action",
+        "description": "Turn on track changes"
+      },
+      {
+        "type": "action",
+        "description": "Make an edit in the document body"
+      },
+      {
+        "type": "action",
+        "description": "Reject the tracked change"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the edit is reverted"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC042",
+    "title": "Import a text-based file into the editor",
+    "description": "This test verifies that a signed-in user can import an HTML, Markdown, or TXT file and see the parsed content in the editor.",
+    "category": "Document Import & Upload",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Open the document import flow"
+      },
+      {
+        "type": "action",
+        "description": "Upload a supported text-based file"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the parsed content is displayed in the editor"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the imported structure is reflected in the document"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC043",
+    "title": "Preserve table content when adding a row above",
+    "description": "This verifies that a user can insert a row above the active cell while keeping existing table content intact.",
+    "category": "Table Row & Column Manipulation",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Open table insertion"
+      },
+      {
+        "type": "action",
+        "description": "Select a grid cell"
+      },
+      {
+        "type": "action",
+        "description": "Place the cursor in a table cell"
+      },
+      {
+        "type": "action",
+        "description": "Insert a row above"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a new row appears and existing content is preserved"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC044",
+    "title": "Create a bulleted list with continued items",
+    "description": "Text can be converted into a bulleted list and extended with additional items.",
+    "category": "Paragraph Alignment & Spacing",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Place the cursor in the document body"
+      },
+      {
+        "type": "action",
+        "description": "Create a bulleted list"
+      },
+      {
+        "type": "action",
+        "description": "Continue adding list items"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the bulleted list is displayed with multiple items"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC045",
+    "title": "Merge selection preserves contents and structure",
+    "description": "A user can merge a multi-cell selection without losing visible content in the combined result.",
+    "category": "Table Cell Merge & Split",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the form"
+      },
+      {
+        "type": "action",
+        "description": "Open the editor"
+      },
+      {
+        "type": "action",
+        "description": "Insert a table with text in neighboring cells"
+      },
+      {
+        "type": "action",
+        "description": "Select adjacent cells that contain content"
+      },
+      {
+        "type": "action",
+        "description": "Merge the selected cells"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the merged cell displays the combined cell content"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC046",
+    "title": "Select a full table row from the context menu",
+    "description": "Verifies that the select submenu can select an entire table row for bulk table actions.",
+    "category": "Table Context Menu",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Open the editor workspace"
+      },
+      {
+        "type": "action",
+        "description": "Right-click inside a table cell"
+      },
+      {
+        "type": "action",
+        "description": "Open the select submenu"
+      },
+      {
+        "type": "action",
+        "description": "Select the row"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the full table row is selected"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC047",
+    "title": "Edit the running footer",
+    "description": "The user can enter footer content and see it appear in the document footer area.",
+    "category": "Headers, Footers & Page Numbers",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the link to open the editor"
+      },
+      {
+        "type": "action",
+        "description": "Enter footer editing mode"
+      },
+      {
+        "type": "action",
+        "description": "Type the footer text"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the footer content is visible"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC048",
+    "title": "Create a numbered list with automatic continuation",
+    "description": "Text can be converted into a numbered list that continues numbering as new items are added.",
+    "category": "Paragraph Alignment & Spacing",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Place the cursor in the document body"
+      },
+      {
+        "type": "action",
+        "description": "Create a numbered list"
+      },
+      {
+        "type": "action",
+        "description": "Continue adding list items"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the numbered list continues automatically"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC049",
+    "title": "Add a column to the right of the active cell",
+    "description": "This verifies that a user can expand a table by inserting a column to the right from the current cell.",
+    "category": "Table Row & Column Manipulation",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Open table insertion"
+      },
+      {
+        "type": "action",
+        "description": "Select a grid cell"
+      },
+      {
+        "type": "action",
+        "description": "Place the cursor in a table cell"
+      },
+      {
+        "type": "action",
+        "description": "Insert a column to the right"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the table expands with a new column"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC050",
+    "title": "Change page number format",
+    "description": "The user can select a page number format and see page numbers render in the chosen style.",
+    "category": "Headers, Footers & Page Numbers",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the email field with {{LOGIN_USER}}"
+      },
+      {
+        "type": "action",
+        "description": "Fill in the password field with {{LOGIN_PASSWORD}}"
+      },
+      {
+        "type": "action",
+        "description": "Submit the login form"
+      },
+      {
+        "type": "action",
+        "description": "Click the link to open the editor"
+      },
+      {
+        "type": "action",
+        "description": "Open the page number format control"
+      },
+      {
+        "type": "action",
+        "description": "Select a page number format"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify the page numbers render in the selected format"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC051",
+    "title": "Verify login input validation with invalid email format",
+    "description": "Ensure that submitting an invalid email displays appropriate validation error.",
+    "category": "User Login",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Enter invalid email format into email field"
+      },
+      {
+        "type": "action",
+        "description": "Submit login form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify validation error is displayed"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC052",
+    "title": "Verify login submission with empty password field",
+    "description": "Ensure that empty password field triggers client-side required field validation.",
+    "category": "User Login",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /login"
+      },
+      {
+        "type": "action",
+        "description": "Fill valid email but leave password empty"
+      },
+      {
+        "type": "action",
+        "description": "Click Login button"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify password required error message appears"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC053",
+    "title": "Request password reset with valid email address",
+    "description": "User can submit email on forgot password page and receive confirmation.",
+    "category": "User Login",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /forgot-password"
+      },
+      {
+        "type": "action",
+        "description": "Enter registered email address"
+      },
+      {
+        "type": "action",
+        "description": "Click Send Reset Link button"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify reset email confirmation message is displayed"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC054",
+    "title": "Reset password with matching confirmation password",
+    "description": "User can enter new password and matching confirmation to reset account credentials.",
+    "category": "User Login",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /reset-password"
+      },
+      {
+        "type": "action",
+        "description": "Enter new password and matching confirm password"
+      },
+      {
+        "type": "action",
+        "description": "Submit password reset form"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify success message and redirect to login"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC055",
+    "title": "Filter documents in dashboard using search input",
+    "description": "Typing a query in the dashboard search bar filters document cards in real time.",
+    "category": "Document Dashboard & File Management",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /dashboard"
+      },
+      {
+        "type": "action",
+        "description": "Type search keyword into document search bar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify only matching document titles remain visible"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC056",
+    "title": "Toggle dashboard view mode between grid and list layout",
+    "description": "User can switch document presentation between grid card view and compact list view.",
+    "category": "Document Dashboard & File Management",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /dashboard"
+      },
+      {
+        "type": "action",
+        "description": "Click list view toggle button"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify documents display in compact table format"
+      },
+      {
+        "type": "action",
+        "description": "Click grid view toggle button"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify documents display as visual grid cards"
+      }
+    ],
+    "priority": "Low"
+  },
+  {
+    "id": "TC057",
+    "title": "Delete document from dashboard with confirmation",
+    "description": "User can delete an unwanted document and verify it is removed from list.",
+    "category": "Document Dashboard & File Management",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /dashboard"
+      },
+      {
+        "type": "action",
+        "description": "Click delete icon on target document card"
+      },
+      {
+        "type": "action",
+        "description": "Confirm document deletion in confirmation prompt"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify deleted document is no longer listed in dashboard"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC058",
+    "title": "Filter user list by role in user administration",
+    "description": "Administrator can filter workspace user table by Admin, Author, or Viewer roles.",
+    "category": "User Management",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /dashboard/users"
+      },
+      {
+        "type": "action",
+        "description": "Select Author filter from role dropdown"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify only users with Author role are listed"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC059",
+    "title": "Open invite user dialog and validate required email",
+    "description": "Admin opens invite modal and verifies email format is enforced.",
+    "category": "User Management",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /dashboard/users"
+      },
+      {
+        "type": "action",
+        "description": "Click Invite User button"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify invite user modal dialog opens"
+      },
+      {
+        "type": "action",
+        "description": "Submit empty form and verify error message"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC060",
+    "title": "Normal Enter creates paragraph without creating unnecessary page",
+    "description": "Pressing Enter in the document editor inserts a paragraph break within the current page.",
+    "category": "Editor Canvas & Pagination",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click inside first paragraph and press Enter"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify new paragraph is created on the same page"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify total page count remains 1"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC061",
+    "title": "Manual page break creates new document page immediately",
+    "description": "Pressing Ctrl+Enter creates an intentional manual page break and moves caret to page 2.",
+    "category": "Editor Canvas & Pagination",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Type text on page 1 and press Ctrl+Enter"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a second page is added to the document"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify total page count increases to 2"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC062",
+    "title": "Automatic content overflow generates next page when writing area is filled",
+    "description": "Typing substantial content beyond page bottom margin triggers automatic page overflow.",
+    "category": "Editor Canvas & Pagination",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Insert multiple long paragraphs until page boundary is exceeded"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify overflowing text flows onto page 2 seamlessly"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify page structure remains intact without content loss"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC063",
+    "title": "Backspace at start of page 2 merges content back into page 1",
+    "description": "Pressing Backspace at the beginning of an empty second page merges and removes page 2.",
+    "category": "Editor Canvas & Pagination",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Navigate to top of page 2 and press Backspace"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify caret returns to bottom of page 1"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify empty page 2 is cleanly removed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC064",
+    "title": "Increase document zoom percentage via zoom in button",
+    "description": "Clicking zoom in button scales document canvas up from 100% to 110% or higher.",
+    "category": "Zoom & View Controls",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click Zoom In (+) button in editor footer"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify zoom label updates to 110%"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify document canvas visually expands proportionally"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC065",
+    "title": "Decrease document zoom percentage via zoom out button",
+    "description": "Clicking zoom out button scales document canvas down from 100% to 90% or lower.",
+    "category": "Zoom & View Controls",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click Zoom Out (-) button in editor footer"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify zoom label updates to 90%"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify document canvas visually contracts proportionally"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC066",
+    "title": "Toggle horizontal document ruler visibility",
+    "description": "User can toggle the top document ruler on and off from view controls.",
+    "category": "Zoom & View Controls",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click Ruler toggle checkbox in ribbon View tab"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify horizontal document ruler is hidden"
+      },
+      {
+        "type": "action",
+        "description": "Click Ruler toggle checkbox again"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify horizontal document ruler is restored"
+      }
+    ],
+    "priority": "Low"
+  },
+  {
+    "id": "TC067",
+    "title": "Apply bold formatting to selected text using Ctrl+B",
+    "description": "Selecting text and pressing Ctrl+B applies strong font weight formatting.",
+    "category": "Typography & Font Formatting",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select a word inside document and press Ctrl+B"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify selected text has bold style applied"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC068",
+    "title": "Apply italic and underline formatting to selected text",
+    "description": "User can apply italic (Ctrl+I) and underline (Ctrl+U) formatting simultaneously.",
+    "category": "Typography & Font Formatting",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select text and click Italic button in Home ribbon"
+      },
+      {
+        "type": "action",
+        "description": "Click Underline button in Home ribbon"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify selected text has italic style and underline style"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC069",
+    "title": "Change font family from dropdown selector",
+    "description": "User selects text and picks a different font family like Times New Roman or Calibri.",
+    "category": "Typography & Font Formatting",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select text and open Font Family dropdown in ribbon"
+      },
+      {
+        "type": "action",
+        "description": "Select 'Times New Roman' from dropdown"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify font-family of selected text updates to Times New Roman"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC070",
+    "title": "Change font size using font size selector",
+    "description": "User selects text and changes size from 12pt to 24pt.",
+    "category": "Typography & Font Formatting",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select text and choose 24pt from Font Size dropdown"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify font-size increases to 24pt or equivalent px"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC071",
+    "title": "Change text color using color picker palette",
+    "description": "User picks a custom text foreground color from the ribbon palette.",
+    "category": "Typography & Font Formatting",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select text and click Font Color picker"
+      },
+      {
+        "type": "action",
+        "description": "Select blue swatch from color grid"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify selected text color updates to blue"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC072",
+    "title": "Change text background highlight color",
+    "description": "User applies yellow text highlight formatting to selected text.",
+    "category": "Typography & Font Formatting",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select text and click Text Highlight Color picker"
+      },
+      {
+        "type": "action",
+        "description": "Choose yellow highlight swatch"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify background color of selected text updates to yellow"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC073",
+    "title": "Clear formatting to reset text to default body style",
+    "description": "Clicking Clear Formatting button removes bold, italic, color, and size overrides.",
+    "category": "Typography & Font Formatting",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select styled text and click Clear Formatting button in ribbon"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text returns to standard paragraph styling"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC074",
+    "title": "Align paragraph text to center",
+    "description": "Clicking Center Alignment button centers paragraph text across the page width.",
+    "category": "Paragraph Alignment & Spacing",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Place cursor in paragraph and click Align Center button"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text alignment is centered"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC075",
+    "title": "Align paragraph text to right",
+    "description": "Clicking Right Alignment button aligns text to the right margin.",
+    "category": "Paragraph Alignment & Spacing",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Place cursor in paragraph and click Align Right button"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text alignment is right-aligned"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC076",
+    "title": "Apply justify alignment to paragraph",
+    "description": "Clicking Justify button distributes text evenly between left and right margins.",
+    "category": "Paragraph Alignment & Spacing",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Place cursor in multi-line paragraph and click Justify button"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text alignment style is justify"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC077",
+    "title": "Adjust line spacing to 1.5 spacing",
+    "description": "User selects 1.5 line spacing from the paragraph line spacing menu.",
+    "category": "Paragraph Alignment & Spacing",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Open Line Spacing menu and choose 1.5"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify line-height increases to 1.5"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC078",
+    "title": "Increase and decrease paragraph indent",
+    "description": "Clicking Increase Indent pushes paragraph right by standard tab stop; Decrease Indent reverses it.",
+    "category": "Paragraph Alignment & Spacing",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click Increase Indent button in ribbon"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify paragraph margin-left increases by standard indent"
+      },
+      {
+        "type": "action",
+        "description": "Click Decrease Indent button"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify paragraph margin-left returns to original position"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC079",
+    "title": "Insert bulleted list and verify bullet items",
+    "description": "Clicking Bulleted List button creates an unordered list with disc bullets.",
+    "category": "Paragraph Alignment & Spacing",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click Bulleted List button in ribbon"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify ul list element is inserted"
+      },
+      {
+        "type": "action",
+        "description": "Type item 1 and press Enter"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify second bulleted li item is created"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC080",
+    "title": "Insert numbered list and verify sequence increment",
+    "description": "Clicking Numbered List button creates an ordered list that automatically numbers items.",
+    "category": "Paragraph Alignment & Spacing",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click Numbered List button in ribbon"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify ol list element is inserted"
+      },
+      {
+        "type": "action",
+        "description": "Type first line and press Enter"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify item 2 is numbered sequentially"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC081",
+    "title": "Apply Heading 1 style to paragraph",
+    "description": "User applies Heading 1 style from Style selector and verifies large font and legal number.",
+    "category": "Heading Styles & Numbering",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select paragraph and click Heading 1 in Style gallery"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify paragraph transforms to H1 heading"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify legal outline numbering prefix (e.g. 1.0) is present"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC082",
+    "title": "Apply Heading 2 and verify hierarchical outline numbering (e.g. 1.1)",
+    "description": "Applying Heading 2 subordinate to Heading 1 calculates correct sub-numbering.",
+    "category": "Heading Styles & Numbering",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Create paragraph under H1 and apply Heading 2 style"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify H2 numbering displays subordinate prefix (1.1)"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC083",
+    "title": "Change heading back to Normal text style",
+    "description": "Selecting a heading and applying Normal style restores standard body typography.",
+    "category": "Heading Styles & Numbering",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select existing H1 heading and click Normal in Style gallery"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify heading converts back to standard paragraph p element"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify outline number is removed"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC084",
+    "title": "Insert pre-styled table from Table Templates gallery",
+    "description": "User opens Table Templates and selects a pre-styled corporate theme table.",
+    "category": "Table Insertion & Quick Grids",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Open Table Templates dialog from Insert tab"
+      },
+      {
+        "type": "action",
+        "description": "Choose Modern Corporate styled template"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify styled table is inserted with header background and borders"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC085",
+    "title": "Insert custom dimensions table via manual row and column dialog",
+    "description": "User enters custom row and column numbers (4 rows, 5 columns) in insert table modal.",
+    "category": "Table Insertion & Quick Grids",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click Insert Table menu and select Custom Table"
+      },
+      {
+        "type": "action",
+        "description": "Set rows to 4 and columns to 5 and submit"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify table with exactly 4 tr rows and 5 cells per row is created"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC086",
+    "title": "Insert row above active table cell",
+    "description": "Placing cursor in row 2 and clicking Insert Row Above inserts a new row between row 1 and 2.",
+    "category": "Table Row & Column Manipulation",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Place cursor in second row of table"
+      },
+      {
+        "type": "action",
+        "description": "Click Insert Row Above in table toolbar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a new empty row appears above the current row"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify column count matches existing rows"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC087",
+    "title": "Insert column to the left of active cell",
+    "description": "Clicking Insert Column Left adds a new column before active column and recalculates widths.",
+    "category": "Table Row & Column Manipulation",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Place cursor in table cell and click Insert Column Left"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify a new column appears to the left across all rows"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify column widths distribute proportionally"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC088",
+    "title": "Delete active table row",
+    "description": "Clicking Delete Row removes the row containing active caret and preserves remaining rows.",
+    "category": "Table Row & Column Manipulation",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Place cursor in row 2 and click Delete Row"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify row 2 is deleted from DOM"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify total table row count decreases by 1"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC089",
+    "title": "Delete active table column",
+    "description": "Clicking Delete Column removes active column cells across all rows.",
+    "category": "Table Row & Column Manipulation",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Place cursor in column 2 and click Delete Column"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify cell at index 1 is removed from every row"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify remaining columns expand to fill table width"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC090",
+    "title": "Delete entire table from document",
+    "description": "Clicking Delete Table removes the complete table element from the page.",
+    "category": "Table Row & Column Manipulation",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click inside table and click Delete Table"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify table is completely removed from document page"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC091",
+    "title": "Apply 9-box cell alignment Top-Center",
+    "description": "Clicking Top-Center in 9-box alignment matrix sets vertical top and horizontal center.",
+    "category": "Table Cell Alignment & Text Direction",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select table cell and click Top-Center in 9-box alignment grid"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify cell vertical-align is top and text-align is center"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC092",
+    "title": "Apply 9-box cell alignment Middle-Center (true vertical and horizontal centering)",
+    "description": "Clicking Middle-Center in 9-box matrix centers text perfectly in the middle of cell.",
+    "category": "Table Cell Alignment & Text Direction",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select table cell and click Middle-Center in 9-box alignment grid"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify cell vertical-align is middle and text-align is center"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC093",
+    "title": "Apply 9-box cell alignment Bottom-Right",
+    "description": "Clicking Bottom-Right sets vertical bottom and horizontal right alignment.",
+    "category": "Table Cell Alignment & Text Direction",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select table cell and click Bottom-Right in 9-box alignment grid"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify cell vertical-align is bottom and text-align is right"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC094",
+    "title": "Toggle vertical text direction in table cell",
+    "description": "Clicking Text Direction rotates cell text orientation from horizontal to vertical writing mode.",
+    "category": "Table Cell Alignment & Text Direction",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Place cursor in cell with text and click Text Direction button"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify cell writing-mode is set to vertical-rl"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify row height automatically increases to accommodate vertical text"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC095",
+    "title": "Split single unmerged cell horizontally into two cells",
+    "description": "Clicking Split Cell on a standard cell divides it into two half-width cells.",
+    "category": "Table Cell Merge & Split",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Place cursor in single table cell and click Split Cell"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify cell divides into two adjacent cells"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify table remains rectangular with aligned columns"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC096",
+    "title": "Split table into two separate tables at selected row",
+    "description": "Clicking Split Table divides existing table into two independent tables at caret row.",
+    "category": "Table Cell Merge & Split",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Place cursor in row 2 of 4-row table and click Split Table"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify first table retains row 1"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify second independent table contains rows 2 through 4"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC097",
+    "title": "Merge adjacent tables into single table",
+    "description": "Clicking Merge with Next Table combines two adjacent tables into a single unified table.",
+    "category": "Table Cell Merge & Split",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Place cursor in first table and click Merge with Next Table"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify rows of second table are appended to first table"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify second table element is removed"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC098",
+    "title": "AutoFit table to window width",
+    "description": "Clicking AutoFit to Window sets table width to 100% of usable page width.",
+    "category": "Table AutoFit & Sizing",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click inside table and select AutoFit > AutoFit Window"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify table width is set to 100%"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify table layout is set to fixed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC099",
+    "title": "AutoFit table to cell content width",
+    "description": "Clicking AutoFit to Contents contracts columns to match longest text inside cells.",
+    "category": "Table AutoFit & Sizing",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click inside table and select AutoFit > AutoFit to Contents"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify table layout becomes auto and column widths fit content"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC100",
+    "title": "Lock table column dimensions to Fixed Column Width",
+    "description": "Clicking Fixed Column Width computes pixel widths and prevents unexpected layout shifts.",
+    "category": "Table AutoFit & Sizing",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click inside table and select AutoFit > Fixed Column Width"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify colgroup and cells have explicit pixel widths assigned"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC101",
+    "title": "Distribute table columns evenly across table width",
+    "description": "Clicking Distribute Columns Evenly gives each column equal width percentage.",
+    "category": "Table AutoFit & Sizing",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click inside uneven table and click Distribute Columns Evenly"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify all columns have identical width values"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC102",
+    "title": "Distribute table rows evenly across table height",
+    "description": "Clicking Distribute Rows Evenly balances row heights equally.",
+    "category": "Table AutoFit & Sizing",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click inside table and click Distribute Rows Evenly"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify all rows share equal height styling"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC103",
+    "title": "Drag bottom-right resize handle inward to shrink table with automatic text wrapping",
+    "description": "Dragging resize handle inward makes table smaller, wraps text automatically, and expands row height.",
+    "category": "Table Interactive Resizing & Drag Move",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Insert table and enter multiple sentences into cells"
+      },
+      {
+        "type": "action",
+        "description": "Click table to reveal bottom-right resize handle"
+      },
+      {
+        "type": "action",
+        "description": "Drag resize handle inward to reduce table width"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify table width becomes smaller"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text inside cells wraps automatically without truncation"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify row height increases to accommodate wrapped lines"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC104",
+    "title": "Drag bottom-right resize handle outward to expand table width",
+    "description": "Dragging resize handle outward increases table width proportionally across all columns.",
+    "category": "Table Interactive Resizing & Drag Move",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Drag bottom-right resize handle outward to right"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify table width expands"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify column widths scale proportionally"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC105",
+    "title": "Drag top-left move handle to relocate table within document page",
+    "description": "Hovering over table reveals top-left move handle; dragging repositions table without page corruption.",
+    "category": "Table Interactive Resizing & Drag Move",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Hover over top-left of table to reveal Move handle"
+      },
+      {
+        "type": "action",
+        "description": "Drag move handle down below second paragraph"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify table relocates to new target position"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify surrounding paragraphs and page content remain intact"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC106",
+    "title": "Right-click table cell opens Microsoft Word-style context menu",
+    "description": "Right-clicking any cell opens contextual menu with Clipboard, Insert, Delete, and AutoFit.",
+    "category": "Table Context Menu",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Right-click inside any table cell"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify TableContextMenu appears at mouse coordinates"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify Insert, Delete Cells, Select, and AutoFit items are visible"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC107",
+    "title": "Execute Insert Row Below from right-click context menu",
+    "description": "Selecting Insert > Insert Rows Below from context menu inserts row below right-clicked cell.",
+    "category": "Table Context Menu",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Right-click cell at row 1 col 1"
+      },
+      {
+        "type": "action",
+        "description": "Hover over Insert submenu and click Insert Rows Below"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify new row is inserted directly below row 1"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify context menu closes automatically"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC108",
+    "title": "Clear cell content from right-click context menu",
+    "description": "Selecting Delete Cells... > Clear Cell Content clears cell text while keeping cell structure.",
+    "category": "Table Context Menu",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Enter text in cell and right-click cell"
+      },
+      {
+        "type": "action",
+        "description": "Hover over Delete Cells submenu and click Clear Cell Content"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify cell text is cleared to blank paragraph"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify cell and column borders remain intact"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC109",
+    "title": "Open Table Borders and Shading dialog from context menu",
+    "description": "Clicking Borders and Shading in context menu opens comprehensive border styling modal.",
+    "category": "Table Context Menu",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Right-click table cell and click Borders and Shading..."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify TableBordersShadingDialog modal opens"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify border style, color, and cell shading options are available"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC110",
+    "title": "Open Table Properties dialog from context menu",
+    "description": "Clicking Table Properties in context menu opens dialog to configure table alignment and margins.",
+    "category": "Table Context Menu",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Right-click table cell and click Table Properties..."
+      },
+      {
+        "type": "assertion",
+        "description": "Verify TablePropertiesDialog modal opens"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC111",
+    "title": "Insert image file from picture upload button",
+    "description": "User clicks Picture button, selects image file, and verifies picture renders on canvas.",
+    "category": "Figures & Media Insertion",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click Picture button in Insert ribbon tab"
+      },
+      {
+        "type": "action",
+        "description": "Select sample image file"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify img picture element is inserted into document body"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC112",
+    "title": "Resize inserted picture using corner drag handle",
+    "description": "Clicking picture displays resize handles; dragging corner changes width and height proportionally.",
+    "category": "Figures & Media Insertion",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click inserted picture to display bounding selection box and resize handles"
+      },
+      {
+        "type": "action",
+        "description": "Drag bottom-right handle inward"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify image width and height update smoothly"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC113",
+    "title": "Insert geometric vector shape from Shapes menu",
+    "description": "User opens Shapes dropdown and selects rectangle shape to insert into canvas.",
+    "category": "Shapes, Icons & SmartArt",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Open Shapes dropdown in Insert tab"
+      },
+      {
+        "type": "action",
+        "description": "Click Rectangle shape"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify vector shape element is rendered on active page"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC114",
+    "title": "Insert SVG icon from Iconify icon library",
+    "description": "User searches icon modal and inserts selected icon into paragraph text.",
+    "category": "Shapes, Icons & SmartArt",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Open Icon Picker dialog from Insert tab"
+      },
+      {
+        "type": "action",
+        "description": "Search for 'star' icon and click insert"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify SVG icon is rendered inline with document content"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC115",
+    "title": "Insert SmartArt process diagram",
+    "description": "User chooses Process diagram from SmartArt gallery and edits node text.",
+    "category": "Shapes, Icons & SmartArt",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click SmartArt button in Insert tab"
+      },
+      {
+        "type": "action",
+        "description": "Choose Horizontal Process diagram template"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify multi-node process diagram renders"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC116",
+    "title": "Insert interactive Bar Chart and verify data rendering",
+    "description": "User inserts Recharts Bar Chart and confirms chart bars render with legend.",
+    "category": "Charts & Data Visualization",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click Chart button in Insert tab and select Bar Chart"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify interactive SVG bar chart is rendered on canvas"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify chart axes and legend are displayed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC117",
+    "title": "Insert Line Chart and verify series display",
+    "description": "User inserts Line Chart to plot continuous trend series.",
+    "category": "Charts & Data Visualization",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select Line Chart from Chart gallery"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify line chart element with stroke paths is rendered"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC118",
+    "title": "Insert currency symbol from Symbol Picker dialog",
+    "description": "User opens Symbol Picker and inserts Euro symbol (€) into active text paragraph.",
+    "category": "Symbols & Equations",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click Symbol button in Insert ribbon tab"
+      },
+      {
+        "type": "action",
+        "description": "Select Euro (€) symbol from modal grid"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify Euro symbol character is inserted at caret position"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC119",
+    "title": "Insert mathematical equation block using KaTeX formatting",
+    "description": "User inserts equation block and renders formatted math expression.",
+    "category": "Symbols & Equations",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click Equation button in Insert ribbon tab"
+      },
+      {
+        "type": "action",
+        "description": "Enter math formula 'E = mc^2'"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify rendered math equation display block appears"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC120",
+    "title": "Insert web hyperlink with custom display text",
+    "description": "User creates hyperlink pointing to external URL with anchor text.",
+    "category": "Hyperlinks & Bookmarks",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select text and click Hyperlink button"
+      },
+      {
+        "type": "action",
+        "description": "Enter URL 'https://example.com' in link prompt"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text converts to clickable anchor tag with href attribute"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC121",
+    "title": "Generate automatic Table of Contents from document headings",
+    "description": "Clicking Table of Contents scans H1-H3 headings and inserts linked directory.",
+    "category": "Hyperlinks & Bookmarks",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click Table of Contents in References ribbon tab"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify structured TOC list is inserted matching document headings"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC122",
+    "title": "Change document page orientation from Portrait to Landscape",
+    "description": "Selecting Landscape rotates page dimensions so width exceeds height (e.g. 1056px by 816px).",
+    "category": "Page Setup & Layout Margins",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click Layout tab in ribbon"
+      },
+      {
+        "type": "action",
+        "description": "Select Landscape from Orientation dropdown"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify page element width becomes greater than its height"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC123",
+    "title": "Switch paper size between A4, US Letter, and Legal",
+    "description": "User selects different paper size preset and verifies page dimensions update.",
+    "category": "Page Setup & Layout Margins",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select A4 from Paper Size dropdown in Layout tab"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify page aspect ratio matches ISO A4 standards"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC124",
+    "title": "Apply Narrow margin preset to increase usable writing area",
+    "description": "Choosing Narrow margins reduces margins to 0.5 inch (48px) expanding editable width.",
+    "category": "Page Setup & Layout Margins",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select Narrow (0.5 inch) from Margins dropdown"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify page padding decreases and usable content area expands"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC125",
+    "title": "Configure custom Page Border with box styling",
+    "description": "User opens Page Borders dialog, chooses solid border style, and applies to all pages.",
+    "category": "Page Setup & Layout Margins",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click Page Borders button in Layout tab"
+      },
+      {
+        "type": "action",
+        "description": "Select Box style with 2px width and click Apply"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify outer page border is visible around document content"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC126",
+    "title": "Double-click page header area to enter header editing mode",
+    "description": "Double-clicking top margin activates header contenteditable zone and shows header banner.",
+    "category": "Headers, Footers & Page Numbers",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Double-click header area at top of page 1"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify header editing mode activates with Header label"
+      },
+      {
+        "type": "action",
+        "description": "Type document header title text"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify header text persists across document pages"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC127",
+    "title": "Configure dynamic page numbering format in footer",
+    "description": "User selects page number format 'Page X of Y' in footer settings.",
+    "category": "Headers, Footers & Page Numbers",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Open Page Numbers menu in Insert tab"
+      },
+      {
+        "type": "action",
+        "description": "Choose 'Page X of Y' centered format"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify footer displays 'Page 1 of 1' dynamically"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC128",
+    "title": "Enable Different First Page to suppress header on title page",
+    "description": "Toggling Different First Page checkbox hides running header from page 1.",
+    "category": "Headers, Footers & Page Numbers",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Open Header & Footer options and check Different First Page"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify page 1 header becomes independent from subsequent pages"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC129",
+    "title": "Toggle Track Changes mode on and verify insertion markers",
+    "description": "With Track Changes active, newly typed text is highlighted with revision underline.",
+    "category": "Track Changes & Collaboration",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click Track Changes toggle button in Review tab"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify Track Changes active indicator is visible"
+      },
+      {
+        "type": "action",
+        "description": "Type new sentence into document"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify inserted text renders with insertion revision styling"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC130",
+    "title": "Insert review comment on selected text",
+    "description": "User selects text range, clicks Add Comment, and types note in comment thread.",
+    "category": "Track Changes & Collaboration",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select phrase and click New Comment in Review tab"
+      },
+      {
+        "type": "action",
+        "description": "Type comment text in review sidebar"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify comment card appears linked to highlighted text"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC131",
+    "title": "Accept individual track change revision",
+    "description": "User clicks Accept Change on revision badge to commit edit into final text.",
+    "category": "Track Changes & Collaboration",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click on pending revision marker"
+      },
+      {
+        "type": "action",
+        "description": "Click Accept Change button"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify revision marker resolves and text becomes regular content"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC132",
+    "title": "Reject individual track change revision",
+    "description": "User clicks Reject Change on revision marker to discard edit and restore original text.",
+    "category": "Track Changes & Collaboration",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click on pending revision marker"
+      },
+      {
+        "type": "action",
+        "description": "Click Reject Change button"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify proposed revision is removed and previous text restored"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC133",
+    "title": "Accept all tracked changes in document",
+    "description": "Clicking Accept All Changes commits every pending revision in one click.",
+    "category": "Track Changes & Collaboration",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click Accept All Changes in Review tab"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify all revision highlights disappear and text is accepted"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC134",
+    "title": "Open and close floating AI assistant panel",
+    "description": "Clicking floating AI badge at bottom-right toggles the assistant side panel.",
+    "category": "AI Assistant Panel",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click floating AI assistant button in bottom right corner"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify AI Assistant panel opens with prompt input field"
+      },
+      {
+        "type": "action",
+        "description": "Click panel close button"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify AI Assistant panel slides closed"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC135",
+    "title": "Submit prompt in AI assistant panel to draft content",
+    "description": "User types custom prompt in AI panel and receives generated draft paragraph.",
+    "category": "AI Assistant Panel",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Open AI Assistant panel"
+      },
+      {
+        "type": "action",
+        "description": "Type prompt 'Draft an executive project introduction' and submit"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify AI generates response text card"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC136",
+    "title": "Use AI Paraphrase tool on selected paragraph",
+    "description": "User selects paragraph, clicks AI Paraphrase, and receives rewritten alternative.",
+    "category": "AI Assistant Panel",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select sentence and click Paraphrase in AI panel"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify paraphrased suggestions are presented"
+      },
+      {
+        "type": "action",
+        "description": "Click Replace in Document"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify selected text is replaced with AI alternative"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC137",
+    "title": "Use AI Summarize tool to generate executive summary",
+    "description": "AI Summarize condenses multi-paragraph document into concise bullet points.",
+    "category": "AI Assistant Panel",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Open AI panel and click Summarize Document"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify AI output displays concise summary points"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC138",
+    "title": "Import DOCX file via file upload button in header",
+    "description": "User clicks Upload Document, chooses .docx file, and verifies document parses onto pages.",
+    "category": "Document Import & Upload",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click Upload Document button in top header"
+      },
+      {
+        "type": "action",
+        "description": "Select standard Word .docx document"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify document content renders across editor pages"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify document title in header updates to uploaded file name"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC139",
+    "title": "Drag and drop document file directly onto editor canvas",
+    "description": "User drags file from desktop and drops onto editor canvas to initiate document import.",
+    "category": "Document Import & Upload",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Drag supported document file over editor workspace canvas"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify drag-over visual overlay appears"
+      },
+      {
+        "type": "action",
+        "description": "Drop file onto canvas"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify document content parses and displays"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC140",
+    "title": "Export document as HTML file",
+    "description": "User clicks Export > HTML and verifies HTML file download is triggered.",
+    "category": "Document Export & Print",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Open File menu and click Export as HTML"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify HTML file download initiates"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC141",
+    "title": "Toggle application theme between Light and Dark mode",
+    "description": "Switching theme toggles dark class on html root, adapting workspace and canvas styling.",
+    "category": "Editor Theme & Settings",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click Settings or Theme toggle in header"
+      },
+      {
+        "type": "action",
+        "description": "Switch theme from Light to Dark"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify dark background colors and dark theme palette apply"
+      },
+      {
+        "type": "action",
+        "description": "Switch theme back to Light"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify light theme is restored"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC142",
+    "title": "Toggle Read-Only view mode in editor",
+    "description": "Switching from Edit to Read-only disables contenteditable to prevent accidental edits.",
+    "category": "Editor Theme & Settings",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select Read-Only mode from view switcher"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify contenteditable is disabled on page canvas"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify ribbon editing tools are disabled"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC143",
+    "title": "Verify auto-save persists document changes to local storage",
+    "description": "Typing text triggers automatic background save, verified upon page refresh.",
+    "category": "Editor Theme & Settings",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Type unique phrase 'AutoSavePersistenceTest' into document"
+      },
+      {
+        "type": "action",
+        "description": "Wait for auto-save status indicator to show 'Saved'"
+      },
+      {
+        "type": "action",
+        "description": "Refresh browser page"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify document reloads and 'AutoSavePersistenceTest' is present"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC144",
+    "title": "Undo and Redo text editing operations via keyboard shortcuts",
+    "description": "Pressing Ctrl+Z reverts latest text insertion and Ctrl+Y re-applies it.",
+    "category": "Typography & Font Formatting",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Type text paragraph into document"
+      },
+      {
+        "type": "action",
+        "description": "Press Ctrl+Z"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify text is undone"
+      },
+      {
+        "type": "action",
+        "description": "Press Ctrl+Y"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify undone text is restored"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC145",
+    "title": "Undo and Redo table resizing interaction",
+    "description": "Pressing Ctrl+Z after resizing a table restores its prior dimensions.",
+    "category": "Table Interactive Resizing & Drag Move",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Resize table using bottom-right handle"
+      },
+      {
+        "type": "action",
+        "description": "Press Ctrl+Z"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify table reverts to previous dimensions"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC146",
+    "title": "Find and Replace modal highlights search matches across pages",
+    "description": "Pressing Ctrl+F opens search drawer and highlights matching text instances in yellow.",
+    "category": "Editor Canvas & Pagination",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Press Ctrl+F to open Find and Replace dialog"
+      },
+      {
+        "type": "action",
+        "description": "Type search term present in document"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify matching text instances are highlighted with mark tags"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC147",
+    "title": "Verify real-time word count and character count in footer",
+    "description": "Typing text dynamically updates word count counter in bottom status bar.",
+    "category": "Editor Canvas & Pagination",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Type five distinct words into document"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify status bar displays Word Count: 5"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC148",
+    "title": "Apply custom cell background shading color from palette",
+    "description": "User selects table cells and applies custom background fill color.",
+    "category": "Table Formatting & Shading",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select table cell and click Cell Shading color picker"
+      },
+      {
+        "type": "action",
+        "description": "Choose light blue shading color"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify cell background-color updates to light blue"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC149",
+    "title": "Configure table border style to dashed lines in borders dialog",
+    "description": "User sets border style to dashed 1.5pt in Table Borders and Shading dialog.",
+    "category": "Table Formatting & Shading",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Open Borders and Shading dialog for table"
+      },
+      {
+        "type": "action",
+        "description": "Select Dashed border style with 1.5pt width and apply"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify table borders render as dashed lines"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC150",
+    "title": "Configure table alignment to Center in Table Properties dialog",
+    "description": "Setting table alignment to Center horizontally centers the table on the page.",
+    "category": "Table Formatting & Shading",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Open Table Properties dialog"
+      },
+      {
+        "type": "action",
+        "description": "Select Table Alignment: Center and save"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify table margin has auto horizontal centering applied"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC151",
+    "title": "Rename document title inline in header bar",
+    "description": "User clicks document title field in top header and types new title name.",
+    "category": "Document Dashboard & File Management",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click editable document title input in top bar"
+      },
+      {
+        "type": "action",
+        "description": "Type Quarterly Financial Report and press Enter"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify document title updates and auto-saves"
+      }
+    ],
+    "priority": "High"
+  },
+  {
+    "id": "TC152",
+    "title": "Insert Footnote reference at cursor position",
+    "description": "User inserts footnote in text and verifies superscript reference and bottom note line.",
+    "category": "Hyperlinks & Bookmarks",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click Insert Footnote in References tab"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify superscript number appears at cursor"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify corresponding footnote entry appears at page bottom"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC153",
+    "title": "Insert Endnote reference at end of document",
+    "description": "User inserts endnote linking text to document closing remarks.",
+    "category": "Hyperlinks & Bookmarks",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click Insert Endnote in References tab"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify endnote numeral appears at end of document"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC154",
+    "title": "Add Appendix section with lettered numbering",
+    "description": "User clicks Add Appendix to create dedicated Appendix A section.",
+    "category": "Editor Canvas & Pagination",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click Add Appendix button in Appendices tab"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify new Appendix section is appended to document"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC155",
+    "title": "Apply two-column layout to document section",
+    "description": "Switching columns to 2 splits body text into two balanced reading columns.",
+    "category": "Page Setup & Layout Margins",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Select Two Columns in Layout Columns dropdown"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify document text divides into two columns"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC156",
+    "title": "Apply watermark to document pages",
+    "description": "User applies CONFIDENTIAL diagonal watermark across pages.",
+    "category": "Page Setup & Layout Margins",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Click Watermark in Design tab and select CONFIDENTIAL"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify semi-transparent watermark text renders across page background"
+      }
+    ],
+    "priority": "Low"
+  },
+  {
+    "id": "TC157",
+    "title": "Select entire table via context menu",
+    "description": "Right-clicking and choosing Select > Select Table highlights all cells in table.",
+    "category": "Table Context Menu",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Right-click table cell and select Select > Select Table"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify entire table is selected within DOM range"
+      }
+    ],
+    "priority": "Medium"
+  },
+  {
+    "id": "TC158",
+    "title": "Select entire column via context menu",
+    "description": "Right-clicking and choosing Select > Select Column highlights all cells in that column.",
+    "category": "Table Context Menu",
+    "steps": [
+      {
+        "type": "action",
+        "description": "Navigate to /editor"
+      },
+      {
+        "type": "action",
+        "description": "Right-click table cell and select Select > Select Column"
+      },
+      {
+        "type": "assertion",
+        "description": "Verify all cells in column are selected"
+      }
+    ],
+    "priority": "Medium"
+  }
+]
