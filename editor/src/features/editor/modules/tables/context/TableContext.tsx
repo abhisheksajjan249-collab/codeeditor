@@ -707,32 +707,45 @@ export function TableProvider({
     const targetRow = tr || allRows[0];
     if (!targetRow || !targetRow.parentElement) return;
 
+    const targetCells = Array.from(targetRow.children).filter(
+      (c): c is HTMLTableCellElement => c.tagName.toLowerCase() === "td" || c.tagName.toLowerCase() === "th"
+    );
+
     const colCount = Math.max(
-      targetRow.children.length,
+      targetCells.length,
       ...allRows.map((r) => r.children.length),
       1
     );
 
-    const colWidth = (100 / colCount).toFixed(2);
+    const defaultColWidth = `${(100 / colCount).toFixed(2)}%`;
     const newTr = document.createElement("tr");
+    newTr.style.height = "auto";
+
     for (let i = 0; i < colCount; i++) {
-      const td = document.createElement("td");
-      td.style.border = "1px solid #cbd5e1";
-      td.style.width = `${colWidth}%`;
-      td.style.maxWidth = `${colWidth}%`;
+      const sampleCell = targetCells[i];
+      const isHeader = sampleCell?.tagName.toLowerCase() === "th" && targetRow === allRows[0];
+      const td = document.createElement(isHeader ? "th" : "td") as HTMLTableCellElement;
+
+      const widthVal = sampleCell?.style.width || defaultColWidth;
+      td.style.border = sampleCell?.style.border || "1px solid #cbd5e1";
+      td.style.width = widthVal;
+      td.style.maxWidth = sampleCell?.style.maxWidth || widthVal;
       td.style.minWidth = "0px";
-      td.style.padding = "8px 12px";
+      td.style.padding = "4px 8px";
+      td.style.lineHeight = "1.25";
       td.style.verticalAlign = "top";
-      td.style.textAlign = "left";
+      td.style.textAlign = sampleCell?.style.textAlign || "left";
       td.style.wordBreak = "break-word";
       td.style.overflowWrap = "anywhere";
       td.style.overflow = "visible";
       td.style.boxSizing = "border-box";
-      td.innerHTML = "<p style='margin:0;padding:0;min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:break-word;box-sizing:border-box;'><br></p>";
+      td.style.height = "auto";
+      td.innerHTML = "<p style='margin:0;padding:0;line-height:1.25;min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:break-word;box-sizing:border-box;'><br></p>";
       newTr.appendChild(td);
     }
 
     targetRow.parentElement.insertBefore(newTr, targetRow);
+    table.style.height = "";
     const focusCell = (newTr.children[cell?.cellIndex ?? 0] as HTMLTableCellElement) || (newTr.firstElementChild as HTMLTableCellElement);
     if (focusCell) {
       lastActiveCellRef.current = focusCell;
@@ -750,32 +763,44 @@ export function TableProvider({
     const targetRow = tr || allRows[allRows.length - 1];
     if (!targetRow || !targetRow.parentElement) return;
 
+    const targetCells = Array.from(targetRow.children).filter(
+      (c): c is HTMLTableCellElement => c.tagName.toLowerCase() === "td" || c.tagName.toLowerCase() === "th"
+    );
+
     const colCount = Math.max(
-      targetRow.children.length,
+      targetCells.length,
       ...allRows.map((r) => r.children.length),
       1
     );
 
-    const colWidth = (100 / colCount).toFixed(2);
+    const defaultColWidth = `${(100 / colCount).toFixed(2)}%`;
     const newTr = document.createElement("tr");
+    newTr.style.height = "auto";
+
     for (let i = 0; i < colCount; i++) {
-      const td = document.createElement("td");
-      td.style.border = "1px solid #cbd5e1";
-      td.style.width = `${colWidth}%`;
-      td.style.maxWidth = `${colWidth}%`;
+      const sampleCell = targetCells[i];
+      const td = document.createElement("td") as HTMLTableCellElement;
+
+      const widthVal = sampleCell?.style.width || defaultColWidth;
+      td.style.border = sampleCell?.style.border || "1px solid #cbd5e1";
+      td.style.width = widthVal;
+      td.style.maxWidth = sampleCell?.style.maxWidth || widthVal;
       td.style.minWidth = "0px";
-      td.style.padding = "8px 12px";
+      td.style.padding = "4px 8px";
+      td.style.lineHeight = "1.25";
       td.style.verticalAlign = "top";
-      td.style.textAlign = "left";
+      td.style.textAlign = sampleCell?.style.textAlign || "left";
       td.style.wordBreak = "break-word";
       td.style.overflowWrap = "anywhere";
       td.style.overflow = "visible";
       td.style.boxSizing = "border-box";
-      td.innerHTML = "<p style='margin:0;padding:0;min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:break-word;box-sizing:border-box;'><br></p>";
+      td.style.height = "auto";
+      td.innerHTML = "<p style='margin:0;padding:0;line-height:1.25;min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:break-word;box-sizing:border-box;'><br></p>";
       newTr.appendChild(td);
     }
 
     targetRow.parentElement.insertBefore(newTr, targetRow.nextSibling);
+    table.style.height = "";
     const focusCell = (newTr.children[cell?.cellIndex ?? 0] as HTMLTableCellElement) || (newTr.firstElementChild as HTMLTableCellElement);
     if (focusCell) {
       lastActiveCellRef.current = focusCell;
@@ -805,7 +830,9 @@ export function TableProvider({
         !!row.querySelector("th");
       const newCell = document.createElement(isHeader ? "th" : "td") as HTMLTableCellElement;
       newCell.style.border = "1px solid #cbd5e1";
-      newCell.style.padding = "8px 12px";
+      newCell.style.padding = "4px 8px";
+      newCell.style.lineHeight = "1.25";
+      newCell.style.height = "auto";
       newCell.style.verticalAlign = "top";
       newCell.style.textAlign = "left";
       newCell.style.wordBreak = "break-word";
@@ -815,7 +842,7 @@ export function TableProvider({
       newCell.style.maxWidth = newColWidth;
       newCell.style.overflow = "visible";
       newCell.style.boxSizing = "border-box";
-      newCell.innerHTML = "<p style='margin:0;padding:0;min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:break-word;box-sizing:border-box;'><br></p>";
+      newCell.innerHTML = "<p style='margin:0;padding:0;line-height:1.25;min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:break-word;box-sizing:border-box;'><br></p>";
       if (isHeader) {
         newCell.style.backgroundColor = "#f1f5f9";
         newCell.style.fontWeight = "600";
@@ -868,7 +895,9 @@ export function TableProvider({
         !!row.querySelector("th");
       const newCell = document.createElement(isHeader ? "th" : "td") as HTMLTableCellElement;
       newCell.style.border = "1px solid #cbd5e1";
-      newCell.style.padding = "8px 12px";
+      newCell.style.padding = "4px 8px";
+      newCell.style.lineHeight = "1.25";
+      newCell.style.height = "auto";
       newCell.style.verticalAlign = "top";
       newCell.style.textAlign = "left";
       newCell.style.wordBreak = "break-word";
@@ -878,7 +907,7 @@ export function TableProvider({
       newCell.style.maxWidth = newColWidth;
       newCell.style.overflow = "visible";
       newCell.style.boxSizing = "border-box";
-      newCell.innerHTML = "<p style='margin:0;padding:0;min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:break-word;box-sizing:border-box;'><br></p>";
+      newCell.innerHTML = "<p style='margin:0;padding:0;line-height:1.25;min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:break-word;box-sizing:border-box;'><br></p>";
       if (isHeader) {
         newCell.style.backgroundColor = "#f1f5f9";
         newCell.style.fontWeight = "600";
@@ -937,6 +966,7 @@ export function TableProvider({
         placeCaretInCell(nextCell);
       }
     }
+    table.style.height = "";
     notifyDomChange(table);
   };
 

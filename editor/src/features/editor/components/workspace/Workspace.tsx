@@ -1827,9 +1827,12 @@ function DocumentPage({
               const lastRow = table.rows[table.rows.length - 1];
               if (lastRow) {
                 const newRow = lastRow.cloneNode(true) as HTMLTableRowElement;
+                newRow.style.height = "auto";
                 Array.from(newRow.cells).forEach((c) => {
-                  c.innerHTML = "<p><br></p>";
+                  c.innerHTML = "<p style='margin:0;padding:0;line-height:1.25;'><br></p>";
                   c.style.height = "auto";
+                  c.style.padding = "4px 8px";
+                  c.style.lineHeight = "1.25";
                 });
                 lastRow.parentElement?.appendChild(newRow);
                 const firstNewCell = newRow.cells[0];
@@ -2597,6 +2600,8 @@ function DocumentPage({
             pointerEvents: isHeaderFooterActive ? "none" : "auto",
             userSelect: isHeaderFooterActive ? "none" : "text",
             transition: "opacity 0.2s ease",
+            caretColor: "black",
+            color: "black",
             ...(section?.columns && section.columns.count > 1
               ? {
                 columnCount: section.columns.count,
@@ -2614,7 +2619,7 @@ function DocumentPage({
           cursor-text
           text-sm
           leading-7
-          text-black dark:text-white
+          text-black
 
           [&_p]:my-2
           [&_>_*:first-child]:mt-0
@@ -2652,17 +2657,18 @@ function DocumentPage({
           [&_font[size]]:text-inherit
           [&_font[size='7']]:text-inherit
 
-          [&_table]:my-4
+          [&_table]:my-3
           [&_table]:box-border
           [&_table]:border-collapse
           [&_table]:table-fixed
           [&_table]:max-w-full
           [&_table]:overflow-visible
+          [&_table]:leading-snug
 
           [&_td]:border
           [&_td]:border-border
-          [&_td]:px-2.5
-          [&_td]:py-1.5
+          [&_td]:px-2
+          [&_td]:py-1
           [&_td]:text-left
           [&_td]:align-top
           [&_td]:min-w-0
@@ -2671,19 +2677,12 @@ function DocumentPage({
           [&_td]:[overflow-wrap:anywhere]
           [&_td]:[word-break:break-word]
           [&_td]:whitespace-normal
-
-          [&_td_p]:my-0
-          [&_td_p]:min-w-0
-          [&_td_p]:max-w-full
-          [&_td_p]:box-border
-          [&_td_p]:overflow-visible
-          [&_td_p]:[overflow-wrap:anywhere]
-          [&_td_p]:[word-break:break-word]
+          [&_td]:leading-snug
 
           [&_th]:border
           [&_th]:border-border
-          [&_th]:px-2.5
-          [&_th]:py-1.5
+          [&_th]:px-2
+          [&_th]:py-1
           [&_th]:text-left
           [&_th]:align-top
           [&_th]:font-semibold
@@ -2693,14 +2692,16 @@ function DocumentPage({
           [&_th]:[overflow-wrap:anywhere]
           [&_th]:[word-break:break-word]
           [&_th]:whitespace-normal
+          [&_th]:leading-snug
 
-          [&_th_p]:my-0
-          [&_th_p]:min-w-0
-          [&_th_p]:max-w-full
-          [&_th_p]:box-border
-          [&_th_p]:overflow-visible
-          [&_th_p]:[overflow-wrap:anywhere]
-          [&_th_p]:[word-break:break-word]
+          [&_table_p]:my-0
+          [&_table_p]:min-w-0
+          [&_table_p]:max-w-full
+          [&_table_p]:box-border
+          [&_table_p]:overflow-visible
+          [&_table_p]:[overflow-wrap:anywhere]
+          [&_table_p]:[word-break:break-word]
+          [&_table_p]:leading-snug
         `}
         />
 

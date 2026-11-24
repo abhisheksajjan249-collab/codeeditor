@@ -1289,11 +1289,43 @@ ul[data-custom-bullet] > li::before {
   overflow-y: auto;
 }
 
-/* Document Editor Base Text Color - Defaults to #000000 in light mode, #ffffff in dark mode */
+/* Document Editor Base Text Color - Always #000000 (black) since the page background is always white,
+   like a real paper document. The dark theme affects the UI chrome around the page, not the page content. */
 [data-editor-page][contenteditable="true"] {
   color: #000000;
+  caret-color: #000000;
 }
 
 .dark [data-editor-page][contenteditable="true"] {
-  color: #ffffff;
+  color: #000000;
+  caret-color: #000000;
+}
+
+/* Document Editor Table & Cell Standard Word-style Sizing & Typography */
+[data-editor-page] table {
+  margin: 12px 0;
+  font-size: 10.5pt;
+  line-height: 1.25;
+}
+
+[data-editor-page] table tr {
+  height: auto;
+}
+
+[data-editor-page] table td,
+[data-editor-page] table th {
+  padding: 4px 8px;
+  line-height: 1.25;
+  box-sizing: border-box;
+  vertical-align: top;
+}
+
+[data-editor-page] table td p,
+[data-editor-page] table th p,
+[data-editor-page] table p {
+  margin: 0 !important;
+  padding: 0 !important;
+  line-height: 1.25 !important;
+  min-height: 1.15em;
+  font-size: inherit;
 }

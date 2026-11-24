@@ -444,6 +444,7 @@ export function TableControlsOverlay({
   };
 
   const applyRowHeightsToTable = (tbl: HTMLTableElement, rowHeights: number[]) => {
+    tbl.style.height = "";
     Array.from(tbl.rows).forEach((row, rIdx) => {
       const h = rowHeights[rIdx];
       if (h !== undefined) {
@@ -591,8 +592,8 @@ export function TableControlsOverlay({
 
   /* ============================================================
      2. Row Lines Resizing (Word-style row height adjusting)
-     - Internal dividers adjust adjacent rows and preserve total height
-     - Bottom boundary expands or contracts rows down to 16px min height
+     - Dragging horizontal row divider extends or shrinks that specific row
+     - Other rows maintain their height; table height expands or contracts naturally
      ============================================================ */
   const handleRowResizePointerDown = (e: React.PointerEvent<HTMLDivElement>, rowIndex: number) => {
     e.preventDefault();
@@ -609,9 +610,7 @@ export function TableControlsOverlay({
     if (rows.length === 0 || !rows[rowIndex]) return;
 
     const startRowHeights = rows.map((r) => r.getBoundingClientRect().height / scale);
-    const startTableHeight = table.getBoundingClientRect().height / scale;
     const minRowHeight = 16;
-    const minTableHeight = Math.max(20, rows.length * minRowHeight);
 
     const compStyle = window.getComputedStyle(container);
     const padTop = parseFloat(compStyle.paddingTop) || 0;
@@ -620,6 +619,7 @@ export function TableControlsOverlay({
     const currentMarginTop = parseFloat(table.style.marginTop) || 0;
     const maxAvailableHeight = Math.max(60, availableContentHeight - currentMarginTop);
 
+    table.style.height = "";
     applyRowHeightsToTable(table, startRowHeights);
 
     setActiveRowIndex(rowIndex);
@@ -627,37 +627,21 @@ export function TableControlsOverlay({
     document.body.style.userSelect = "none";
 
     let didMove = false;
-    const isInternalRow = rowIndex < rows.length - 1;
 
     const onPointerMove = (moveEv: PointerEvent) => {
       moveEv.preventDefault();
       const deltaY = (moveEv.clientY - startPointerY) / scale;
       if (Math.abs(deltaY) > 1.5) didMove = true;
 
-      if (isInternalRow) {
-        const startAboveH = startRowHeights[rowIndex] || minRowHeight;
-        const startBelowH = startRowHeights[rowIndex + 1] || minRowHeight;
-        const combinedH = startAboveH + startBelowH;
+      const startH = startRowHeights[rowIndex] || minRowHeight;
+      const newH = Math.min(
+        maxAvailableHeight,
+        Math.max(minRowHeight, Math.round(startH + deltaY))
+      );
 
-        const minDelta = minRowHeight - startAboveH;
-        const maxDelta = startBelowH - minRowHeight;
-        const clampedDelta = Math.max(minDelta, Math.min(maxDelta, deltaY));
-
-        const newAboveH = Math.max(minRowHeight, Math.round(startAboveH + clampedDelta));
-        const newBelowH = Math.max(minRowHeight, combinedH - newAboveH);
-
-        const updatedRowHeights = [...startRowHeights];
-        updatedRowHeights[rowIndex] = newAboveH;
-        updatedRowHeights[rowIndex + 1] = newBelowH;
-        applyRowHeightsToTable(table, updatedRowHeights);
-      } else {
-        const targetTableH = Math.min(
-          maxAvailableHeight,
-          Math.max(minTableHeight, Math.round(startTableHeight + deltaY))
-        );
-        const newHeights = distributeProportionalHeights(targetTableH, startRowHeights, minRowHeight);
-        applyRowHeightsToTable(table, newHeights);
-      }
+      const updatedRowHeights = [...startRowHeights];
+      updatedRowHeights[rowIndex] = newH;
+      applyRowHeightsToTable(table, updatedRowHeights);
 
       updatePosition();
     };
@@ -679,6 +663,7 @@ export function TableControlsOverlay({
           cell.focus();
         }
       } else {
+        table.style.height = "";
         onUpdate();
         updatePosition();
 
