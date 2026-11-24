@@ -3,12 +3,11 @@
  * Module: Settings
  * Feature: SettingsPage Component
  * Description:
- * Exact pixel-perfect implementation of the enterprise Settings tab panel
- * with profile photo viewing, upload, and management matching user requirements.
+ * Enterprise Settings tab panel with user profile view and editor preferences.
  * --------------------------------------------------------
  */
 
-import React, { useRef, useState } from "react";
+import React, { useState } from "react";
 import {
   Settings,
   Moon,
@@ -20,10 +19,8 @@ import {
   Pencil,
   CheckCircle2,
   X,
-  Camera,
   Eye,
   Trash2,
-  Upload,
 } from "lucide-react";
 import { SettingsProvider, useSettingsContext } from "../context";
 import { useAuth } from "@/features/auth/hooks/useAuth";
@@ -78,8 +75,6 @@ function SettingsPageContent() {
   const [isEditInfoOpen, setIsEditInfoOpen] = useState(false);
   const [isViewPhotoModalOpen, setIsViewPhotoModalOpen] = useState(false);
 
-  const avatarInputRef = useRef<HTMLInputElement | null>(null);
-
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3000);
@@ -88,28 +83,6 @@ function SettingsPageContent() {
   const handleLogout = () => {
     logout();
     navigate(ROUTE_PATHS.LOGIN, { replace: true });
-  };
-
-  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (!file.type.startsWith("image/")) {
-      showToast("Please upload a valid image file (PNG, JPG, etc.)");
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      const base64Url = event.target?.result as string;
-      await updateSettings({ avatarUrl: base64Url });
-      showToast("Profile photo updated successfully");
-    };
-    reader.readAsDataURL(file);
-
-    if (avatarInputRef.current) {
-      avatarInputRef.current.value = "";
-    }
   };
 
   return (
@@ -121,15 +94,6 @@ function SettingsPageContent() {
           <span>{toastMessage}</span>
         </div>
       )}
-
-      {/* Hidden File Input for Avatar Photo Upload */}
-      <input
-        type="file"
-        ref={avatarInputRef}
-        onChange={handleAvatarUpload}
-        accept="image/*"
-        className="hidden"
-      />
 
       {/* Top Tabs Navigation Bar */}
       <div className="flex shrink-0 items-center border-b border-secondary bg-card px-3 dark:border-muted dark:bg-[#0c1929]">
@@ -181,68 +145,44 @@ function SettingsPageContent() {
                 onClick={() => {
                   if (settings.avatarUrl) {
                     setIsViewPhotoModalOpen(true);
-                  } else {
-                    avatarInputRef.current?.click();
                   }
                 }}
-                title={settings.avatarUrl ? "Click to view or change photo" : "Click to upload profile photo"}
-                className="group relative flex h-20 w-20 items-center justify-center rounded-full bg-[#1e3a5f] text-primary-foreground shadow-md cursor-pointer overflow-hidden border-2 border-secondary dark:border-secondary-foreground transition-transform hover:scale-105"
+                title={settings.avatarUrl ? "Click to view photo" : userFullName}
+                className={`flex h-20 w-20 items-center justify-center rounded-full bg-[#1e3a5f] text-primary-foreground shadow-md overflow-hidden border-2 border-secondary dark:border-secondary-foreground ${
+                  settings.avatarUrl ? "group relative cursor-pointer transition-transform hover:scale-105" : ""
+                }`}
               >
                 {settings.avatarUrl ? (
-                  <img
-                    src={settings.avatarUrl}
-                    alt={userFullName}
-                    className="h-full w-full object-cover rounded-full"
-                  />
+                  <>
+                    <img
+                      src={settings.avatarUrl}
+                      alt={userFullName}
+                      className="h-full w-full object-cover rounded-full"
+                    />
+                    <div className="absolute inset-0 flex items-center justify-center bg-foreground/40 opacity-0 group-hover:opacity-100 transition-opacity rounded-full">
+                      <Eye className="h-5 w-5 text-primary-foreground" />
+                    </div>
+                  </>
                 ) : (
-                  <div className="flex flex-col items-center justify-center font-bold text-xl text-primary-foreground">
+                  <div className="flex flex-col items-center justify-center font-bold text-xl text-primary-foreground select-none">
                     {displayInitials}
                   </div>
                 )}
-
-                {/* Hover overlay indicator */}
-                <div className="absolute inset-0 flex items-center justify-center bg-foreground/40 opacity-0 group-hover:opacity-100 transition-opacity rounded-full">
-                  {settings.avatarUrl ? (
-                    <Eye className="h-5 w-5 text-primary-foreground" />
-                  ) : (
-                    <Camera className="h-5 w-5 text-primary-foreground" />
-                  )}
-                </div>
               </div>
 
-              {/* Action Links below Avatar */}
-              <div className="mt-2 flex items-center justify-center gap-2 text-11px">
-                {settings.avatarUrl ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setIsViewPhotoModalOpen(true)}
-                      className="font-semibold text-brand hover:underline flex items-center gap-1"
-                    >
-                      <Eye className="h-3 w-3" />
-                      <span>View Photo</span>
-                    </button>
-                    <span className="text-muted-foreground dark:text-secondary-foreground">•</span>
-                    <button
-                      type="button"
-                      onClick={() => avatarInputRef.current?.click()}
-                      className="font-semibold text-secondary-foreground hover:underline dark:text-muted-foreground flex items-center gap-1"
-                    >
-                      <Camera className="h-3 w-3" />
-                      <span>Change</span>
-                    </button>
-                  </>
-                ) : (
+              {/* Action Link below Avatar (View only if photo exists) */}
+              {settings.avatarUrl && (
+                <div className="mt-2 flex items-center justify-center gap-2 text-11px">
                   <button
                     type="button"
-                    onClick={() => avatarInputRef.current?.click()}
-                    className="font-semibold text-brand hover:underline flex items-center gap-1"
+                    onClick={() => setIsViewPhotoModalOpen(true)}
+                    className="font-semibold text-brand hover:underline flex items-center gap-1 cursor-pointer"
                   >
-                    <Camera className="h-3 w-3" />
-                    <span>Upload Photo</span>
+                    <Eye className="h-3 w-3" />
+                    <span>View Photo</span>
                   </button>
-                )}
-              </div>
+                </div>
+              )}
 
               <h2 className="mt-2 text-base font-bold text-foreground dark:text-primary-foreground">
                 {userFullName}
@@ -662,12 +602,9 @@ function SettingsPageContent() {
               }}
               className="mt-4 space-y-3.5 text-xs"
             >
-              {/* Profile Photo Row */}
+              {/* Profile Avatar Display (Read-Only) */}
               <div className="flex items-center gap-3.5 pb-1">
-                <div
-                  onClick={() => avatarInputRef.current?.click()}
-                  className="group relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[#1e3a5f] text-primary-foreground shadow-sm cursor-pointer overflow-hidden border border-secondary dark:border-secondary-foreground"
-                >
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#1e3a5f] text-primary-foreground shadow-sm overflow-hidden border border-secondary dark:border-secondary-foreground font-bold text-sm">
                   {settings.avatarUrl ? (
                     <img
                       src={settings.avatarUrl}
@@ -675,41 +612,26 @@ function SettingsPageContent() {
                       className="h-full w-full object-cover rounded-full"
                     />
                   ) : (
-                    <Camera className="h-5 w-5 text-primary-foreground/80" />
+                    displayInitials
                   )}
-                  <div className="absolute inset-0 flex items-center justify-center bg-foreground/40 opacity-0 group-hover:opacity-100 transition-opacity rounded-full">
-                    <Camera className="h-4 w-4 text-primary-foreground" />
-                  </div>
                 </div>
 
                 <div className="text-xs">
                   <span className="block font-semibold text-foreground dark:text-muted-foreground">
-                    Profile Photo
+                    Profile Avatar
                   </span>
-                  <div className="mt-0.5 flex items-center gap-2">
+                  {settings.avatarUrl && (
                     <button
                       type="button"
-                      onClick={() => avatarInputRef.current?.click()}
-                      className="text-11px font-semibold text-brand hover:underline"
+                      onClick={() => {
+                        updateSettings({ avatarUrl: "" });
+                        showToast("Profile photo removed");
+                      }}
+                      className="mt-0.5 text-11px font-semibold text-destructive hover:underline cursor-pointer"
                     >
-                      Upload New
+                      Remove Photo
                     </button>
-                    {settings.avatarUrl && (
-                      <>
-                        <span className="text-muted-foreground dark:text-secondary-foreground">|</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            updateSettings({ avatarUrl: "" });
-                            showToast("Profile photo removed");
-                          }}
-                          className="text-11px font-semibold text-destructive hover:underline"
-                        >
-                          Remove
-                        </button>
-                      </>
-                    )}
-                  </div>
+                  )}
                 </div>
               </div>
 
@@ -907,9 +829,8 @@ function SettingsPageContent() {
                   className="h-full w-full object-cover rounded-full"
                 />
               ) : (
-                <div className="flex flex-col items-center justify-center text-primary-foreground">
-                  <Camera className="h-12 w-12 text-primary-foreground/80 mb-2" />
-                  <span className="text-xs font-semibold text-primary-foreground/90">No Photo Uploaded</span>
+                <div className="flex flex-col items-center justify-center font-bold text-4xl text-primary-foreground">
+                  {displayInitials}
                 </div>
               )}
             </div>
@@ -923,39 +844,25 @@ function SettingsPageContent() {
 
             {/* Photo Action Buttons */}
             <div className="mt-5 w-full flex flex-col gap-2 pt-3 border-t border-muted dark:border-muted">
-              <div className="flex items-center gap-2 w-full">
+              {settings.avatarUrl && (
                 <button
                   type="button"
                   onClick={() => {
+                    updateSettings({ avatarUrl: "" });
                     setIsViewPhotoModalOpen(false);
-                    avatarInputRef.current?.click();
+                    showToast("Profile photo removed");
                   }}
-                  className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-brand py-2 text-xs font-semibold text-primary-foreground hover:bg-brand-deep transition-colors shadow-sm"
+                  className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-destructive/20 bg-destructive/60 py-2 text-xs font-semibold text-destructive hover:bg-destructive/10 dark:border-destructive/50 dark:bg-destructive/30 dark:text-destructive transition-colors shadow-sm cursor-pointer"
                 >
-                  <Upload className="h-3.5 w-3.5" />
-                  <span>Upload New</span>
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Remove Photo</span>
                 </button>
-
-                {settings.avatarUrl && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      updateSettings({ avatarUrl: "" });
-                      setIsViewPhotoModalOpen(false);
-                      showToast("Profile photo removed");
-                    }}
-                    className="flex items-center justify-center gap-1.5 rounded-xl border border-destructive/20 bg-destructive/60 px-3 py-2 text-xs font-semibold text-destructive hover:bg-destructive/10 dark:border-destructive/50 dark:bg-destructive/30 dark:text-destructive transition-colors shadow-sm"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Remove</span>
-                  </button>
-                )}
-              </div>
+              )}
 
               <button
                 type="button"
                 onClick={() => setIsViewPhotoModalOpen(false)}
-                className="w-full rounded-xl border border-secondary bg-card py-2 text-xs font-semibold text-secondary-foreground hover:bg-muted dark:border-secondary-foreground dark:bg-secondary dark:text-muted-foreground dark:hover:bg-muted transition-colors"
+                className="w-full rounded-xl border border-secondary bg-card py-2 text-xs font-semibold text-secondary-foreground hover:bg-muted dark:border-secondary-foreground dark:bg-secondary dark:text-muted-foreground dark:hover:bg-muted transition-colors cursor-pointer"
               >
                 Close
               </button>

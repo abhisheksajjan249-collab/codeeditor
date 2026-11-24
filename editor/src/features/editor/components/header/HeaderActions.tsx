@@ -181,30 +181,6 @@ export default function HeaderActions() {
       const docTitle =
         title || file.name.replace(/\.[^/.]+$/, "");
 
-      // Check current document count
-      const seen = new Set<string>();
-
-      savedDocuments.forEach((d) => seen.add(d.id));
-
-      if (!seen.has(model.id)) {
-        seen.add(model.id);
-      }
-
-      const totalCount = seen.size;
-
-      if (totalCount >= 10) {
-        setPendingUpload({
-          title: docTitle,
-          pagesToImport,
-          fileName: file.name,
-          pageLayout,
-          pageLayouts,
-        });
-
-        setShowLimitAlert(true);
-        return;
-      }
-
       executeUpload(
         docTitle,
         pagesToImport,

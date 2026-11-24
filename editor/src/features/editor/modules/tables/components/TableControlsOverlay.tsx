@@ -14,7 +14,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Move, Maximize2, Minimize2, Columns } from "lucide-react";
+import { Move, Maximize2, Minimize2 } from "lucide-react";
 import { useDocumentModel } from "@/features/editor/store/documentModel";
 
 interface TableControlsOverlayProps {
@@ -1660,17 +1660,6 @@ export function TableControlsOverlay({
             >
               <Minimize2 className="h-3 w-3 text-warning-500" />
               <span>Fit Content</span>
-            </button>
-            <span className="text-muted-foreground dark:text-secondary-foreground">|</span>
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={handleFixedColumnWidth}
-              className="flex items-center gap-1 rounded px-1.5 py-0.5 text-secondary-foreground hover:bg-muted dark:text-muted-foreground dark:hover:bg-muted transition-colors"
-              title="Fixed Column Width (Locks column sizes and wraps text)"
-            >
-              <Columns className="h-3 w-3 text-primary" />
-              <span>Fixed Width</span>
             </button>
 
           </div>

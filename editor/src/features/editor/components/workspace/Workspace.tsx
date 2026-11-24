@@ -40,14 +40,16 @@ import { useSettings } from "../../modules/settings/hooks";
 import { parseUploadedFile } from "../../utils/fileImportUtil";
 
 function isDocumentFile(file: File): boolean {
+  if (!file) return false;
   const ext = file.name.toLowerCase().split(".").pop() || "";
-  const docExtensions = ["docx", "doc", "html", "htm", "txt", "text", "rtf", "md", "markdown", "json"];
+  const docExtensions = ["docx", "doc", "pdf", "html", "htm", "txt", "text", "rtf", "md", "markdown", "json"];
+  const type = (file.type || "").toLowerCase();
   return (
     docExtensions.includes(ext) ||
-    file.type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
-    file.type === "application/msword" ||
-    file.type === "text/html" ||
-    file.type === "text/plain"
+    type.includes("wordprocessingml") ||
+    type.includes("msword") ||
+    type.includes("pdf") ||
+    type.startsWith("text/")
   );
 }
 
@@ -268,6 +270,33 @@ export default function Workspace() {
       alert(err instanceof Error ? err.message : "The document could not be imported.");
     }
   };
+
+  // Global window drag-and-drop listener so dropping files from a folder anywhere onto the editor works cleanly
+  useEffect(() => {
+    const handleWindowDragOver = (e: DragEvent) => {
+      if (e.dataTransfer?.types?.includes("Files")) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      }
+    };
+    const handleWindowDrop = (e: DragEvent) => {
+      const files = e.dataTransfer?.files;
+      if (files && files.length > 0) {
+        const file = files[0];
+        if (isDocumentFile(file)) {
+          e.preventDefault();
+          e.stopPropagation();
+          handleDocumentDrop(file);
+        }
+      }
+    };
+    window.addEventListener("dragover", handleWindowDragOver);
+    window.addEventListener("drop", handleWindowDrop);
+    return () => {
+      window.removeEventListener("dragover", handleWindowDragOver);
+      window.removeEventListener("drop", handleWindowDrop);
+    };
+  }, []);
 
   return (
     <main
@@ -2575,6 +2604,18 @@ function DocumentPage({
           data-show-markup={showMarkup ? "true" : "false"}
           contentEditable={editable && !isHeaderFooterActive}
           suppressContentEditableWarning
+          onDragOver={(e) => {
+            if (
+              e.dataTransfer.types.includes("Files") ||
+              e.dataTransfer.types.includes("text/uri-list") ||
+              e.dataTransfer.types.includes("text/plain") ||
+              e.dataTransfer.types.includes("text/html")
+            ) {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "copy";
+            }
+          }}
+          onDrop={handlePageDrop}
           onFocus={handleFocus}
           onInput={handleInput}
           onKeyDown={handleKeyDown}

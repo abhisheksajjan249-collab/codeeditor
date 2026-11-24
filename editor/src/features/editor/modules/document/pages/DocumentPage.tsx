@@ -38,13 +38,14 @@ interface DocListItem {
 }
 
 export default function DocumentPage() {
-  const { editorRef, insertPageBreak, insertLineBreak, insertColumnBreak } = useEditor();
+  const { editorRef, insertPageBreak, insertLineBreak, insertColumnBreak, setIsEditable } = useEditor();
   const {
     model,
     savedDocuments,
     loadDocument,
     deleteDocument,
     createNewDocument,
+    insertUploadedDocument,
   } = useDocumentModel();
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -124,6 +125,7 @@ export default function DocumentPage() {
 
   const executeCreateDoc = () => {
     createNewDocument();
+    setIsEditable(true);
     setTimeout(() => {
       const editable = document.querySelector('[contenteditable="true"]') as HTMLElement | null;
       if (editable) {
@@ -162,6 +164,7 @@ export default function DocumentPage() {
 
   const handleSelectDoc = (doc: { id: string }) => {
     loadDocument(doc.id);
+    setIsEditable(true);
     setTimeout(() => {
       const editable = document.querySelector('[contenteditable="true"]') as HTMLElement | null;
       if (editable) {
@@ -516,16 +519,14 @@ export default function DocumentPage() {
           <h3 className="text-10px font-bold text-muted-foreground uppercase tracking-wider dark:text-muted-foreground">
             Document Manager
           </h3>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handleCreateDoc}
-              className="flex h-7 items-center gap-1 rounded-md bg-button-primary px-2.5 text-xs font-semibold text-button-primary-foreground shadow-xs transition-colors hover:bg-button-primary-hover active:bg-button-primary-active cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              New
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={handleCreateDoc}
+            className="flex h-7 items-center gap-1 rounded-md bg-button-primary px-2.5 text-xs font-semibold text-button-primary-foreground shadow-xs transition-colors hover:bg-button-primary-hover active:bg-button-primary-active cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New
+          </button>
         </div>
 
         {/* Search Input */}

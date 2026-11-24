@@ -52,7 +52,6 @@ export function TableActionsToolbar() {
     activeCellFormat,
     autoFitWindow,
     autoFitContent,
-    fixedColumnWidth,
   } = useTable();
 
   return (
@@ -310,7 +309,7 @@ export function TableActionsToolbar() {
           Table Sizing & AutoFit
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
@@ -331,17 +330,6 @@ export function TableActionsToolbar() {
           >
             <Minimize2 className="h-3.5 w-3.5 text-warning-500" />
             <span>Fit Content</span>
-          </button>
-
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={fixedColumnWidth}
-            className="flex items-center justify-center gap-1.5 rounded-lg border border-secondary bg-muted px-2 py-1.5 text-xs font-medium text-secondary-foreground hover:bg-muted dark:border-secondary-foreground dark:bg-muted dark:text-muted-foreground transition-colors"
-            title="Lock Column Widths & Auto-Wrap Text"
-          >
-            <Columns className="h-3.5 w-3.5 text-primary" />
-            <span>Fixed Width</span>
           </button>
         </div>
       </div>
