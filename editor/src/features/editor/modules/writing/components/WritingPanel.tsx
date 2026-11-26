@@ -48,6 +48,8 @@ export default function WritingPanel() {
   const {
     activeCase,
     applyCase,
+    activeFormats,
+    activeAlignment,
     applyFormatting,
     applyAlignment,
     activeLineSpacing,
@@ -112,6 +114,7 @@ export default function WritingPanel() {
         {/* FORMATTING */}
         <FormattingSection
           tools={formattingTools}
+          activeFormats={activeFormats}
           onApply={applyFormatting}
         />
 
@@ -129,6 +132,7 @@ export default function WritingPanel() {
         {/* ALIGNMENT */}
         <AlignmentSection
           tools={alignmentTools}
+          activeAlignment={activeAlignment}
           onApply={applyAlignment}
         />
 

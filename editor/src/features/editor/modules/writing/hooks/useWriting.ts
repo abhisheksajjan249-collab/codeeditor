@@ -46,6 +46,9 @@ export function useWriting() {
   const [activeLineSpacing, setActiveLineSpacing] =
     useState<string>("1.15");
 
+  const [activeFormats, setActiveFormats] = useState<Record<string, boolean>>({});
+  const [activeAlignment, setActiveAlignment] = useState<string>("left");
+
   /*
    * Stores the actual text that is currently selected.
    *
@@ -306,72 +309,108 @@ export function useWriting() {
   }, []);
 
   /**
+   * Detect currently active formatting and alignment on selection change.
+   */
+  useEffect(() => {
+    const handleFormatAndAlignmentCheck = () => {
+      try {
+        const formats: Record<string, boolean> = {
+          bold: document.queryCommandState("bold"),
+          italic: document.queryCommandState("italic"),
+          underline: document.queryCommandState("underline"),
+          strikeThrough: document.queryCommandState("strikeThrough"),
+          subscript: document.queryCommandState("subscript"),
+          superscript: document.queryCommandState("superscript"),
+        };
+        setActiveFormats(formats);
+
+        if (document.queryCommandState("justifyCenter")) {
+          setActiveAlignment("center");
+        } else if (document.queryCommandState("justifyRight")) {
+          setActiveAlignment("right");
+        } else if (document.queryCommandState("justifyFull")) {
+          setActiveAlignment("justify");
+        } else {
+          setActiveAlignment("left");
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    document.addEventListener("selectionchange", handleFormatAndAlignmentCheck);
+    return () => {
+      document.removeEventListener("selectionchange", handleFormatAndAlignmentCheck);
+    };
+  }, []);
+
+  /**
    * Applies font color.
    */
-/**
- * Applies font color while keeping the selected text active.
- *
- * Behavior:
- * Select text
- * → click color
- * → color is applied
- * → same text remains selected
- * → click another color
- * → same selection gets the new color
- */
-const applyFontColor = useCallback(
-  (color: string) => {
-    /*
-     * First restore the selection that was saved
-     * before the user interacted with the Writing panel.
-     */
-    const restored = restoreEditorSelection();
+  /**
+   * Applies font color while keeping the selected text active.
+   *
+   * Behavior:
+   * Select text
+   * → click color
+   * → color is applied
+   * → same text remains selected
+   * → click another color
+   * → same selection gets the new color
+   */
+  const applyFontColor = useCallback(
+    (color: string) => {
+      /*
+       * First restore the selection that was saved
+       * before the user interacted with the Writing panel.
+       */
+      const restored = restoreEditorSelection();
 
-    if (!restored) {
-      return;
-    }
+      if (!restored) {
+        return;
+      }
 
-    /*
-     * Apply the color to the restored selection.
-     */
-    exec("foreColor", color);
+      /*
+       * Apply the color to the restored selection.
+       */
+      exec("foreColor", color);
 
-    /*
-     * Tell the editor that its content changed.
-     */
-    if (editorRef.current) {
-      editorRef.current.dispatchEvent(
-        new Event("input", {
-          bubbles: true,
-        })
-      );
-    }
+      /*
+       * Tell the editor that its content changed.
+       */
+      if (editorRef.current) {
+        editorRef.current.dispatchEvent(
+          new Event("input", {
+            bubbles: true,
+          })
+        );
+      }
 
-    /*
-     * execCommand can collapse the browser selection.
-     *
-     * Restore the exact saved selection after the
-     * browser finishes updating the DOM.
-     */
-    requestAnimationFrame(() => {
-      restoreEditorSelection();
-    });
+      /*
+       * execCommand can collapse the browser selection.
+       *
+       * Restore the exact saved selection after the
+       * browser finishes updating the DOM.
+       */
+      requestAnimationFrame(() => {
+        restoreEditorSelection();
+      });
 
-    /*
-     * Extra restoration after the DOM/input event.
-     * This helps when the editor rerenders after the
-     * input event.
-     */
-    setTimeout(() => {
-      restoreEditorSelection();
-    }, 0);
-  },
-  [
-    restoreEditorSelection,
-    exec,
-    editorRef,
-  ]
-);
+      /*
+       * Extra restoration after the DOM/input event.
+       * This helps when the editor rerenders after the
+       * input event.
+       */
+      setTimeout(() => {
+        restoreEditorSelection();
+      }, 0);
+    },
+    [
+      restoreEditorSelection,
+      exec,
+      editorRef,
+    ]
+  );
 
   /**
    * Applies text highlight.
@@ -484,6 +523,8 @@ const applyFontColor = useCallback(
     /*
      * FORMATTING
      */
+    activeFormats,
+    activeAlignment,
     applyFormatting,
     applyAlignment,
     activeLineSpacing,

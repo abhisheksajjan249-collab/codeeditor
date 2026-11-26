@@ -9,6 +9,7 @@ import {
 
 interface AlignmentSectionProps {
   tools: AlignmentTool[];
+  activeAlignment?: string;
   onApply: (tool: AlignmentTool) => void;
 }
 
@@ -31,6 +32,7 @@ function getAlignmentType(tool: AlignmentTool) {
 
 export default function AlignmentSection({
   tools,
+  activeAlignment = "left",
   onApply,
 }: AlignmentSectionProps) {
   if (tools.length === 0) {
@@ -47,6 +49,7 @@ export default function AlignmentSection({
         {tools.map((tool) => {
           const alignment = getAlignmentType(tool);
           const Icon = alignmentIcons[alignment];
+          const isActive = activeAlignment === alignment;
 
           return (
             <button
@@ -56,25 +59,27 @@ export default function AlignmentSection({
               onClick={() => onApply(tool)}
               title={tool.name}
               aria-label={tool.name}
-              className="
+              aria-pressed={isActive}
+              className={`
                 flex min-w-0 flex-col
                 items-center justify-center
                 gap-1.5
                 rounded-lg
-                border border-secondary
-                bg-card
+                border
                 px-1.5 py-2.5
                 text-xs
-                text-secondary-foreground
                 transition-all duration-200
-                hover:bg-muted
-                hover:border-primary/40
-                hover:text-primary
+                cursor-pointer
+                ${
+                  isActive
+                    ? "border-primary bg-primary/15 text-primary ring-2 ring-primary/20 shadow-sm font-semibold"
+                    : "border-secondary bg-card text-secondary-foreground hover:bg-muted hover:border-primary/40 hover:text-primary"
+                }
                 active:scale-[0.98]
                 focus-visible:outline-none
                 focus-visible:ring-2
                 focus-visible:ring-primary
-              "
+              `}
             >
               <Icon
                 className="h-4 w-4 shrink-0"

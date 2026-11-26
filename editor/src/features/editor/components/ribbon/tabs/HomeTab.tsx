@@ -1,11 +1,30 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Undo2, Redo2, ChevronDown } from "lucide-react";
+import {
+  Undo2,
+  Redo2,
+  ChevronDown,
+  Bold,
+  Italic,
+  Underline,
+  Strikethrough,
+  Subscript,
+  Superscript,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  AlignJustify,
+  List,
+  ListOrdered,
+  Check,
+  Highlighter,
+} from "lucide-react";
 
 import { FONT_SIZES, FONTS } from "../constant";
 import RibbonSelect from "../controls/RibbonSelect";
 import RibbonDivider from "../controls/RibbonDivider";
+import RibbonIconButton from "../controls/RibbonIconButton";
 
 import { useEditor } from "../../../context/EditorContext";
 
@@ -14,6 +33,47 @@ import {
   loadGoogleFont,
   STANDARD_SYSTEM_FONTS,
 } from "../../../modules/document/api/fontapi";
+import { THEME_COLORS, HIGHLIGHT_COLORS } from "../../../modules/writing/constants/writing.constants";
+
+function LineSpacingIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+    >
+      <polyline points="6 6 3.5 3.5 1 6" />
+      <line x1="3.5" y1="3.5" x2="3.5" y2="20.5" />
+      <polyline points="6 18 3.5 20.5 1 18" />
+      <line x1="9" y1="5" x2="21" y2="5" />
+      <line x1="9" y1="10" x2="21" y2="10" />
+      <line x1="9" y1="15" x2="21" y2="15" />
+      <line x1="9" y1="20" x2="21" y2="20" />
+    </svg>
+  );
+}
+
+function FontColorIcon({ currentColor = "#000000" }: { currentColor?: string }) {
+  return (
+    <div className="flex flex-col items-center justify-center">
+      <span className="text-xs font-bold leading-none font-serif">A</span>
+      <span className="w-3.5 h-1 rounded-xs mt-0.5" style={{ backgroundColor: currentColor }} />
+    </div>
+  );
+}
+
+function HighlightIcon({ currentHighlight = "#fef08a" }: { currentHighlight?: string }) {
+  return (
+    <div className="flex flex-col items-center justify-center">
+      <Highlighter className="h-3.5 w-3.5" />
+      <span className="w-3.5 h-1 rounded-xs mt-0.5" style={{ backgroundColor: currentHighlight }} />
+    </div>
+  );
+}
 
 export default function HomeTab() {
   const {
@@ -27,6 +87,10 @@ export default function HomeTab() {
     canRedo,
     applyFontSize,
     applyFontFamily,
+    applyFormatCommand,
+    applyLineSpacing,
+    applyBulletStyle,
+    applyNumberingStyle,
     restoreEditorSelection,
   } = useEditor();
 
@@ -41,12 +105,36 @@ export default function HomeTab() {
 
   const [isUndoDropdownOpen, setIsUndoDropdownOpen] = useState(false);
   const [isRedoDropdownOpen, setIsRedoDropdownOpen] = useState(false);
+  const [isLineSpacingOpen, setIsLineSpacingOpen] = useState(false);
+  const [isFontColorOpen, setIsFontColorOpen] = useState(false);
+  const [isHighlightOpen, setIsHighlightOpen] = useState(false);
+
+  const [selectedFontColor, setSelectedFontColor] = useState("#000000");
+  const [selectedHighlightColor, setSelectedHighlightColor] = useState("#fef08a");
+
+  const [activeFormats, setActiveFormats] = useState({
+    bold: false,
+    italic: false,
+    underline: false,
+    strikeThrough: false,
+    subscript: false,
+    superscript: false,
+    align: "left",
+    lineSpacing: "1.15",
+    bullets: false,
+    numbering: false,
+  });
+
+  const LINE_SPACING_OPTIONS = ["1.0", "1.15", "1.5", "2.0", "2.5", "3.0"];
 
   const [undoHoverIndex, setUndoHoverIndex] = useState<number | null>(null);
   const [redoHoverIndex, setRedoHoverIndex] = useState<number | null>(null);
 
   const undoDropdownRef = useRef<HTMLDivElement | null>(null);
   const redoDropdownRef = useRef<HTMLDivElement | null>(null);
+  const lineSpacingDropdownRef = useRef<HTMLDivElement | null>(null);
+  const fontColorDropdownRef = useRef<HTMLDivElement | null>(null);
+  const highlightDropdownRef = useRef<HTMLDivElement | null>(null);
 
   const undoActions = isUndoDropdownOpen ? getUndoActions() : [];
   const redoActions = isRedoDropdownOpen ? getRedoActions() : [];
@@ -105,6 +193,13 @@ export default function HomeTab() {
       ) {
         setIsRedoDropdownOpen(false);
         setRedoHoverIndex(null);
+      }
+
+      if (
+        lineSpacingDropdownRef.current &&
+        !lineSpacingDropdownRef.current.contains(e.target as Node)
+      ) {
+        setIsLineSpacingOpen(false);
       }
     };
 
@@ -297,6 +392,43 @@ export default function HomeTab() {
             }
           }
         }
+
+        try {
+          const isB = document.queryCommandState("bold");
+          const isI = document.queryCommandState("italic");
+          const isU = document.queryCommandState("underline");
+          const isS = document.queryCommandState("strikeThrough");
+          const isSub = document.queryCommandState("subscript");
+          const isSuper = document.queryCommandState("superscript");
+          const isBullets = document.queryCommandState("insertUnorderedList");
+          const isNumbering = document.queryCommandState("insertOrderedList");
+
+          let align = "left";
+          if (document.queryCommandState("justifyCenter")) align = "center";
+          else if (document.queryCommandState("justifyRight")) align = "right";
+          else if (document.queryCommandState("justifyFull")) align = "justify";
+
+          let spacing = "1.15";
+          const block = targetEl.closest<HTMLElement>("p, h1, h2, h3, h4, h5, h6, li, blockquote, div");
+          if (block?.style.lineHeight) {
+            spacing = block.style.lineHeight;
+          }
+
+          setActiveFormats({
+            bold: isB,
+            italic: isI,
+            underline: isU,
+            strikeThrough: isS,
+            subscript: isSub,
+            superscript: isSuper,
+            align,
+            lineSpacing: spacing,
+            bullets: isBullets,
+            numbering: isNumbering,
+          });
+        } catch {
+          // ignore
+        }
       } catch {
         // Ignore selection changes outside the editor.
       }
@@ -417,6 +549,10 @@ export default function HomeTab() {
 
       <RibbonDivider />
 
+
+
+
+
       {/* Undo */}
       <div className="relative inline-flex items-center rounded-md border border-secondary bg-card shadow-2xs hover:bg-muted dark:border-secondary-foreground dark:bg-secondary dark:hover:bg-muted">
         <button
@@ -426,8 +562,8 @@ export default function HomeTab() {
           disabled={!canUndo}
           title="Undo (Ctrl+Z)"
           className={`flex h-7 w-7 items-center justify-center rounded-l-md transition-colors hover:bg-primary/70 dark:hover:bg-muted ${!canUndo
-              ? "cursor-not-allowed opacity-35"
-              : "cursor-pointer text-secondary-foreground dark:text-muted-foreground"
+            ? "cursor-not-allowed opacity-35"
+            : "cursor-pointer text-secondary-foreground dark:text-muted-foreground"
             } `}
         >
           <Undo2 className="h-4 w-4" />
@@ -448,8 +584,8 @@ export default function HomeTab() {
           disabled={!canUndo}
           title="Undo History"
           className={`flex h-7 w-4 items-center justify-center rounded-r-md border-l border-secondary transition-colors hover:bg-primary/70 dark:border-secondary-foreground dark:hover:bg-muted ${!canUndo
-              ? "cursor-not-allowed opacity-35"
-              : "cursor-pointer text-secondary-foreground dark:text-muted-foreground"
+            ? "cursor-not-allowed opacity-35"
+            : "cursor-pointer text-secondary-foreground dark:text-muted-foreground"
             } `}
         >
           <ChevronDown className="h-2.5 w-2.5" />
@@ -480,8 +616,8 @@ export default function HomeTab() {
                         setUndoHoverIndex(null);
                       }}
                       className={`cursor-pointer px-3 py-1 text-xs transition-colors ${isHighlighted
-                          ? "bg-brand font-medium text-primary-foreground"
-                          : "text-foreground dark:text-muted"
+                        ? "bg-brand font-medium text-primary-foreground"
+                        : "text-foreground dark:text-muted"
                         } `}
                     >
                       {action}
@@ -540,8 +676,8 @@ export default function HomeTab() {
           disabled={!canRedo}
           title="Redo (Ctrl+Y)"
           className={`flex h-7 w-7 items-center justify-center rounded-l-md transition-colors hover:bg-primary/70 dark:hover:bg-muted ${!canRedo
-              ? "cursor-not-allowed opacity-35"
-              : "cursor-pointer text-secondary-foreground dark:text-muted-foreground"
+            ? "cursor-not-allowed opacity-35"
+            : "cursor-pointer text-secondary-foreground dark:text-muted-foreground"
             } `}
         >
           <Redo2 className="h-4 w-4" />
@@ -562,8 +698,8 @@ export default function HomeTab() {
           disabled={!canRedo}
           title="Redo History"
           className={`flex h-7 w-4 items-center justify-center rounded-r-md border-l border-secondary transition-colors hover:bg-primary/70 dark:border-secondary-foreground dark:hover:bg-muted ${!canRedo
-              ? "cursor-not-allowed opacity-35"
-              : "cursor-pointer text-secondary-foreground dark:text-muted-foreground"
+            ? "cursor-not-allowed opacity-35"
+            : "cursor-pointer text-secondary-foreground dark:text-muted-foreground"
             } `}
         >
           <ChevronDown className="h-2.5 w-2.5" />
@@ -594,8 +730,8 @@ export default function HomeTab() {
                         setRedoHoverIndex(null);
                       }}
                       className={`cursor-pointer px-3 py-1 text-xs transition-colors ${isHighlighted
-                          ? "bg-brand font-medium text-primary-foreground"
-                          : "text-foreground dark:text-muted"
+                        ? "bg-brand font-medium text-primary-foreground"
+                        : "text-foreground dark:text-muted"
                         } `}
                     >
                       {action}

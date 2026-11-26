@@ -49,7 +49,9 @@ export default function CaseSection({
               }}
 
               onClick={() => onApply(action)}
-
+              title={action.label}
+              aria-label={action.label}
+              aria-pressed={isActive}
               className={`
                 flex
                 h-19
@@ -60,19 +62,19 @@ export default function CaseSection({
                 rounded-xl
                 border
                 px-1
+                cursor-pointer
                 transition-all
                 active:scale-98
 
-                ${
-                  isActive
-                    ? `
+                ${isActive
+                  ? `
                       border-primary
                       bg-primary/10
                       ring-2
                       ring-primary/15
                       shadow-sm
                     `
-                    : `
+                  : `
                       border-secondary
                       bg-card
                       shadow-sm
@@ -89,10 +91,9 @@ export default function CaseSection({
                   font-bold
                   leading-none
 
-                  ${
-                    isActive
-                      ? "text-primary/90"
-                      : "text-primary"
+                  ${isActive
+                    ? "text-primary/90"
+                    : "text-primary"
                   }
                 `}
               >
@@ -107,10 +108,9 @@ export default function CaseSection({
                   font-medium
                   leading-3
 
-                  ${
-                    isActive
-                      ? "text-primary/90"
-                      : "text-secondary-foreground"
+                  ${isActive
+                    ? "text-primary/90"
+                    : "text-secondary-foreground"
                   }
                 `}
               >

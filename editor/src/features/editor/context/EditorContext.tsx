@@ -11,7 +11,7 @@ import type { ReactNode, RefObject } from "react";
 
 import type { StyleToken } from "@/features/editor/modules/styles/types/styles.types";
 import { updateHeadingNumbers } from "../modules/styles/utils/headingNumbering";
-import { useDocumentModel, type PageModel, type SectionModel } from "../store/documentModel";
+import { useDocumentModel, type PageModel } from "../store/documentModel";
 import { loadGoogleFont } from "../modules/document/api/fontapi";
 
 interface SavedSelectionData {
@@ -526,13 +526,6 @@ export interface EditorContextType {
 export const EditorContext =
   createContext<EditorContextType | null>(null);
 
-function cleanLegacyFontTags(html: string): string {
-  if (!html || !html.includes("<font")) return html;
-  return html
-    .replace(/<font\b[^>]*size=["']?7["']?[^>]*>(.*?)<\/font>/gis, "$1")
-    .replace(/<font\b[^>]*>(.*?)<\/font>/gis, "$1");
-}
-
 export function EditorProvider({
   children,
 }: {
@@ -708,7 +701,7 @@ export function EditorProvider({
           : currentRange.endContainer.parentElement;
 
         const hfEl = startAnc?.closest<HTMLElement>('[contenteditable="true"][data-hf-type]');
-        if (hfEl && !currentRange.collapsed) {
+        if (hfEl) {
           const currentSaved = saveSelectionData(hfEl, hfEl, currentRange);
           if (currentSaved) {
             savedSelectionRef.current = currentSaved;
@@ -719,7 +712,7 @@ export function EditorProvider({
         const startPageEl = startAnc?.closest<HTMLElement>('[contenteditable="true"][data-page-id]:not([data-hf-type])');
         const endPageEl = endAnc?.closest<HTMLElement>('[contenteditable="true"][data-page-id]:not([data-hf-type])') || startPageEl;
 
-        if (startPageEl && endPageEl && !currentRange.collapsed) {
+        if (startPageEl && endPageEl) {
           const currentSaved = saveSelectionData(startPageEl, endPageEl, currentRange);
           if (currentSaved) {
             savedSelectionRef.current = currentSaved;
@@ -801,6 +794,35 @@ export function EditorProvider({
     startPage.focus({ preventScroll: true });
 
     try {
+      // PRIORITY 1: If original DOM containers are still present in document, restore exact range
+      if (
+        startPage.contains(saved.startContainer) &&
+        endPage.contains(saved.endContainer)
+      ) {
+        const newRange = document.createRange();
+        const startLen = saved.startContainer.nodeType === Node.TEXT_NODE
+          ? (saved.startContainer as Text).length
+          : saved.startContainer.childNodes.length;
+        const endLen = saved.endContainer.nodeType === Node.TEXT_NODE
+          ? (saved.endContainer as Text).length
+          : saved.endContainer.childNodes.length;
+
+        newRange.setStart(saved.startContainer, Math.min(saved.startOffset, startLen));
+        newRange.setEnd(saved.endContainer, Math.min(saved.endOffset, endLen));
+
+        sel.removeAllRanges();
+        sel.addRange(newRange);
+        return true;
+      }
+
+      // PRIORITY 2: Saved range clone if still connected
+      if (saved.range && startPage.contains(saved.range.commonAncestorContainer)) {
+        sel.removeAllRanges();
+        sel.addRange(saved.range);
+        return true;
+      }
+
+      // PRIORITY 3: Offset-based fallback when nodes were rebuilt
       if (saved.startTextOffset !== undefined && saved.endTextOffset !== undefined) {
         const startPoint = getTextPointAtOffset(startPage, saved.startTextOffset);
         const endPoint = getTextPointAtOffset(endPage, saved.endTextOffset);
@@ -814,25 +836,6 @@ export function EditorProvider({
           sel.addRange(newRange);
           return true;
         }
-      }
-
-      if (
-        startPage.contains(saved.startContainer) &&
-        endPage.contains(saved.endContainer)
-      ) {
-        const newRange = document.createRange();
-        newRange.setStart(saved.startContainer, saved.startOffset);
-        newRange.setEnd(saved.endContainer, saved.endOffset);
-
-        sel.removeAllRanges();
-        sel.addRange(newRange);
-        return true;
-      }
-
-      if (saved.range) {
-        sel.removeAllRanges();
-        sel.addRange(saved.range);
-        return true;
       }
     } catch (error) {
       console.warn("Failed to restore editor selection:", error);
@@ -939,49 +942,6 @@ export function EditorProvider({
     [docModel, editorRef]
   );
 
-  const syncHfElementToSection = useCallback((hfEl: HTMLElement) => {
-    if (!docModel) return;
-    const pageId = hfEl.getAttribute("data-page-id");
-    const hfType = hfEl.getAttribute("data-hf-type") as "header" | "footer";
-    if (!pageId || !hfType) return;
-    const model = docModel.model;
-    const pageIdx = model.pages.findIndex((p) => p.id === pageId);
-    const page = pageIdx >= 0 ? model.pages[pageIdx] : model.pages[0];
-    const secId = page?.sectionId || model.sections[0]?.id;
-    const sec = model.sections.find((s) => s.id === secId);
-    if (!sec) return;
-
-    const sectionPages = model.pages.filter((p) => p.sectionId === secId);
-    const isFirstPage = (sectionPages[0]?.id === pageId) || pageIdx === 0;
-    const isEvenPage = (pageIdx + 1) % 2 === 0;
-    const patch: Partial<SectionModel> = {};
-
-    if (hfType === "header") {
-      if (sec.differentFirstPage && isFirstPage) {
-        patch.firstHeader = hfEl.innerText;
-        patch.firstHeaderHtml = hfEl.innerHTML;
-      } else if (sec.differentOddEven && isEvenPage) {
-        patch.evenHeader = hfEl.innerText;
-        patch.evenHeaderHtml = hfEl.innerHTML;
-      } else {
-        patch.header = hfEl.innerText;
-        patch.headerHtml = hfEl.innerHTML;
-      }
-    } else {
-      if (sec.differentFirstPage && isFirstPage) {
-        patch.firstFooter = hfEl.innerText;
-        patch.firstFooterHtml = hfEl.innerHTML;
-      } else if (sec.differentOddEven && isEvenPage) {
-        patch.evenFooter = hfEl.innerText;
-        patch.evenFooterHtml = hfEl.innerHTML;
-      } else {
-        patch.footer = hfEl.innerText;
-        patch.footerHtml = hfEl.innerHTML;
-      }
-    }
-    docModel.updateSection(sec.id, patch);
-  }, [docModel]);
-
   const applyFontSize = useCallback((size: string | number) => {
     restoreEditorSelection();
     const sel = window.getSelection();
@@ -1009,16 +969,11 @@ export function EditorProvider({
     const cleanSize = String(size).replace(/pt$/i, "").trim();
     const sizePt = `${cleanSize}pt`;
 
-    // Ensure pre-change state is captured in history before modifying DOM
-    const pageId = startPageEl.getAttribute("data-page-id") || "";
-    if (pageId && docModel) {
-      recordSnapshot(pageId, startPageEl.innerHTML, undefined, "Before Format");
-    }
-
-    // Collapsed selection on single page
+    // Collapsed selection on single page: insert styled zero-width space for newly typed text
     if (fullRange.collapsed) {
       const span = document.createElement("span");
       span.style.fontSize = sizePt;
+      span.style.lineHeight = "1.2";
       span.innerHTML = "&#8203;";
       fullRange.insertNode(span);
 
@@ -1028,51 +983,54 @@ export function EditorProvider({
       sel.removeAllRanges();
       sel.addRange(newRange);
 
+      const newSaved = saveSelectionData(startPageEl, endPageEl, newRange);
+      if (newSaved) savedSelectionRef.current = newSaved;
+
       startPageEl.dispatchEvent(new Event("input", { bubbles: true }));
+      window.dispatchEvent(new CustomEvent("editor:reflow", { detail: { pageId: startPageEl.getAttribute("data-page-id") } }));
       return;
     }
 
     preserveSelectionRef.current = true;
     const pagesToFormat = getPagesInSelection(startPageEl, endPageEl);
 
-    // Mute intermediate snapshot capture during execCommand so intermediate <font size="7"> (36pt) is never recorded in undo history
-    isUndoingRedoingRef.current = true;
-    try {
-      pagesToFormat.forEach((pEl) => {
-        const subRange = createPageSubRange(pEl, fullRange, startPageEl!, endPageEl!);
-        sel.removeAllRanges();
-        sel.addRange(subRange);
+    pagesToFormat.forEach((pEl) => {
+      const subRange = createPageSubRange(pEl, fullRange, startPageEl!, endPageEl!);
+      if (subRange.collapsed) return;
 
-        document.execCommand("styleWithCSS", false, "false");
-        document.execCommand("fontSize", false, "7");
+      const span = document.createElement("span");
+      span.style.fontSize = sizePt;
+      span.style.lineHeight = "1.2";
 
-        const fontElements = Array.from(
-          pEl.querySelectorAll<HTMLElement>('font[size="7"], font[size], span[style*="xxx-large"]')
-        );
-        if (fontElements.length > 0) {
-          fontElements.forEach((el) => {
-            if (el.tagName === "FONT") {
-              const span = document.createElement("span");
-              span.style.fontSize = sizePt;
-              while (el.firstChild) {
-                span.appendChild(el.firstChild);
-              }
-              span.querySelectorAll<HTMLElement>("span[style*='font-size']").forEach((inner) => {
-                inner.style.fontSize = "";
-              });
-              el.parentNode?.replaceChild(span, el);
-            } else {
-              el.style.fontSize = sizePt;
-            }
-          });
+      try {
+        subRange.surroundContents(span);
+      } catch {
+        const fragment = subRange.extractContents();
+        span.appendChild(fragment);
+        subRange.insertNode(span);
+      }
+
+      // Remove any conflicting inner font-size declarations so this exact size applies
+      span.querySelectorAll<HTMLElement>("span[style*='font-size'], font[size]").forEach((inner) => {
+        inner.style.fontSize = "";
+        if (inner.tagName === "FONT") {
+          inner.removeAttribute("size");
         }
       });
-    } finally {
-      isUndoingRedoingRef.current = false;
-    }
 
-    pagesToFormat.forEach((pEl) => {
+      // Keep selection strictly on the newly formatted span
+      const newRange = document.createRange();
+      newRange.selectNodeContents(span);
+      sel.removeAllRanges();
+      sel.addRange(newRange);
+
+      const newSaved = saveSelectionData(startPageEl, endPageEl, newRange);
+      if (newSaved) {
+        savedSelectionRef.current = newSaved;
+      }
+
       pEl.dispatchEvent(new Event("input", { bubbles: true }));
+      window.dispatchEvent(new CustomEvent("editor:reflow", { detail: { pageId: pEl.getAttribute("data-page-id") } }));
     });
 
     const isHeaderOrFooter = startPageEl.hasAttribute("data-hf-type");
@@ -1084,15 +1042,32 @@ export function EditorProvider({
           docModel.setPageHtml(pid, p.innerHTML);
         }
       });
+      const pageId = startPageEl.getAttribute("data-page-id") || "";
       if (pageId) {
         recordSnapshot(pageId, startPageEl.innerHTML, undefined, `Font Size: ${sizePt}`);
       }
-    } else if (isHeaderOrFooter) {
-      syncHfElementToSection(startPageEl);
     }
 
     requestAnimationFrame(() => {
       restoreEditorSelection();
+      const finalSel = window.getSelection();
+      if (finalSel && finalSel.rangeCount > 0) {
+        const finalRange = finalSel.getRangeAt(0);
+        const finalStartAnc = finalRange.startContainer.nodeType === Node.ELEMENT_NODE
+          ? (finalRange.startContainer as HTMLElement)
+          : finalRange.startContainer.parentElement;
+        const finalEndAnc = finalRange.endContainer.nodeType === Node.ELEMENT_NODE
+          ? (finalRange.endContainer as HTMLElement)
+          : finalRange.endContainer.parentElement;
+        const finalStart = finalStartAnc?.closest<HTMLElement>('[contenteditable="true"][data-page-id]') || startPageEl;
+        const finalEnd = finalEndAnc?.closest<HTMLElement>('[contenteditable="true"][data-page-id]') || endPageEl;
+        if (finalStart && finalEnd) {
+          const finalSaved = saveSelectionData(finalStart, finalEnd, finalRange);
+          if (finalSaved) {
+            savedSelectionRef.current = finalSaved;
+          }
+        }
+      }
       setTimeout(() => {
         preserveSelectionRef.current = false;
       }, 0);
@@ -1126,11 +1101,6 @@ export function EditorProvider({
 
     const fontCss = `${font}, Calibri, sans-serif`;
 
-    const pageId = startPageEl.getAttribute("data-page-id") || "";
-    if (pageId && docModel) {
-      recordSnapshot(pageId, startPageEl.innerHTML, undefined, "Before Format");
-    }
-
     if (fullRange.collapsed) {
       const span = document.createElement("span");
       span.style.fontFamily = fontCss;
@@ -1143,6 +1113,9 @@ export function EditorProvider({
       sel.removeAllRanges();
       sel.addRange(newRange);
 
+      const newSaved = saveSelectionData(startPageEl, endPageEl, newRange);
+      if (newSaved) savedSelectionRef.current = newSaved;
+
       startPageEl.dispatchEvent(new Event("input", { bubbles: true }));
       return;
     }
@@ -1150,34 +1123,38 @@ export function EditorProvider({
     preserveSelectionRef.current = true;
     const pagesToFormat = getPagesInSelection(startPageEl, endPageEl);
 
-    isUndoingRedoingRef.current = true;
-    try {
-      pagesToFormat.forEach((pEl) => {
-        const subRange = createPageSubRange(pEl, fullRange, startPageEl!, endPageEl!);
-        sel.removeAllRanges();
-        sel.addRange(subRange);
+    pagesToFormat.forEach((pEl) => {
+      const subRange = createPageSubRange(pEl, fullRange, startPageEl!, endPageEl!);
+      if (subRange.collapsed) return;
 
-        document.execCommand("fontName", false, font);
+      const span = document.createElement("span");
+      span.style.fontFamily = fontCss;
 
-        const fontElements = Array.from(
-          pEl.querySelectorAll<HTMLElement>(`font[face="${font}"], font[face*="${font}"]`)
-        );
-        if (fontElements.length > 0) {
-          fontElements.forEach((el) => {
-            const span = document.createElement("span");
-            span.style.fontFamily = fontCss;
-            while (el.firstChild) {
-              span.appendChild(el.firstChild);
-            }
-            el.parentNode?.replaceChild(span, el);
-          });
+      try {
+        subRange.surroundContents(span);
+      } catch {
+        const fragment = subRange.extractContents();
+        span.appendChild(fragment);
+        subRange.insertNode(span);
+      }
+
+      span.querySelectorAll<HTMLElement>("span[style*='font-family'], font[face]").forEach((inner) => {
+        inner.style.fontFamily = "";
+        if (inner.tagName === "FONT") {
+          inner.removeAttribute("face");
         }
       });
-    } finally {
-      isUndoingRedoingRef.current = false;
-    }
 
-    pagesToFormat.forEach((pEl) => {
+      const newRange = document.createRange();
+      newRange.selectNodeContents(span);
+      sel.removeAllRanges();
+      sel.addRange(newRange);
+
+      const newSaved = saveSelectionData(startPageEl, endPageEl, newRange);
+      if (newSaved) {
+        savedSelectionRef.current = newSaved;
+      }
+
       pEl.dispatchEvent(new Event("input", { bubbles: true }));
     });
 
@@ -1194,12 +1171,28 @@ export function EditorProvider({
       if (pageId) {
         recordSnapshot(pageId, startPageEl.innerHTML, undefined, `Font: ${font}`);
       }
-    } else if (isHeaderOrFooter) {
-      syncHfElementToSection(startPageEl);
     }
 
     requestAnimationFrame(() => {
       restoreEditorSelection();
+      const finalSel = window.getSelection();
+      if (finalSel && finalSel.rangeCount > 0) {
+        const finalRange = finalSel.getRangeAt(0);
+        const finalStartAnc = finalRange.startContainer.nodeType === Node.ELEMENT_NODE
+          ? (finalRange.startContainer as HTMLElement)
+          : finalRange.startContainer.parentElement;
+        const finalEndAnc = finalRange.endContainer.nodeType === Node.ELEMENT_NODE
+          ? (finalRange.endContainer as HTMLElement)
+          : finalRange.endContainer.parentElement;
+        const finalStart = finalStartAnc?.closest<HTMLElement>('[contenteditable="true"][data-page-id]') || startPageEl;
+        const finalEnd = finalEndAnc?.closest<HTMLElement>('[contenteditable="true"][data-page-id]') || endPageEl;
+        if (finalStart && finalEnd) {
+          const finalSaved = saveSelectionData(finalStart, finalEnd, finalRange);
+          if (finalSaved) {
+            savedSelectionRef.current = finalSaved;
+          }
+        }
+      }
       setTimeout(() => {
         preserveSelectionRef.current = false;
       }, 0);
@@ -1233,23 +1226,161 @@ export function EditorProvider({
       const saved = saveSelectionData(startPageEl, endPageEl, fullRange);
       if (saved) savedSelectionRef.current = saved;
 
-      preserveSelectionRef.current = true;
-      const pagesToFormat = getPagesInSelection(startPageEl, endPageEl);
+      const cmdLower = command.toLowerCase();
 
-      try {
+      // Case A: Font Color ("foreColor")
+      if (cmdLower === "forecolor" && value) {
+        if (fullRange.collapsed) {
+          const span = document.createElement("span");
+          span.style.color = value;
+          span.innerHTML = "&#8203;";
+          fullRange.insertNode(span);
+
+          const newRange = document.createRange();
+          newRange.setStart(span.firstChild || span, 1);
+          newRange.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(newRange);
+
+          const newSaved = saveSelectionData(startPageEl, endPageEl, newRange);
+          if (newSaved) savedSelectionRef.current = newSaved;
+
+          startPageEl.dispatchEvent(new Event("input", { bubbles: true }));
+          return;
+        }
+
+        preserveSelectionRef.current = true;
+        const pagesToFormat = getPagesInSelection(startPageEl, endPageEl);
         pagesToFormat.forEach((pEl) => {
           const subRange = createPageSubRange(pEl, fullRange, startPageEl!, endPageEl!);
-          sel.removeAllRanges();
-          sel.addRange(subRange);
+          if (subRange.collapsed) return;
+
+          const span = document.createElement("span");
+          span.style.color = value;
+
           try {
-            document.execCommand(command, false, value);
-          } catch (e) {
-            console.warn("Formatting failed on page:", pEl, e);
+            subRange.surroundContents(span);
+          } catch {
+            const fragment = subRange.extractContents();
+            span.appendChild(fragment);
+            subRange.insertNode(span);
           }
+
+          span.querySelectorAll<HTMLElement>("span[style*='color'], font[color]").forEach((inner) => {
+            inner.style.color = "";
+            if (inner.tagName === "FONT") {
+              inner.removeAttribute("color");
+            }
+          });
+
+          const newRange = document.createRange();
+          newRange.selectNodeContents(span);
+          sel.removeAllRanges();
+          sel.addRange(newRange);
+
+          const newSaved = saveSelectionData(startPageEl, endPageEl, newRange);
+          if (newSaved) savedSelectionRef.current = newSaved;
+
           pEl.dispatchEvent(new Event("input", { bubbles: true }));
         });
-      } catch (error) {
-        console.warn("Formatting command failed:", error);
+      }
+      // Case B: Highlight Color ("hiliteColor" / "backColor")
+      else if ((cmdLower === "hilitecolor" || cmdLower === "backcolor") && value) {
+        if (fullRange.collapsed) {
+          const span = document.createElement("span");
+          span.style.backgroundColor = value === "transparent" ? "" : value;
+          span.innerHTML = "&#8203;";
+          fullRange.insertNode(span);
+
+          const newRange = document.createRange();
+          newRange.setStart(span.firstChild || span, 1);
+          newRange.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(newRange);
+
+          const newSaved = saveSelectionData(startPageEl, endPageEl, newRange);
+          if (newSaved) savedSelectionRef.current = newSaved;
+
+          startPageEl.dispatchEvent(new Event("input", { bubbles: true }));
+          return;
+        }
+
+        preserveSelectionRef.current = true;
+        const pagesToFormat = getPagesInSelection(startPageEl, endPageEl);
+        pagesToFormat.forEach((pEl) => {
+          const subRange = createPageSubRange(pEl, fullRange, startPageEl!, endPageEl!);
+          if (subRange.collapsed) return;
+
+          const span = document.createElement("span");
+          if (value && value !== "transparent") {
+            span.style.backgroundColor = value;
+          }
+
+          try {
+            subRange.surroundContents(span);
+          } catch {
+            const fragment = subRange.extractContents();
+            span.appendChild(fragment);
+            subRange.insertNode(span);
+          }
+
+          span.querySelectorAll<HTMLElement>("span[style*='background-color']").forEach((inner) => {
+            inner.style.backgroundColor = "";
+          });
+
+          const newRange = document.createRange();
+          newRange.selectNodeContents(span);
+          sel.removeAllRanges();
+          sel.addRange(newRange);
+
+          const newSaved = saveSelectionData(startPageEl, endPageEl, newRange);
+          if (newSaved) savedSelectionRef.current = newSaved;
+
+          pEl.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      }
+      // Case C: Standard Character or Paragraph Formatting Commands
+      else {
+        // If collapsed selection and applying character formatting (bold, italic, etc.), insert styled zero-width space
+        if (fullRange.collapsed && ["bold", "italic", "underline", "strikethrough"].includes(cmdLower)) {
+          const tag = cmdLower === "bold" ? "strong" :
+            cmdLower === "italic" ? "em" :
+              cmdLower === "underline" ? "u" : "s";
+          const elem = document.createElement(tag);
+          elem.innerHTML = "&#8203;";
+          fullRange.insertNode(elem);
+
+          const newRange = document.createRange();
+          newRange.setStart(elem.firstChild || elem, 1);
+          newRange.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(newRange);
+
+          const newSaved = saveSelectionData(startPageEl, endPageEl, newRange);
+          if (newSaved) savedSelectionRef.current = newSaved;
+
+          startPageEl.dispatchEvent(new Event("input", { bubbles: true }));
+          return;
+        }
+
+        preserveSelectionRef.current = true;
+        const pagesToFormat = getPagesInSelection(startPageEl, endPageEl);
+
+        try {
+          pagesToFormat.forEach((pEl) => {
+            const subRange = createPageSubRange(pEl, fullRange, startPageEl!, endPageEl!);
+            sel.removeAllRanges();
+            sel.addRange(subRange);
+            try {
+              document.execCommand(command, false, value);
+            } catch (e) {
+              console.warn("Formatting failed on page:", pEl, e);
+            }
+            pEl.dispatchEvent(new Event("input", { bubbles: true }));
+          });
+        } catch (error) {
+          console.warn("Formatting command failed:", error);
+        }
       }
 
       const isHeaderOrFooter = startPageEl.hasAttribute("data-hf-type");
@@ -1265,8 +1396,6 @@ export function EditorProvider({
         if (pageId) {
           recordSnapshot(pageId, startPageEl.innerHTML, undefined, command);
         }
-      } else if (isHeaderOrFooter) {
-        syncHfElementToSection(startPageEl);
       }
 
       requestAnimationFrame(() => {
@@ -1277,22 +1406,20 @@ export function EditorProvider({
           const finalSel = window.getSelection();
           if (finalSel && finalSel.rangeCount > 0) {
             const finalRange = finalSel.getRangeAt(0);
-            if (!finalRange.collapsed) {
-              const finalStartAnc = finalRange.startContainer.nodeType === Node.ELEMENT_NODE
-                ? (finalRange.startContainer as HTMLElement)
-                : finalRange.startContainer.parentElement;
-              const finalEndAnc = finalRange.endContainer.nodeType === Node.ELEMENT_NODE
-                ? (finalRange.endContainer as HTMLElement)
-                : finalRange.endContainer.parentElement;
+            const finalStartAnc = finalRange.startContainer.nodeType === Node.ELEMENT_NODE
+              ? (finalRange.startContainer as HTMLElement)
+              : finalRange.startContainer.parentElement;
+            const finalEndAnc = finalRange.endContainer.nodeType === Node.ELEMENT_NODE
+              ? (finalRange.endContainer as HTMLElement)
+              : finalRange.endContainer.parentElement;
 
-              const finalStart = finalStartAnc?.closest<HTMLElement>('[contenteditable="true"][data-page-id]') || startPageEl;
-              const finalEnd = finalEndAnc?.closest<HTMLElement>('[contenteditable="true"][data-page-id]') || endPageEl;
+            const finalStart = finalStartAnc?.closest<HTMLElement>('[contenteditable="true"][data-page-id]') || startPageEl;
+            const finalEnd = finalEndAnc?.closest<HTMLElement>('[contenteditable="true"][data-page-id]') || endPageEl;
 
-              if (finalStart && finalEnd) {
-                const finalSaved = saveSelectionData(finalStart, finalEnd, finalRange);
-                if (finalSaved) {
-                  savedSelectionRef.current = finalSaved;
-                }
+            if (finalStart && finalEnd) {
+              const finalSaved = saveSelectionData(finalStart, finalEnd, finalRange);
+              if (finalSaved) {
+                savedSelectionRef.current = finalSaved;
               }
             }
           }
@@ -1543,41 +1670,6 @@ export function EditorProvider({
   };
 
   const insertHTML = (html: string) => {
-    const sel = window.getSelection();
-    let hfEl: HTMLElement | null = null;
-    if (sel && sel.rangeCount > 0) {
-      const anc = sel.getRangeAt(0).commonAncestorContainer;
-      const el = anc.nodeType === Node.ELEMENT_NODE ? (anc as HTMLElement) : anc.parentElement;
-      hfEl = el?.closest<HTMLElement>('[contenteditable="true"][data-hf-type]') || null;
-    }
-    if (!hfEl && document.activeElement) {
-      hfEl = (document.activeElement as HTMLElement).closest<HTMLElement>('[contenteditable="true"][data-hf-type]');
-    }
-
-    if (hfEl) {
-      hfEl.focus();
-      let inserted = false;
-      try {
-        inserted = document.execCommand("insertHTML", false, html);
-      } catch {
-        // execCommand failed
-      }
-      if (!inserted) {
-        const span = document.createElement("span");
-        span.innerHTML = html;
-        if (sel && sel.rangeCount > 0) {
-          const r = sel.getRangeAt(0);
-          r.deleteContents();
-          r.insertNode(span);
-        } else {
-          hfEl.appendChild(span);
-        }
-      }
-      hfEl.dispatchEvent(new Event("input", { bubbles: true }));
-      syncHfElementToSection(hfEl);
-      return;
-    }
-
     const el = editorRef.current;
     if (el) {
       el.focus();
@@ -2363,9 +2455,8 @@ export function EditorProvider({
         const pageNode = document.querySelector<HTMLDivElement>(
           `[contenteditable="true"][data-page-id="${pId}"]`
         );
-        const sanitizedHtml = cleanLegacyFontTags(pHtml);
-        if (pageNode && pageNode.innerHTML !== sanitizedHtml) {
-          pageNode.innerHTML = sanitizedHtml;
+        if (pageNode && pageNode.innerHTML !== pHtml) {
+          pageNode.innerHTML = pHtml;
         }
       });
       if (docModel.activePage !== snapshot.pageId) {
@@ -2383,13 +2474,12 @@ export function EditorProvider({
         }
       }
 
-      const cleanHtml = cleanLegacyFontTags(snapshot.html || "<p><br></p>");
       if (el) {
-        el.innerHTML = cleanHtml;
+        el.innerHTML = snapshot.html || "<p><br></p>";
       }
 
       if (docModel) {
-        docModel.setPageHtml(snapshot.pageId, cleanHtml);
+        docModel.setPageHtml(snapshot.pageId, snapshot.html || "<p><br></p>");
         if (docModel.activePage !== snapshot.pageId) {
           docModel.setActivePage(snapshot.pageId);
         }
@@ -2501,9 +2591,8 @@ export function EditorProvider({
         const pageNode = document.querySelector<HTMLDivElement>(
           `[contenteditable="true"][data-page-id="${pId}"]`
         );
-        const sanitizedHtml = cleanLegacyFontTags(pHtml);
-        if (pageNode && pageNode.innerHTML !== sanitizedHtml) {
-          pageNode.innerHTML = sanitizedHtml;
+        if (pageNode && pageNode.innerHTML !== pHtml) {
+          pageNode.innerHTML = pHtml;
         }
       });
       if (docModel.activePage !== snapshot.pageId) {
@@ -2521,13 +2610,12 @@ export function EditorProvider({
         }
       }
 
-      const cleanHtml = cleanLegacyFontTags(snapshot.html || "<p><br></p>");
       if (el) {
-        el.innerHTML = cleanHtml;
+        el.innerHTML = snapshot.html || "<p><br></p>";
       }
 
       if (docModel) {
-        docModel.setPageHtml(snapshot.pageId, cleanHtml);
+        docModel.setPageHtml(snapshot.pageId, snapshot.html || "<p><br></p>");
         if (docModel.activePage !== snapshot.pageId) {
           docModel.setActivePage(snapshot.pageId);
         }
