@@ -639,7 +639,7 @@ export default function DocumentPage() {
             <button
               type="button"
               onClick={() => toggleSection("breaks")}
-              className="flex w-full items-center gap-1.5 py-1 text-left text-11px font-bold uppercase tracking-wider text-secondary-foreground transition-colors hover:text-foreground focus:outline-none dark:text-muted-foreground dark:hover:text-primary-foreground"
+              className="flex w-full items-center gap-1.5 py-1 text-left text-11px font-bold uppercase tracking-wider text-secondary-foreground transition-colors hover:text-foreground focus:outline-none dark:text-muted-foreground dark:hover:text-white"
             >
               <ChevronRight
                 className={cn(
@@ -696,7 +696,7 @@ export default function DocumentPage() {
             <button
               type="button"
               onClick={() => toggleSection("navigation")}
-              className="flex w-full items-center gap-1.5 py-1 text-left text-11px font-bold uppercase tracking-wider text-secondary-foreground transition-colors hover:text-foreground focus:outline-none dark:text-muted-foreground dark:hover:text-primary-foreground"
+              className="flex w-full items-center gap-1.5 py-1 text-left text-11px font-bold uppercase tracking-wider text-secondary-foreground transition-colors hover:text-foreground focus:outline-none dark:text-muted-foreground dark:hover:text-white"
             >
               <ChevronRight
                 className={cn(
@@ -896,7 +896,7 @@ export default function DocumentPage() {
             <button
               type="button"
               onClick={() => toggleSection("utilities")}
-              className="flex w-full items-center gap-1.5 py-1 text-left text-11px font-bold uppercase tracking-wider text-secondary-foreground transition-colors hover:text-foreground focus:outline-none dark:text-muted-foreground dark:hover:text-primary-foreground"
+              className="flex w-full items-center gap-1.5 py-1 text-left text-11px font-bold uppercase tracking-wider text-secondary-foreground transition-colors hover:text-foreground focus:outline-none dark:text-muted-foreground dark:hover:text-white"
             >
               <ChevronRight
                 className={cn(

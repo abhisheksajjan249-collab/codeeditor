@@ -100,11 +100,10 @@ function SettingsPageContent() {
         <button
           type="button"
           onClick={() => setActiveTab("profile")}
-          className={`flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-semibold transition-colors ${
-            activeTab === "profile"
+          className={`flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-semibold transition-colors ${activeTab === "profile"
               ? "border-brand text-brand"
               : "border-transparent text-muted-foreground hover:text-foreground dark:text-muted-foreground dark:hover:text-muted-foreground"
-          }`}
+            }`}
         >
           <User className="h-3.5 w-3.5" />
           <span>My Profile</span>
@@ -113,11 +112,10 @@ function SettingsPageContent() {
         <button
           type="button"
           onClick={() => setActiveTab("preferences")}
-          className={`flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-semibold transition-colors ${
-            activeTab === "preferences"
+          className={`flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-semibold transition-colors ${activeTab === "preferences"
               ? "border-brand text-brand"
               : "border-transparent text-muted-foreground hover:text-foreground dark:text-muted-foreground dark:hover:text-muted-foreground"
-          }`}
+            }`}
         >
           <Settings className="h-3.5 w-3.5" />
           <span>Preferences</span>
@@ -131,13 +129,6 @@ function SettingsPageContent() {
         ============================================================ */}
         {activeTab === "profile" && (
           <div className="rounded-2xl border border-secondary/90 bg-card p-5 shadow-sm dark:border-muted dark:bg-[#111D29]">
-            {/* Top-Right Status Badge */}
-            <div className="flex justify-end">
-              <span className="inline-flex items-center gap-1 rounded-full bg-success-50 px-2 py-0.5 text-11px font-semibold text-success-700 dark:bg-success-950/60 dark:text-success-400 border border-success-200/60 dark:border-success-800/60">
-                <span className="h-1.5 w-1.5 rounded-full bg-success-600" />
-                Active
-              </span>
-            </div>
 
             {/* Centered Large Circular Avatar */}
             <div className="flex flex-col items-center text-center -mt-1">
@@ -148,9 +139,8 @@ function SettingsPageContent() {
                   }
                 }}
                 title={settings.avatarUrl ? "Click to view photo" : userFullName}
-                className={`flex h-20 w-20 items-center justify-center rounded-full bg-[#1e3a5f] text-primary-foreground shadow-md overflow-hidden border-2 border-secondary dark:border-secondary-foreground ${
-                  settings.avatarUrl ? "group relative cursor-pointer transition-transform hover:scale-105" : ""
-                }`}
+                className={`flex h-20 w-20 items-center justify-center rounded-full bg-[#1e3a5f] text-primary-foreground shadow-md overflow-hidden border-2 border-secondary dark:border-secondary-foreground ${settings.avatarUrl ? "group relative cursor-pointer transition-transform hover:scale-105" : ""
+                  }`}
               >
                 {settings.avatarUrl ? (
                   <>
@@ -283,11 +273,10 @@ function SettingsPageContent() {
                     updateSettings({ theme: "light" });
                     showToast("Theme changed to Light");
                   }}
-                  className={`flex flex-col items-center gap-1.5 rounded-xl border-2 p-2 transition-all ${
-                    settings.theme === "light"
+                  className={`flex flex-col items-center gap-1.5 rounded-xl border-2 p-2 transition-all ${settings.theme === "light"
                       ? "border-brand bg-primary/20"
                       : "border-secondary bg-card hover:border-border dark:border-muted dark:bg-secondary"
-                  }`}
+                    }`}
                 >
                   <div className="relative h-12 w-full rounded-lg border border-secondary bg-card p-1 shadow-sm overflow-hidden flex">
                     <div className="w-2 bg-muted rounded-l h-full shrink-0" />
@@ -302,11 +291,10 @@ function SettingsPageContent() {
                     )}
                   </div>
                   <span
-                    className={`flex items-center gap-1 text-11px font-semibold ${
-                      settings.theme === "light"
+                    className={`flex items-center gap-1 text-11px font-semibold ${settings.theme === "light"
                         ? "text-brand"
                         : "text-secondary-foreground dark:text-muted-foreground"
-                    }`}
+                      }`}
                   >
                     <Sun className="h-3 w-3" />
                     <span>Light</span>
@@ -320,11 +308,10 @@ function SettingsPageContent() {
                     updateSettings({ theme: "dark" });
                     showToast("Theme changed to Dark");
                   }}
-                  className={`flex flex-col items-center gap-1.5 rounded-xl border-2 p-2 transition-all ${
-                    settings.theme === "dark"
+                  className={`flex flex-col items-center gap-1.5 rounded-xl border-2 p-2 transition-all ${settings.theme === "dark"
                       ? "border-brand bg-primary/20"
                       : "border-secondary bg-card hover:border-border dark:border-muted dark:bg-secondary"
-                  }`}
+                    }`}
                 >
                   <div className="relative h-12 w-full rounded-lg border border-foreground bg-foreground p-1 shadow-sm overflow-hidden flex">
                     <div className="w-2 bg-foreground rounded-l h-full shrink-0" />
@@ -339,11 +326,10 @@ function SettingsPageContent() {
                     )}
                   </div>
                   <span
-                    className={`flex items-center gap-1 text-11px font-semibold ${
-                      settings.theme === "dark"
+                    className={`flex items-center gap-1 text-11px font-semibold ${settings.theme === "dark"
                         ? "text-brand"
                         : "text-secondary-foreground dark:text-muted-foreground"
-                    }`}
+                      }`}
                   >
                     <Moon className="h-3 w-3" />
                     <span>Dark</span>
@@ -357,11 +343,10 @@ function SettingsPageContent() {
                     updateSettings({ theme: "system" });
                     showToast("Theme set to System");
                   }}
-                  className={`flex flex-col items-center gap-1.5 rounded-xl border-2 p-2 transition-all ${
-                    settings.theme === "system"
+                  className={`flex flex-col items-center gap-1.5 rounded-xl border-2 p-2 transition-all ${settings.theme === "system"
                       ? "border-brand bg-primary/20"
                       : "border-secondary bg-card hover:border-border dark:border-muted dark:bg-secondary"
-                  }`}
+                    }`}
                 >
                   <div className="relative h-12 w-full rounded-lg border border-border bg-gradient-to-r from-secondary to-foreground p-1 shadow-sm overflow-hidden flex">
                     <div className="w-2 bg-secondary rounded-l h-full shrink-0" />
@@ -376,11 +361,10 @@ function SettingsPageContent() {
                     )}
                   </div>
                   <span
-                    className={`flex items-center gap-1 text-11px font-semibold ${
-                      settings.theme === "system"
+                    className={`flex items-center gap-1 text-11px font-semibold ${settings.theme === "system"
                         ? "text-brand"
                         : "text-secondary-foreground dark:text-muted-foreground"
-                    }`}
+                      }`}
                   >
                     <Monitor className="h-3 w-3" />
                     <span>System</span>
@@ -412,16 +396,14 @@ function SettingsPageContent() {
                       `Auto save ${!settings.autoSave ? "enabled" : "disabled"}`
                     );
                   }}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                    settings.autoSave
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${settings.autoSave
                       ? "bg-brand"
                       : "bg-secondary dark:bg-secondary-foreground"
-                  }`}
+                    }`}
                 >
                   <span
-                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-card shadow ring-0 transition duration-200 ease-in-out ${
-                      settings.autoSave ? "translate-x-5" : "translate-x-0"
-                    }`}
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-card shadow ring-0 transition duration-200 ease-in-out ${settings.autoSave ? "translate-x-5" : "translate-x-0"
+                      }`}
                   />
                 </button>
               </div>
@@ -446,23 +428,20 @@ function SettingsPageContent() {
                       enableNotifications: !settings.enableNotifications,
                     });
                     showToast(
-                      `Notifications ${
-                        !settings.enableNotifications ? "enabled" : "disabled"
+                      `Notifications ${!settings.enableNotifications ? "enabled" : "disabled"
                       }`
                     );
                   }}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                    settings.enableNotifications
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${settings.enableNotifications
                       ? "bg-brand"
                       : "bg-secondary dark:bg-secondary-foreground"
-                  }`}
+                    }`}
                 >
                   <span
-                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-card shadow ring-0 transition duration-200 ease-in-out ${
-                      settings.enableNotifications
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-card shadow ring-0 transition duration-200 ease-in-out ${settings.enableNotifications
                         ? "translate-x-5"
                         : "translate-x-0"
-                    }`}
+                      }`}
                   />
                 </button>
               </div>
@@ -487,23 +466,20 @@ function SettingsPageContent() {
                       trackChangesByDefault: !settings.trackChangesByDefault,
                     });
                     showToast(
-                      `Track changes ${
-                        !settings.trackChangesByDefault ? "enabled" : "disabled"
+                      `Track changes ${!settings.trackChangesByDefault ? "enabled" : "disabled"
                       }`
                     );
                   }}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                    settings.trackChangesByDefault
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${settings.trackChangesByDefault
                       ? "bg-brand"
                       : "bg-secondary dark:bg-secondary-foreground"
-                  }`}
+                    }`}
                 >
                   <span
-                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-card shadow ring-0 transition duration-200 ease-in-out ${
-                      settings.trackChangesByDefault
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-card shadow ring-0 transition duration-200 ease-in-out ${settings.trackChangesByDefault
                         ? "translate-x-5"
                         : "translate-x-0"
-                    }`}
+                      }`}
                   />
                 </button>
               </div>
@@ -528,23 +504,20 @@ function SettingsPageContent() {
                       enableAiSuggestions: !settings.enableAiSuggestions,
                     });
                     showToast(
-                      `AI content suggestions ${
-                        !settings.enableAiSuggestions ? "enabled" : "disabled"
+                      `AI content suggestions ${!settings.enableAiSuggestions ? "enabled" : "disabled"
                       }`
                     );
                   }}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                    settings.enableAiSuggestions
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${settings.enableAiSuggestions
                       ? "bg-brand"
                       : "bg-secondary dark:bg-secondary-foreground"
-                  }`}
+                    }`}
                 >
                   <span
-                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-card shadow ring-0 transition duration-200 ease-in-out ${
-                      settings.enableAiSuggestions
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-card shadow ring-0 transition duration-200 ease-in-out ${settings.enableAiSuggestions
                         ? "translate-x-5"
                         : "translate-x-0"
-                    }`}
+                      }`}
                   />
                 </button>
               </div>
