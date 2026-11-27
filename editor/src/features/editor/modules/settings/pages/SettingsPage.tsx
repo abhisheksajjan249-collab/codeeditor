@@ -72,7 +72,6 @@ function SettingsPageContent() {
 
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [isEditInfoOpen, setIsEditInfoOpen] = useState(false);
   const [isViewPhotoModalOpen, setIsViewPhotoModalOpen] = useState(false);
 
   const showToast = (msg: string) => {
@@ -101,8 +100,8 @@ function SettingsPageContent() {
           type="button"
           onClick={() => setActiveTab("profile")}
           className={`flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-semibold transition-colors ${activeTab === "profile"
-              ? "border-brand text-brand"
-              : "border-transparent text-muted-foreground hover:text-foreground dark:text-muted-foreground dark:hover:text-muted-foreground"
+            ? "border-brand text-brand"
+            : "border-transparent text-muted-foreground hover:text-foreground dark:text-muted-foreground dark:hover:text-muted-foreground"
             }`}
         >
           <User className="h-3.5 w-3.5" />
@@ -113,8 +112,8 @@ function SettingsPageContent() {
           type="button"
           onClick={() => setActiveTab("preferences")}
           className={`flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-semibold transition-colors ${activeTab === "preferences"
-              ? "border-brand text-brand"
-              : "border-transparent text-muted-foreground hover:text-foreground dark:text-muted-foreground dark:hover:text-muted-foreground"
+            ? "border-brand text-brand"
+            : "border-transparent text-muted-foreground hover:text-foreground dark:text-muted-foreground dark:hover:text-muted-foreground"
             }`}
         >
           <Settings className="h-3.5 w-3.5" />
@@ -186,12 +185,7 @@ function SettingsPageContent() {
 
             {/* Two-Column Info List */}
             <div className="space-y-2.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground dark:text-muted-foreground">Employee ID</span>
-                <span className="font-semibold text-foreground dark:text-muted">
-                  {employeeId}
-                </span>
-              </div>
+
 
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground dark:text-muted-foreground">Email</span>
@@ -203,12 +197,7 @@ function SettingsPageContent() {
                 </span>
               </div>
 
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground dark:text-muted-foreground">Department</span>
-                <span className="font-semibold text-foreground dark:text-muted">
-                  {userDepartment}
-                </span>
-              </div>
+
 
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground dark:text-muted-foreground">Role</span>
@@ -222,14 +211,7 @@ function SettingsPageContent() {
 
             {/* Bottom Action Buttons */}
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setIsEditInfoOpen(true)}
-                className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-secondary bg-card py-2 text-xs font-semibold text-brand hover:bg-primary/50 dark:border-secondary-foreground dark:bg-secondary dark:text-primary dark:hover:bg-muted transition-colors shadow-sm"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                <span>Edit Info</span>
-              </button>
+
 
               <button
                 type="button"
@@ -274,8 +256,8 @@ function SettingsPageContent() {
                     showToast("Theme changed to Light");
                   }}
                   className={`flex flex-col items-center gap-1.5 rounded-xl border-2 p-2 transition-all ${settings.theme === "light"
-                      ? "border-brand bg-primary/20"
-                      : "border-secondary bg-card hover:border-border dark:border-muted dark:bg-secondary"
+                    ? "border-brand bg-primary/20"
+                    : "border-secondary bg-card hover:border-border dark:border-muted dark:bg-secondary"
                     }`}
                 >
                   <div className="relative h-12 w-full rounded-lg border border-secondary bg-card p-1 shadow-sm overflow-hidden flex">
@@ -292,8 +274,8 @@ function SettingsPageContent() {
                   </div>
                   <span
                     className={`flex items-center gap-1 text-11px font-semibold ${settings.theme === "light"
-                        ? "text-brand"
-                        : "text-secondary-foreground dark:text-muted-foreground"
+                      ? "text-brand"
+                      : "text-secondary-foreground dark:text-muted-foreground"
                       }`}
                   >
                     <Sun className="h-3 w-3" />
@@ -309,8 +291,8 @@ function SettingsPageContent() {
                     showToast("Theme changed to Dark");
                   }}
                   className={`flex flex-col items-center gap-1.5 rounded-xl border-2 p-2 transition-all ${settings.theme === "dark"
-                      ? "border-brand bg-primary/20"
-                      : "border-secondary bg-card hover:border-border dark:border-muted dark:bg-secondary"
+                    ? "border-brand bg-primary/20"
+                    : "border-secondary bg-card hover:border-border dark:border-muted dark:bg-secondary"
                     }`}
                 >
                   <div className="relative h-12 w-full rounded-lg border border-foreground bg-foreground p-1 shadow-sm overflow-hidden flex">
@@ -327,8 +309,8 @@ function SettingsPageContent() {
                   </div>
                   <span
                     className={`flex items-center gap-1 text-11px font-semibold ${settings.theme === "dark"
-                        ? "text-brand"
-                        : "text-secondary-foreground dark:text-muted-foreground"
+                      ? "text-brand"
+                      : "text-secondary-foreground dark:text-muted-foreground"
                       }`}
                   >
                     <Moon className="h-3 w-3" />
@@ -344,8 +326,8 @@ function SettingsPageContent() {
                     showToast("Theme set to System");
                   }}
                   className={`flex flex-col items-center gap-1.5 rounded-xl border-2 p-2 transition-all ${settings.theme === "system"
-                      ? "border-brand bg-primary/20"
-                      : "border-secondary bg-card hover:border-border dark:border-muted dark:bg-secondary"
+                    ? "border-brand bg-primary/20"
+                    : "border-secondary bg-card hover:border-border dark:border-muted dark:bg-secondary"
                     }`}
                 >
                   <div className="relative h-12 w-full rounded-lg border border-border bg-gradient-to-r from-secondary to-foreground p-1 shadow-sm overflow-hidden flex">
@@ -362,8 +344,8 @@ function SettingsPageContent() {
                   </div>
                   <span
                     className={`flex items-center gap-1 text-11px font-semibold ${settings.theme === "system"
-                        ? "text-brand"
-                        : "text-secondary-foreground dark:text-muted-foreground"
+                      ? "text-brand"
+                      : "text-secondary-foreground dark:text-muted-foreground"
                       }`}
                   >
                     <Monitor className="h-3 w-3" />
@@ -397,8 +379,8 @@ function SettingsPageContent() {
                     );
                   }}
                   className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${settings.autoSave
-                      ? "bg-brand"
-                      : "bg-secondary dark:bg-secondary-foreground"
+                    ? "bg-brand"
+                    : "bg-secondary dark:bg-secondary-foreground"
                     }`}
                 >
                   <span
@@ -433,14 +415,14 @@ function SettingsPageContent() {
                     );
                   }}
                   className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${settings.enableNotifications
-                      ? "bg-brand"
-                      : "bg-secondary dark:bg-secondary-foreground"
+                    ? "bg-brand"
+                    : "bg-secondary dark:bg-secondary-foreground"
                     }`}
                 >
                   <span
                     className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-card shadow ring-0 transition duration-200 ease-in-out ${settings.enableNotifications
-                        ? "translate-x-5"
-                        : "translate-x-0"
+                      ? "translate-x-5"
+                      : "translate-x-0"
                       }`}
                   />
                 </button>
@@ -471,14 +453,14 @@ function SettingsPageContent() {
                     );
                   }}
                   className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${settings.trackChangesByDefault
-                      ? "bg-brand"
-                      : "bg-secondary dark:bg-secondary-foreground"
+                    ? "bg-brand"
+                    : "bg-secondary dark:bg-secondary-foreground"
                     }`}
                 >
                   <span
                     className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-card shadow ring-0 transition duration-200 ease-in-out ${settings.trackChangesByDefault
-                        ? "translate-x-5"
-                        : "translate-x-0"
+                      ? "translate-x-5"
+                      : "translate-x-0"
                       }`}
                   />
                 </button>
@@ -509,14 +491,14 @@ function SettingsPageContent() {
                     );
                   }}
                   className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${settings.enableAiSuggestions
-                      ? "bg-brand"
-                      : "bg-secondary dark:bg-secondary-foreground"
+                    ? "bg-brand"
+                    : "bg-secondary dark:bg-secondary-foreground"
                     }`}
                 >
                   <span
                     className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-card shadow ring-0 transition duration-200 ease-in-out ${settings.enableAiSuggestions
-                        ? "translate-x-5"
-                        : "translate-x-0"
+                      ? "translate-x-5"
+                      : "translate-x-0"
                       }`}
                   />
                 </button>
@@ -529,248 +511,6 @@ function SettingsPageContent() {
       {/* ============================================================
           MODAL 1: EDIT PROFILE MODAL (Exact match to Reference Screenshot)
       ============================================================ */}
-      {isEditInfoOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4 animate-in fade-in">
-          <div className="w-full max-w-lg rounded-2xl border border-secondary bg-card p-6 shadow-2xl dark:border-muted dark:bg-[#0c1929]">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-muted pb-3.5 dark:border-muted">
-              <div className="flex items-center gap-2">
-                <Pencil className="h-4 w-4 text-brand" />
-                <h3 className="text-sm font-bold text-foreground dark:text-primary-foreground">Edit Profile</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsEditInfoOpen(false)}
-                className="rounded-lg p-1 text-muted-foreground hover:bg-muted dark:hover:bg-muted"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                const employeeId = (form.elements.namedItem("employeeId") as HTMLInputElement).value;
-                const role = (form.elements.namedItem("role") as HTMLInputElement).value;
-                const designation = (form.elements.namedItem("designation") as HTMLInputElement).value;
-                const department = (form.elements.namedItem("department") as HTMLInputElement).value;
-                const phoneNumber = (form.elements.namedItem("phoneNumber") as HTMLInputElement).value;
-                const location = (form.elements.namedItem("location") as HTMLInputElement).value;
-                const timeZone = (form.elements.namedItem("timeZone") as HTMLInputElement).value;
-                const language = (form.elements.namedItem("language") as HTMLInputElement).value;
-
-                updateSettings({
-                  employeeId,
-                  userRole: role,
-                  userDesignation: designation,
-                  userDepartment: department,
-                  phoneNumber,
-                  location,
-                  timeZone,
-                  language,
-                });
-                setIsEditInfoOpen(false);
-                showToast("Profile information updated");
-              }}
-              className="mt-4 space-y-3.5 text-xs"
-            >
-              {/* Profile Avatar Display (Read-Only) */}
-              <div className="flex items-center gap-3.5 pb-1">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#1e3a5f] text-primary-foreground shadow-sm overflow-hidden border border-secondary dark:border-secondary-foreground font-bold text-sm">
-                  {settings.avatarUrl ? (
-                    <img
-                      src={settings.avatarUrl}
-                      alt={userFullName}
-                      className="h-full w-full object-cover rounded-full"
-                    />
-                  ) : (
-                    displayInitials
-                  )}
-                </div>
-
-                <div className="text-xs">
-                  <span className="block font-semibold text-foreground dark:text-muted-foreground">
-                    Profile Avatar
-                  </span>
-                  {settings.avatarUrl && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        updateSettings({ avatarUrl: "" });
-                        showToast("Profile photo removed");
-                      }}
-                      className="mt-0.5 text-11px font-semibold text-destructive hover:underline cursor-pointer"
-                    >
-                      Remove Photo
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Row 1: First Name & Last Name (Non-editable) */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-11px font-bold uppercase tracking-wider text-muted-foreground dark:text-muted-foreground mb-1">
-                    First Name
-                  </label>
-                  <input
-                    name="firstName"
-                    defaultValue={userFirstName}
-                    readOnly
-                    tabIndex={-1}
-                    className="h-9 w-full rounded-xl border border-secondary bg-muted/80 px-3 text-xs text-muted-foreground outline-none cursor-not-allowed dark:border-muted dark:bg-muted/50 dark:text-muted-foreground select-none shadow-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-11px font-bold uppercase tracking-wider text-muted-foreground dark:text-muted-foreground mb-1">
-                    Last Name
-                  </label>
-                  <input
-                    name="lastName"
-                    defaultValue={userLastName}
-                    readOnly
-                    tabIndex={-1}
-                    className="h-9 w-full rounded-xl border border-secondary bg-muted/80 px-3 text-xs text-muted-foreground outline-none cursor-not-allowed dark:border-muted dark:bg-muted/50 dark:text-muted-foreground select-none shadow-sm"
-                  />
-                </div>
-              </div>
-
-              {/* Row 2: Employee ID & Role */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-11px font-bold uppercase tracking-wider text-secondary-foreground dark:text-muted-foreground mb-1">
-                    Employee ID
-                  </label>
-                  <input
-                    name="employeeId"
-                    defaultValue={employeeId}
-                    required
-                    className="h-9 w-full rounded-xl border border-secondary bg-card px-3 text-xs text-foreground outline-none focus:border-brand dark:border-secondary-foreground dark:bg-secondary dark:text-muted-foreground shadow-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-11px font-bold uppercase tracking-wider text-secondary-foreground dark:text-muted-foreground mb-1">
-                    Role
-                  </label>
-                  <input
-                    name="role"
-                    defaultValue={userRole}
-                    required
-                    className="h-9 w-full rounded-xl border border-secondary bg-card px-3 text-xs text-foreground outline-none focus:border-brand dark:border-secondary-foreground dark:bg-secondary dark:text-muted-foreground shadow-sm"
-                  />
-                </div>
-              </div>
-
-              {/* Row 3: Designation & Department */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-11px font-bold uppercase tracking-wider text-secondary-foreground dark:text-muted-foreground mb-1">
-                    Designation
-                  </label>
-                  <input
-                    name="designation"
-                    defaultValue={userDesignation}
-                    required
-                    className="h-9 w-full rounded-xl border border-secondary bg-card px-3 text-xs text-foreground outline-none focus:border-brand dark:border-secondary-foreground dark:bg-secondary dark:text-muted-foreground shadow-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-11px font-bold uppercase tracking-wider text-secondary-foreground dark:text-muted-foreground mb-1">
-                    Department
-                  </label>
-                  <input
-                    name="department"
-                    defaultValue={userDepartment}
-                    required
-                    className="h-9 w-full rounded-xl border border-secondary bg-card px-3 text-xs text-foreground outline-none focus:border-brand dark:border-secondary-foreground dark:bg-secondary dark:text-muted-foreground shadow-sm"
-                  />
-                </div>
-              </div>
-
-              {/* Row 4: Email (Non-editable) */}
-              <div>
-                <label className="block text-11px font-bold uppercase tracking-wider text-muted-foreground dark:text-muted-foreground mb-1">
-                  Email
-                </label>
-                <input
-                  name="email"
-                  type="email"
-                  defaultValue={userEmail}
-                  readOnly
-                  tabIndex={-1}
-                  className="h-9 w-full rounded-xl border border-secondary bg-muted/80 px-3 text-xs text-muted-foreground outline-none cursor-not-allowed dark:border-muted dark:bg-muted/50 dark:text-muted-foreground select-none shadow-sm"
-                />
-              </div>
-
-              {/* Row 5: Phone Number & Location */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-11px font-bold uppercase tracking-wider text-secondary-foreground dark:text-muted-foreground mb-1">
-                    Phone Number
-                  </label>
-                  <input
-                    name="phoneNumber"
-                    defaultValue={settings.phoneNumber || "+1 (555) 382-9012"}
-                    className="h-9 w-full rounded-xl border border-secondary bg-card px-3 text-xs text-foreground outline-none focus:border-brand dark:border-secondary-foreground dark:bg-secondary dark:text-muted-foreground shadow-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-11px font-bold uppercase tracking-wider text-secondary-foreground dark:text-muted-foreground mb-1">
-                    Location
-                  </label>
-                  <input
-                    name="location"
-                    defaultValue={settings.location || "Boston, MA, USA"}
-                    className="h-9 w-full rounded-xl border border-secondary bg-card px-3 text-xs text-foreground outline-none focus:border-brand dark:border-secondary-foreground dark:bg-secondary dark:text-muted-foreground shadow-sm"
-                  />
-                </div>
-              </div>
-
-              {/* Row 6: Time Zone & Language */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-11px font-bold uppercase tracking-wider text-secondary-foreground dark:text-muted-foreground mb-1">
-                    Time Zone
-                  </label>
-                  <input
-                    name="timeZone"
-                    defaultValue={settings.timeZone || "America/New_York (EST)"}
-                    className="h-9 w-full rounded-xl border border-secondary bg-card px-3 text-xs text-foreground outline-none focus:border-brand dark:border-secondary-foreground dark:bg-secondary dark:text-muted-foreground shadow-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-11px font-bold uppercase tracking-wider text-secondary-foreground dark:text-muted-foreground mb-1">
-                    Language
-                  </label>
-                  <input
-                    name="language"
-                    defaultValue={settings.language || "English (US)"}
-                    className="h-9 w-full rounded-xl border border-secondary bg-card px-3 text-xs text-foreground outline-none focus:border-brand dark:border-secondary-foreground dark:bg-secondary dark:text-muted-foreground shadow-sm"
-                  />
-                </div>
-              </div>
-
-              {/* Footer Buttons */}
-              <div className="flex justify-end gap-2 pt-3.5 border-t border-muted dark:border-muted">
-                <button
-                  type="button"
-                  onClick={() => setIsEditInfoOpen(false)}
-                  className="rounded-xl border border-secondary bg-card px-4 py-2 text-xs font-semibold text-secondary-foreground hover:bg-muted dark:border-secondary-foreground dark:bg-secondary dark:text-muted-foreground dark:hover:bg-muted transition-colors shadow-sm"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-xl bg-brand px-5 py-2 text-xs font-semibold text-primary-foreground hover:bg-brand-deep transition-colors shadow-sm"
-                >
-                  Save Changes
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* ============================================================
           MODAL 2: VIEW / ENLARGE PROFILE PHOTO MODAL

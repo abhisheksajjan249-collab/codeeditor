@@ -71,8 +71,8 @@ export function WebUrlTab({ onLinkInserted }: WebUrlTabProps) {
       editorRef.current ||
       (typeof document !== 'undefined'
         ? (document.querySelector('[contenteditable="true"]:focus') as HTMLElement) ||
-          (document.querySelector('section[data-page-id] [contenteditable="true"]') as HTMLElement) ||
-          (document.querySelector('[contenteditable="true"]') as HTMLElement)
+        (document.querySelector('section[data-page-id] [contenteditable="true"]') as HTMLElement) ||
+        (document.querySelector('[contenteditable="true"]') as HTMLElement)
         : null);
 
     if (!editor) {
@@ -133,7 +133,7 @@ export function WebUrlTab({ onLinkInserted }: WebUrlTabProps) {
 
       {/* Web Address */}
       <div>
-        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+        <label className="block text-xs font-semibold text-slate-700 dark:text-white">
           Web Address
         </label>
         <div className="relative">

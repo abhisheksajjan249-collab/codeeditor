@@ -516,7 +516,7 @@ export default function DocumentPage() {
       {/* 1. TOP HEADER: DOCUMENT MANAGER & NEW BUTTON */}
       <div className="border-b border-secondary/80 p-3.5 space-y-3 dark:border-muted/80">
         <div className="flex items-center justify-between">
-          <h3 className="text-10px font-bold text-muted-foreground uppercase tracking-wider dark:text-muted-foreground">
+          <h3 className="text-10px font-bold text-muted-foreground uppercase tracking-wider dark:text-white">
             Document Manager
           </h3>
           <button
@@ -537,7 +537,7 @@ export default function DocumentPage() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search documents..."
-            className="h-8 w-full rounded-md border border-secondary bg-muted/60 pl-8 pr-3 text-xs outline-none transition-colors placeholder:text-muted-foreground focus:border-brand dark:border-muted dark:bg-[#07131E] dark:text-muted-foreground"
+            className="h-8 w-full rounded-md border border-secondary bg-muted/60 pl-8 pr-3 text-xs outline-none transition-colors placeholder:text-muted-foreground focus:border-brand dark:border-muted dark:bg-[#07131E] dark:text-white"
           />
         </div>
       </div>
@@ -547,10 +547,10 @@ export default function DocumentPage() {
         {/* ALL DOCUMENTS */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <h3 className="text-10px font-bold text-muted-foreground uppercase tracking-wider dark:text-muted-foreground">
+            <h3 className="text-10px font-bold text-muted-foreground uppercase tracking-wider dark:text-white">
               All Documents
             </h3>
-            <span className="rounded-full bg-secondary/70 px-1.5 py-0.5 text-10px font-semibold text-secondary-foreground dark:bg-muted dark:text-muted-foreground">
+            <span className="rounded-full bg-secondary/70 px-1.5 py-0.5 text-10px font-semibold text-secondary-foreground dark:bg-muted dark:text-white">
               {filteredDocs.length}
             </span>
           </div>
@@ -558,7 +558,7 @@ export default function DocumentPage() {
           {/* Document Cards List */}
           <div className="space-y-1.5">
             {filteredDocs.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-secondary p-4 text-center text-xs text-muted-foreground dark:border-muted">
+              <div className="rounded-xl border border-dashed border-secondary p-4 text-center text-xs text-muted-foreground dark:text-white">
                 No documents found
               </div>
             ) : (
@@ -572,7 +572,7 @@ export default function DocumentPage() {
                       "group flex cursor-pointer items-center justify-between rounded-xl border p-2.5 transition-all",
                       isActive
                         ? "border-brand bg-brand/10 text-brand"
-                        : "border-secondary bg-card hover:border-border dark:border-muted/80 dark:bg-[#091524] dark:hover:border-secondary-foreground"
+                        : "border-secondary bg-card hover:border-border dark:border-muted/80 dark:bg-[#091524] dark:hover:text-white"
                     )}
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -581,7 +581,7 @@ export default function DocumentPage() {
                           "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors",
                           isActive
                             ? "bg-brand/20 text-brand"
-                            : "bg-muted text-muted-foreground dark:bg-muted/80 dark:text-muted-foreground"
+                            : "bg-muted text-muted-foreground dark:bg-muted/80 dark:text-white"
                         )}
                       >
                         <FileText className="h-4 w-4" />
@@ -592,7 +592,7 @@ export default function DocumentPage() {
                             "truncate text-xs font-semibold leading-tight",
                             isActive
                               ? "text-brand"
-                              : "text-foreground dark:text-muted"
+                              : "text-foreground dark:text-white"
                           )}
                         >
                           {doc.title}
@@ -621,7 +621,7 @@ export default function DocumentPage() {
                       type="button"
                       onClick={(e) => handleDeleteDoc(e, doc)}
                       title="Delete Document"
-                      className="ml-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted/60 text-muted-foreground hover:bg-destructive/10 hover:text-destructive dark:bg-muted/40 dark:text-muted-foreground dark:hover:bg-destructive/20 dark:hover:text-destructive transition-colors"
+                      className="ml-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted/60 text-muted-foreground hover:bg-destructive/10 hover:text-destructive dark:bg-muted/40 dark:text-muted-foreground dark:hover:text-white dark:hover:text-destructive transition-colors"
                     >
                       <X className="h-4 w-4" />
                     </button>
@@ -639,7 +639,7 @@ export default function DocumentPage() {
             <button
               type="button"
               onClick={() => toggleSection("breaks")}
-              className="flex w-full items-center gap-1.5 py-1 text-left text-11px font-bold uppercase tracking-wider text-secondary-foreground transition-colors hover:text-foreground focus:outline-none dark:text-muted-foreground dark:hover:text-white"
+              className="flex w-full items-center gap-1.5 py-1 text-left text-11px font-bold uppercase tracking-wider text-secondary-foreground transition-colors hover:text-foreground focus:outline-none dark:text-white dark:hover:text-white"
             >
               <ChevronRight
                 className={cn(
@@ -658,7 +658,7 @@ export default function DocumentPage() {
                     insertColumnBreak();
                     setOpenSections((prev) => ({ ...prev, breaks: false }));
                   }}
-                  className="flex w-full items-center gap-2.5 rounded-lg border border-secondary bg-muted/70 p-2 text-left text-xs font-semibold text-secondary-foreground hover:bg-primary/10 dark:border-muted dark:bg-[#111D29] dark:text-muted-foreground dark:hover:bg-muted"
+                  className="flex w-full items-center gap-2.5 rounded-lg border border-secondary bg-muted/70 p-2 text-left text-xs font-semibold text-secondary-foreground hover:bg-primary/10 dark:border-muted dark:bg-[#111D29] dark:text-muted-foreground dark:hover:text-white"
                 >
                   <List className="h-4 w-4 text-muted-foreground" />
                   Column Break
@@ -670,7 +670,7 @@ export default function DocumentPage() {
                     insertLineBreak();
                     setOpenSections((prev) => ({ ...prev, breaks: false }));
                   }}
-                  className="flex w-full items-center gap-2.5 rounded-lg border border-secondary bg-muted/70 p-2 text-left text-xs font-semibold text-secondary-foreground hover:bg-primary/10 dark:border-muted dark:bg-[#111D29] dark:text-muted-foreground dark:hover:bg-muted"
+                  className="flex w-full items-center gap-2.5 rounded-lg border border-secondary bg-muted/70 p-2 text-left text-xs font-semibold text-secondary-foreground hover:bg-primary/10 dark:border-muted dark:bg-[#111D29] dark:text-muted-foreground dark:hover:text-white"
                 >
                   <CornerDownLeft className="h-4 w-4 text-muted-foreground" />
                   Line Break
@@ -682,7 +682,7 @@ export default function DocumentPage() {
                     insertPageBreak();
                     setOpenSections((prev) => ({ ...prev, breaks: false }));
                   }}
-                  className="flex w-full items-center gap-2.5 rounded-lg border border-secondary bg-muted/70 p-2 text-left text-xs font-semibold text-secondary-foreground hover:bg-primary/10 dark:border-muted dark:bg-[#111D29] dark:text-muted-foreground dark:hover:bg-muted"
+                  className="flex w-full items-center gap-2.5 rounded-lg border border-secondary bg-muted/70 p-2 text-left text-xs font-semibold text-secondary-foreground hover:bg-primary/10 dark:border-muted dark:bg-[#111D29] dark:text-muted-foreground dark:hover:text-white"
                 >
                   <FileText className="h-4 w-4 text-muted-foreground" />
                   Page Break
@@ -696,7 +696,7 @@ export default function DocumentPage() {
             <button
               type="button"
               onClick={() => toggleSection("navigation")}
-              className="flex w-full items-center gap-1.5 py-1 text-left text-11px font-bold uppercase tracking-wider text-secondary-foreground transition-colors hover:text-foreground focus:outline-none dark:text-muted-foreground dark:hover:text-white"
+              className="flex w-full items-center gap-1.5 py-1 text-left text-11px font-bold uppercase tracking-wider text-secondary-foreground transition-colors hover:text-foreground focus:outline-none dark:text-white dark:hover:text-white"
             >
               <ChevronRight
                 className={cn(
@@ -722,8 +722,8 @@ export default function DocumentPage() {
                         className={cn(
                           "px-2.5 py-1 text-xs font-semibold rounded-t transition-colors cursor-pointer",
                           navTab === "find"
-                            ? "border-b-2 border-brand text-brand bg-primary/50 dark:bg-navy-950/40 dark:text-primary"
-                            : "text-muted-foreground hover:text-foreground dark:text-muted-foreground dark:hover:text-muted-foreground"
+                            ? "border-b-2 border-brand text-brand bg-primary/50 dark:bg-navy-950/40 dark:text-white"
+                            : "text-muted-foreground hover:text-foreground dark:text-white dark:hover:text-white"
                         )}
                       >
                         Find
@@ -738,7 +738,7 @@ export default function DocumentPage() {
                           "px-2.5 py-1 text-xs font-semibold rounded-t transition-colors cursor-pointer",
                           navTab === "replace"
                             ? "border-b-2 border-brand text-brand bg-primary/50 dark:bg-navy-950/40 dark:text-primary"
-                            : "text-muted-foreground hover:text-foreground dark:text-muted-foreground dark:hover:text-muted-foreground"
+                            : "text-muted-foreground hover:text-foreground dark:text-white dark:hover:text-white"
                         )}
                       >
                         Replace
@@ -749,7 +749,7 @@ export default function DocumentPage() {
                       type="button"
                       onClick={() => setIsFindReplaceDialogOpen(true)}
                       title="Open Microsoft Word Find and Replace Dialog"
-                      className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-secondary-foreground dark:hover:bg-muted dark:hover:text-muted-foreground transition-colors"
+                      className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-secondary-foreground dark:hover:bg-muted dark:hover:text-white"
                     >
                       <ExternalLink className="h-3.5 w-3.5" />
                     </button>
@@ -758,7 +758,7 @@ export default function DocumentPage() {
                   {/* Input Fields */}
                   <div className="space-y-2">
                     <div>
-                      <label className="block text-10px font-medium text-muted-foreground dark:text-muted-foreground mb-0.5">
+                      <label className="block text-10px font-medium text-muted-foreground dark:text-white">
                         Find what:
                       </label>
                       <input
@@ -779,13 +779,13 @@ export default function DocumentPage() {
                           }
                         }}
                         placeholder="Find text..."
-                        className="h-7 w-full rounded border border-secondary bg-muted px-2 text-xs outline-none focus:border-primary focus:bg-card dark:border-secondary-foreground dark:bg-[#07131E] dark:text-primary-foreground"
+                        className="h-7 w-full rounded border border-secondary bg-muted px-2 text-xs outline-none focus:border-primary focus:bg-card dark:border-secondary-foreground dark:bg-[#07131E] dark:text-white"
                       />
                     </div>
 
                     {navTab === "replace" && (
                       <div>
-                        <label className="block text-10px font-medium text-muted-foreground dark:text-muted-foreground mb-0.5">
+                        <label className="block text-10px font-medium text-muted-foreground dark:text-white">
                           Replace with:
                         </label>
                         <input
@@ -799,7 +799,7 @@ export default function DocumentPage() {
                             }
                           }}
                           placeholder="Replace with..."
-                          className="h-7 w-full rounded border border-secondary bg-muted px-2 text-xs outline-none focus:border-primary focus:bg-card dark:border-secondary-foreground dark:bg-[#07131E] dark:text-primary-foreground"
+                          className="h-7 w-full rounded border border-secondary bg-muted px-2 text-xs outline-none focus:border-primary focus:bg-card dark:border-secondary-foreground dark:bg-[#07131E] dark:text-white"
                         />
                       </div>
                     )}
@@ -823,7 +823,7 @@ export default function DocumentPage() {
                           "h-7.5 w-full min-w-0 flex items-center justify-center rounded-[4px] border px-1.5 text-center text-[11px] font-medium transition-colors select-none whitespace-nowrap",
                           !findText.trim()
                             ? "border-secondary bg-muted/40 text-muted-foreground/60 cursor-not-allowed dark:border-secondary-foreground dark:bg-muted/30 dark:text-muted-foreground/40 shadow-none"
-                            : "border-primary/80 bg-card text-foreground shadow-2xs hover:bg-muted hover:border-primary active:bg-muted dark:border-primary dark:bg-muted dark:text-muted dark:hover:bg-secondary-foreground cursor-pointer"
+                            : "border-primary/80 bg-card text-foreground shadow-2xs hover:bg-muted hover:border-primary active:bg-muted dark:border-primary dark:bg-muted dark:text-white dark:hover:text-white"
                         )}
                       >
                         Replace
@@ -836,7 +836,7 @@ export default function DocumentPage() {
                           "h-7.5 w-full min-w-0 flex items-center justify-center rounded-[4px] border px-1.5 text-center text-[11px] font-medium transition-colors select-none whitespace-nowrap",
                           !findText.trim()
                             ? "border-secondary bg-muted/40 text-muted-foreground/60 cursor-not-allowed dark:border-secondary-foreground dark:bg-muted/30 dark:text-muted-foreground/40 shadow-none"
-                            : "border-primary/80 bg-card text-foreground shadow-2xs hover:bg-muted hover:border-primary active:bg-muted dark:border-primary dark:bg-muted dark:text-muted dark:hover:bg-secondary-foreground cursor-pointer"
+                            : "border-primary/80 bg-card text-foreground shadow-2xs hover:bg-muted hover:border-primary active:bg-muted dark:border-primary dark:bg-muted dark:text-white dark:hover:text-white"
                         )}
                       >
                         Replace All
@@ -849,7 +849,7 @@ export default function DocumentPage() {
                           "h-7.5 w-full min-w-0 flex items-center justify-center rounded-[4px] border px-1.5 text-center text-[11px] font-medium transition-colors select-none whitespace-nowrap",
                           !findText.trim()
                             ? "border-secondary bg-muted/40 text-muted-foreground/60 cursor-not-allowed dark:border-secondary-foreground dark:bg-muted/30 dark:text-muted-foreground/40 shadow-none"
-                            : "border-primary/80 bg-card text-foreground shadow-2xs hover:bg-muted hover:border-primary active:bg-muted dark:border-primary dark:bg-muted dark:text-muted dark:hover:bg-secondary-foreground cursor-pointer"
+                            : "border-primary/80 bg-card text-foreground shadow-2xs hover:bg-muted hover:border-primary active:bg-muted dark:border-primary dark:bg-muted dark:text-white dark:hover:text-white"
                         )}
                       >
                         Find Next
@@ -857,7 +857,7 @@ export default function DocumentPage() {
                       <button
                         type="button"
                         onClick={handleCancel}
-                        className="h-7.5 w-full min-w-0 flex items-center justify-center rounded-[4px] border border-primary/80 bg-card px-1.5 text-center text-[11px] font-medium text-foreground shadow-2xs hover:bg-muted hover:border-primary active:bg-muted dark:border-primary dark:bg-muted dark:text-muted dark:hover:bg-secondary-foreground cursor-pointer select-none whitespace-nowrap"
+                        className="h-7.5 w-full min-w-0 flex items-center justify-center rounded-[4px] border border-primary/80 bg-card px-1.5 text-center text-[11px] font-medium text-foreground shadow-2xs hover:bg-muted hover:border-primary active:bg-muted dark:border-primary dark:bg-muted dark:text-white dark:hover:text-white"
                       >
                         Cancel
                       </button>
@@ -872,7 +872,7 @@ export default function DocumentPage() {
                           "h-7.5 w-full min-w-0 flex items-center justify-center rounded-[4px] border px-1.5 text-center text-[11px] font-medium transition-colors select-none whitespace-nowrap",
                           !findText.trim()
                             ? "border-secondary bg-muted/40 text-muted-foreground/60 cursor-not-allowed dark:border-secondary-foreground dark:bg-muted/30 dark:text-muted-foreground/40 shadow-none"
-                            : "border-primary/80 bg-card text-foreground shadow-2xs hover:bg-muted hover:border-primary active:bg-muted dark:border-primary dark:bg-muted dark:text-muted dark:hover:bg-secondary-foreground cursor-pointer"
+                            : "border-primary/80 bg-card text-foreground shadow-2xs hover:bg-muted hover:border-primary active:bg-muted dark:border-primary dark:bg-muted dark:text-white dark:hover:text-white"
                         )}
                       >
                         Find Next
@@ -880,7 +880,7 @@ export default function DocumentPage() {
                       <button
                         type="button"
                         onClick={handleCancel}
-                        className="h-7.5 w-full min-w-0 flex items-center justify-center rounded-[4px] border border-primary/80 bg-card px-1.5 text-center text-[11px] font-medium text-foreground shadow-2xs hover:bg-muted hover:border-primary active:bg-muted dark:border-primary dark:bg-muted dark:text-muted dark:hover:bg-secondary-foreground cursor-pointer select-none whitespace-nowrap"
+                        className="h-7.5 w-full min-w-0 flex items-center justify-center rounded-[4px] border border-primary/80 bg-card px-1.5 text-center text-[11px] font-medium text-foreground shadow-2xs hover:bg-muted hover:border-primary active:bg-muted dark:border-primary dark:bg-muted dark:text-white dark:hover:text-white"
                       >
                         Cancel
                       </button>
@@ -896,7 +896,7 @@ export default function DocumentPage() {
             <button
               type="button"
               onClick={() => toggleSection("utilities")}
-              className="flex w-full items-center gap-1.5 py-1 text-left text-11px font-bold uppercase tracking-wider text-secondary-foreground transition-colors hover:text-foreground focus:outline-none dark:text-muted-foreground dark:hover:text-white"
+              className="flex w-full items-center gap-1.5 py-1 text-left text-11px font-bold uppercase tracking-wider text-secondary-foreground transition-colors hover:text-foreground focus:outline-none dark:text-white dark:hover:text-white"
             >
               <ChevronRight
                 className={cn(
@@ -910,40 +910,40 @@ export default function DocumentPage() {
               <div className="mt-2 space-y-2.5 pl-5">
                 {/* Statistics Card */}
                 <div className="rounded-lg border border-secondary bg-card p-2.5 space-y-2 text-xs dark:border-muted dark:bg-[#0E1A29]">
-                  <div className="flex items-center gap-1.5 text-10px font-bold uppercase tracking-wider text-muted-foreground dark:text-muted-foreground">
+                  <div className="flex items-center gap-1.5 text-10px font-bold uppercase tracking-wider text-muted-foreground dark:text-white">
                     <Sparkles className="h-3.5 w-3.5 text-primary" />
                     Word & Document Statistics
                   </div>
                   <div className="grid grid-cols-2 gap-2 border-b border-muted pb-2 text-11px dark:border-muted">
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">Words:</span>
-                      <span className="font-bold text-foreground dark:text-primary-foreground">
+                      <span className="text-muted-foreground dark:text-white">Words:</span>
+                      <span className="font-bold text-foreground dark:text-white">
                         {stats.words}
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">Characters:</span>
-                      <span className="font-bold text-foreground dark:text-primary-foreground">
+                      <span className="text-muted-foreground dark:text-white">Characters:</span>
+                      <span className="font-bold text-foreground dark:text-white">
                         {stats.characters}
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">Paragraphs:</span>
-                      <span className="font-bold text-foreground dark:text-primary-foreground">
+                      <span className="text-muted-foreground dark:text-white">Paragraphs:</span>
+                      <span className="font-bold text-foreground dark:text-white">
                         {stats.paragraphs}
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">Sections:</span>
-                      <span className="font-bold text-foreground dark:text-primary-foreground">
+                      <span className="text-muted-foreground dark:text-white">Sections:</span>
+                      <span className="font-bold text-foreground dark:text-white">
                         {stats.sections}
                       </span>
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2 pt-1 text-11px">
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">Total Pages:</span>
-                      <span className="font-bold text-foreground dark:text-primary-foreground">
+                      <span className="text-muted-foreground dark:text-white">Total Pages:</span>
+                      <span className="font-bold text-foreground dark:text-white">
                         {stats.pages}
                       </span>
                     </div>
@@ -969,7 +969,7 @@ export default function DocumentPage() {
                 <h3 className="text-sm font-bold text-foreground dark:text-white">
                   Delete Document
                 </h3>
-                <p className="text-xs text-muted-foreground dark:text-muted-foreground">
+                <p className="text-xs text-muted-foreground dark:text-white">
                   Permission confirmation
                 </p>
               </div>
@@ -989,7 +989,7 @@ export default function DocumentPage() {
               <button
                 type="button"
                 onClick={() => setDocToDelete(null)}
-                className="flex items-center gap-1.5 rounded-xl bg-brand px-4 py-2 text-xs font-semibold text-white hover:bg-brand-deep transition-colors shadow-sm"
+                className="flex items-center gap-1.5 rounded-xl bg-brand px-4 py-2 text-xs font-semibold text-white hover:bg-brand-deep transition-colors shadow-sm dark:text-white"
               >
                 Cancel
               </button>
@@ -999,7 +999,7 @@ export default function DocumentPage() {
                   deleteDocument(docToDelete.id);
                   setDocToDelete(null);
                 }}
-                className="flex items-center gap-1.5 rounded-xl bg-destructive px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-destructive transition-colors shadow-sm"
+                className="flex items-center gap-1.5 rounded-xl bg-destructive px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-destructive transition-colors shadow-sm dark:text-white"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>Delete</span>
@@ -1022,14 +1022,14 @@ export default function DocumentPage() {
         >
           <div className="w-full max-w-md rounded-2xl border border-destructive/20 bg-white p-5 shadow-2xl dark:border-destructive/60 dark:bg-[#0c1929]">
             <div className="flex items-center gap-3 mb-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-destructive/10 text-destructive dark:bg-destructive/60 dark:text-destructive">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-destructive/10 text-destructive dark:text-white dark:text-destructive">
                 <AlertCircle className="h-5 w-5" />
               </div>
               <div>
                 <h3 id="upload-error-dialog-title" className="text-sm font-bold text-foreground dark:text-white">
                   Document Limit Reached
                 </h3>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-muted-foreground dark:text-white">
                   Maximum 10 documents allowed
                 </p>
               </div>
@@ -1047,14 +1047,14 @@ export default function DocumentPage() {
               <button
                 type="button"
                 onClick={() => setShowLimitAlert(false)}
-                className="flex items-center gap-1.5 rounded-xl bg-brand px-4 py-2 text-xs font-semibold text-white hover:bg-brand-deep transition-colors shadow-sm"
+                className="flex items-center gap-1.5 rounded-xl bg-brand px-4 py-2 text-xs font-semibold text-white hover:bg-brand-deep transition-colors shadow-sm dark:text-white"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleConfirmCreateDoc}
-                className="flex items-center gap-1.5 rounded-xl bg-brand px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-brand-deep transition-colors shadow-sm"
+                className="flex items-center gap-1.5 rounded-xl bg-brand px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-brand-deep transition-colors shadow-sm dark:text-white"
               >
                 <span>Continue</span>
               </button>
@@ -1069,13 +1069,13 @@ export default function DocumentPage() {
           <div className="w-125 rounded-lg border border-border bg-card shadow-2xl dark:border-secondary-foreground dark:bg-[#111D29] overflow-hidden animate-in fade-in zoom-in-95 duration-100">
             {/* Window Title Bar */}
             <div className="flex items-center justify-between border-b border-secondary bg-muted px-3.5 py-1.5 dark:border-muted dark:bg-[#07131E]">
-              <span className="text-xs font-semibold text-foreground dark:text-muted-foreground select-none">
+              <span className="text-xs font-semibold text-foreground dark:text-white">
                 Find and Replace
               </span>
               <button
                 type="button"
                 onClick={handleCancel}
-                className="rounded p-0.5 text-muted-foreground hover:bg-secondary hover:text-secondary-foreground dark:hover:bg-muted dark:hover:text-muted-foreground cursor-pointer"
+                className="rounded p-0.5 text-muted-foreground hover:bg-secondary hover:text-secondary-foreground dark:hover:text-white dark:hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1093,7 +1093,7 @@ export default function DocumentPage() {
                   "px-4 py-1.5 text-xs font-medium border-t-2 transition-colors cursor-pointer select-none",
                   navTab === "find"
                     ? "border-t-primary bg-card text-primary/90 border-x border-b-0 border-secondary -mb-px dark:border-secondary-foreground dark:bg-[#111D29] dark:text-primary"
-                    : "border-t-transparent text-secondary-foreground hover:text-foreground dark:text-muted-foreground dark:hover:text-primary-foreground"
+                    : "border-t-transparent text-secondary-foreground hover:text-foreground dark:text-white dark:hover:text-white"
                 )}
               >
                 Find
@@ -1108,7 +1108,7 @@ export default function DocumentPage() {
                   "px-4 py-1.5 text-xs font-medium border-t-2 transition-colors cursor-pointer select-none",
                   navTab === "replace"
                     ? "border-t-primary bg-card text-primary/90 border-x border-b-0 border-secondary -mb-px dark:border-secondary-foreground dark:bg-[#111D29] dark:text-primary"
-                    : "border-t-transparent text-secondary-foreground hover:text-foreground dark:text-muted-foreground dark:hover:text-primary-foreground"
+                    : "border-t-transparent text-secondary-foreground hover:text-foreground dark:text-white dark:hover:text-white"
                 )}
               >
                 Replace
@@ -1118,7 +1118,7 @@ export default function DocumentPage() {
             {/* Dialog Body */}
             <div className="p-4 space-y-3 bg-card dark:bg-[#111D29]">
               <div className="flex items-center gap-3">
-                <label className="w-24 text-xs font-normal text-secondary-foreground dark:text-muted-foreground text-right shrink-0 select-none">
+                <label className="w-24 text-xs font-normal text-secondary-foreground dark:text-white">
                   Find what:
                 </label>
                 <input
@@ -1139,13 +1139,13 @@ export default function DocumentPage() {
                       handleFindNext();
                     }
                   }}
-                  className="flex-1 h-7 rounded border border-border bg-card px-2.5 text-xs outline-none focus:border-primary dark:border-secondary-foreground dark:bg-secondary dark:text-primary-foreground"
+                  className="flex-1 h-7 rounded border border-border bg-card px-2.5 text-xs outline-none focus:border-primary dark:border-secondary-foreground dark:bg-secondary dark:text-white"
                 />
               </div>
 
               {navTab === "replace" && (
                 <div className="flex items-center gap-3">
-                  <label className="w-24 text-xs font-normal text-secondary-foreground dark:text-muted-foreground text-right shrink-0 select-none">
+                  <label className="w-24 text-xs font-normal text-secondary-foreground dark:text-white">
                     Replace with:
                   </label>
                   <input
@@ -1158,7 +1158,7 @@ export default function DocumentPage() {
                         handleReplace();
                       }
                     }}
-                    className="flex-1 h-7 rounded border border-border bg-card px-2.5 text-xs outline-none focus:border-primary dark:border-secondary-foreground dark:bg-secondary dark:text-primary-foreground"
+                    className="flex-1 h-7 rounded border border-border bg-card px-2.5 text-xs outline-none focus:border-primary dark:border-secondary-foreground dark:bg-secondary dark:text-white"
                   />
                 </div>
               )}
@@ -1182,7 +1182,7 @@ export default function DocumentPage() {
                       "min-w-19 rounded-xs border px-3 py-1 text-center text-xs transition-colors select-none",
                       !findText.trim()
                         ? "border-border bg-card text-muted-foreground dark:border-secondary-foreground dark:bg-muted dark:text-muted-foreground cursor-not-allowed"
-                        : "border-border bg-card text-foreground hover:bg-muted hover:border-[#94a3b8] active:bg-secondary dark:border-secondary-foreground dark:bg-muted dark:text-muted-foreground dark:hover:bg-secondary-foreground cursor-pointer shadow-2xs"
+                        : "border-border bg-card text-foreground hover:bg-muted hover:border-[#94a3b8] active:bg-secondary dark:border-secondary-foreground dark: dark:text-white dark:hover:text-white"
                     )}
                   >
                     Replace
@@ -1194,8 +1194,8 @@ export default function DocumentPage() {
                     className={cn(
                       "min-w-21.5 rounded-xs border px-3 py-1 text-center text-xs transition-colors select-none",
                       !findText.trim()
-                        ? "border-border bg-card text-muted-foreground dark:border-secondary-foreground dark:bg-muted dark:text-muted-foreground cursor-not-allowed"
-                        : "border-border bg-card text-foreground hover:bg-muted hover:border-[#94a3b8] active:bg-secondary dark:border-secondary-foreground dark:bg-muted dark:text-muted-foreground dark:hover:bg-secondary-foreground cursor-pointer shadow-2xs"
+                        ? "border-border bg-card text-muted-foreground dark:border-secondary-foreground dark:text-white dark:text-white"
+                        : "border-border bg-card text-foreground hover:bg-muted hover:border-[#94a3b8] active:bg-secondary dark:border-secondary-foreground dark:bg-muted dark:text-muted-foreground dark:hover:text-white"
                     )}
                   >
                     Replace All
@@ -1207,8 +1207,8 @@ export default function DocumentPage() {
                     className={cn(
                       "min-w-19 rounded-xs border px-3 py-1 text-center text-xs transition-colors select-none",
                       !findText.trim()
-                        ? "border-border bg-card text-muted-foreground dark:border-secondary-foreground dark:bg-muted dark:text-muted-foreground cursor-not-allowed"
-                        : "border-border bg-card text-foreground hover:bg-muted hover:border-[#94a3b8] active:bg-secondary dark:border-secondary-foreground dark:bg-muted dark:text-muted-foreground dark:hover:bg-secondary-foreground cursor-pointer shadow-2xs"
+                        ? "border-border bg-card text-muted-foreground dark:border-secondary-foreground dark:text-white dark:text-white"
+                        : "border-border bg-card text-foreground hover:bg-muted hover:border-[#94a3b8] active:bg-secondary dark:border-secondary-foreground dark:bg-muted dark:text-white dark:hover:text-white"
                     )}
                   >
                     Find Next
@@ -1216,7 +1216,7 @@ export default function DocumentPage() {
                   <button
                     type="button"
                     onClick={handleCancel}
-                    className="min-w-19 rounded-xs border border-brand bg-card px-3 py-1 text-center text-xs font-normal text-foreground shadow-2xs hover:bg-muted active:bg-secondary dark:border-primary dark:bg-muted dark:text-primary-foreground cursor-pointer select-none"
+                    className="min-w-19 rounded-xs border border-brand bg-card px-3 py-1 text-center text-xs font-normal text-foreground shadow-2xs hover:bg-muted active:bg-secondary dark:border-primary dark:text-white "
                   >
                     Cancel
                   </button>
@@ -1230,8 +1230,8 @@ export default function DocumentPage() {
                     className={cn(
                       "min-w-20 rounded-xs border px-3 py-1 text-center text-xs transition-colors select-none",
                       !findText.trim()
-                        ? "border-border bg-card text-muted-foreground dark:border-secondary-foreground dark:bg-muted dark:text-muted-foreground cursor-not-allowed"
-                        : "border-border bg-card text-foreground hover:bg-muted hover:border-[#94a3b8] active:bg-secondary dark:border-secondary-foreground dark:bg-muted dark:text-muted-foreground dark:hover:bg-secondary-foreground cursor-pointer shadow-2xs"
+                        ? "border-border bg-card text-muted-foreground dark:border-secondary-foreground dark:text-white dark:text-white"
+                        : "border-border bg-card text-foreground hover:bg-muted hover:border-[#94a3b8] active:bg-secondary dark:border-secondary-foreground dark:bg-muted dark:text-white dark:hover:text-white"
                     )}
                   >
                     Find Next
@@ -1239,7 +1239,7 @@ export default function DocumentPage() {
                   <button
                     type="button"
                     onClick={handleCancel}
-                    className="min-w-20 rounded-xs border border-brand bg-card px-3 py-1 text-center text-xs font-normal text-foreground shadow-2xs hover:bg-muted active:bg-secondary dark:border-primary dark:bg-muted dark:text-primary-foreground cursor-pointer select-none"
+                    className="min-w-20 rounded-xs border border-brand bg-card px-3 py-1 text-center text-xs font-normal text-foreground shadow-2xs hover:bg-muted active:bg-secondary dark:border-primary dark:text-white dark:text-white"
                   >
                     Cancel
                   </button>

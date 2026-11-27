@@ -62,7 +62,7 @@ export function InternalRefColumn({
                 'flex items-center justify-center gap-2 h-9 px-3 rounded-full text-xs font-semibold transition-all select-none cursor-pointer',
                 isActive
                   ? 'bg-[#D9E8FF] text-[#1E3A8A] shadow-2xs dark:bg-[#1E3A8A] dark:text-white'
-                  : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200 dark:bg-[#111D29] dark:border-[#294564] dark:text-slate-400 dark:hover:text-white'
+                  : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200 dark:bg-[#111D29] dark:border-[#294564] dark:text-slate-400'
               )}
             >
               <Icon className={cn("h-4 w-4 shrink-0", isActive ? "text-[#1E40AF] dark:text-[#38BDF8]" : "text-slate-400")} />
