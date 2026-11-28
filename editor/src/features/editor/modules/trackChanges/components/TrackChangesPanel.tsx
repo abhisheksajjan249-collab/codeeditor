@@ -78,7 +78,7 @@ export function TrackChangesPanel() {
       {/* 4. Scrollable Changes List */}
       <div className="space-y-2.5 max-h-[calc(100vh-260px)] overflow-y-auto thin-scroll pr-0.5">
         {pendingTrackedChanges.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-secondary bg-muted/60 p-6 text-center text-muted-foreground dark:border-muted dark:bg-[#07131E]">
+          <div className="rounded-xl border border-dashed border-secondary bg-muted/60 p-6 text-center text-muted-foreground dark: text-white border-muted dark:bg-[#07131E]">
             <p className="text-xs text-muted-foreground dark:text-muted-foreground">No pending changes to review</p>
           </div>
         ) : (

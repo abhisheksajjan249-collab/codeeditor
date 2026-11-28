@@ -310,7 +310,7 @@ export function TableInsertDialog({ open, onClose, onInsert }: TableInsertDialog
 
             {/* Title Option */}
             <div className="space-y-1">
-              <Label className="text-xs font-semibold text-foreground dark:text-muted-foreground">
+              <Label className="text-xs font-semibold text-foreground dark:text-white">
                 Title Option
               </Label>
               <div className="relative">
@@ -319,7 +319,7 @@ export function TableInsertDialog({ open, onClose, onInsert }: TableInsertDialog
                   onChange={(e) =>
                     setTitleOption(e.target.value as "with" | "without" | "only")
                   }
-                  className="w-full h-9 text-xs rounded-md border border-border dark:border-secondary-foreground bg-card dark:bg-secondary px-3 pr-8 text-foreground dark:text-muted-foreground shadow-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand appearance-none cursor-pointer"
+                  className="w-full h-9 text-xs rounded-md border border-border dark:border-secondary-foreground bg-card dark:bg-secondary px-3 pr-8 text-foreground dark:text-white shadow-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand appearance-none cursor-pointer"
                 >
                   <option value="with">With Title</option>
                   <option value="without">Without Title</option>
@@ -332,7 +332,7 @@ export function TableInsertDialog({ open, onClose, onInsert }: TableInsertDialog
             {/* Rows Stepper */}
             <div className="flex items-center justify-between border-t border-muted dark:border-muted pt-3">
               <div className="flex flex-col">
-                <span className="text-xs font-semibold text-foreground dark:text-muted-foreground">
+                <span className="text-xs font-semibold text-foreground dark:text-white">
                   Rows
                 </span>
                 <span className="text-10px text-muted-foreground">Range: 1 – 100</span>
@@ -344,7 +344,7 @@ export function TableInsertDialog({ open, onClose, onInsert }: TableInsertDialog
                   disabled={rows <= 1}
                   className="h-8 w-8 rounded-full border border-border dark:border-secondary-foreground bg-card dark:bg-muted hover:bg-muted dark:hover:bg-secondary-foreground disabled:opacity-40 flex items-center justify-center transition-colors cursor-pointer"
                 >
-                  <Minus className="h-3.5 w-3.5 text-secondary-foreground dark:text-muted-foreground" />
+                  <Minus className="h-3.5 w-3.5 text-secondary-foreground dark:text-white" />
                 </button>
                 <input
                   type="text"
@@ -364,7 +364,7 @@ export function TableInsertDialog({ open, onClose, onInsert }: TableInsertDialog
                       e.currentTarget.blur();
                     }
                   }}
-                  className="w-12 h-8 text-xs text-center font-semibold border border-border dark:border-secondary-foreground rounded-md bg-card dark:bg-secondary text-foreground dark:text-muted-foreground outline-none focus:border-brand focus:ring-1 focus:ring-brand"
+                  className="w-12 h-8 text-xs text-center font-semibold border border-border dark:border-secondary-foreground rounded-md bg-card dark:bg-secondary text-foreground dark:text-white outline-none focus:border-brand focus:ring-1 focus:ring-brand"
                 />
                 <button
                   type="button"
@@ -372,7 +372,7 @@ export function TableInsertDialog({ open, onClose, onInsert }: TableInsertDialog
                   disabled={rows >= 100}
                   className="h-8 w-8 rounded-full border border-border dark:border-secondary-foreground bg-card dark:bg-muted hover:bg-muted dark:hover:bg-secondary-foreground disabled:opacity-40 flex items-center justify-center transition-colors cursor-pointer"
                 >
-                  <Plus className="h-3.5 w-3.5 text-secondary-foreground dark:text-muted-foreground" />
+                  <Plus className="h-3.5 w-3.5 text-secondary-foreground dark:text-white" />
                 </button>
               </div>
             </div>

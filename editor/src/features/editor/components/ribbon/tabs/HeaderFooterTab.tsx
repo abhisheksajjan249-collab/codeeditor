@@ -461,7 +461,7 @@ export default function HeaderFooterTab() {
                 title="Header: Add or change header"
               >
                 <WordHeaderIcon className="w-7 h-7 group-hover:scale-105 transition-transform" />
-                <span className="text-11px leading-tight text-foreground dark:text-muted mt-1 flex items-center gap-0.5">
+                <span className="text-11px leading-tight text-foreground dark:text-white mt-1 flex items-center gap-0.5">
                   Header
                   <ChevronDown className="w-2.5 h-2.5 text-muted-foreground" />
                 </span>
@@ -478,7 +478,7 @@ export default function HeaderFooterTab() {
                 title="Footer: Add or change footer"
               >
                 <WordFooterIcon className="w-7 h-7 group-hover:scale-105 transition-transform" />
-                <span className="text-11px leading-tight text-foreground dark:text-muted mt-1 flex items-center gap-0.5">
+                <span className="text-11px leading-tight text-foreground dark:text-white mt-1 flex items-center gap-0.5">
                   Footer
                   <ChevronDown className="w-2.5 h-2.5 text-muted-foreground" />
                 </span>
@@ -488,7 +488,7 @@ export default function HeaderFooterTab() {
         </div>
 
         {/* Group 1 Label */}
-        <div className="text-10px text-muted-foreground dark:text-muted-foreground font-normal tracking-tight text-center py-0.5 select-none">
+        <div className="text-10px text-muted-foreground dark:text-white font-normal tracking-tight text-center py-0.5 select-none">
           Header &amp; Footer
         </div>
       </div>
@@ -509,7 +509,7 @@ export default function HeaderFooterTab() {
             title="Date & Time: Insert current date or time"
           >
             <WordDateTimeIcon className="w-7 h-7 group-hover:scale-105 transition-transform" />
-            <span className="text-10px leading-3 text-foreground dark:text-muted mt-0.5 text-center flex flex-col items-center">
+            <span className="text-10px leading-3 text-foreground dark:text-white mt-0.5 text-center flex flex-col items-center">
               <span>Date &amp;</span>
               <span>Time</span>
             </span>
@@ -523,7 +523,7 @@ export default function HeaderFooterTab() {
               title="Quick Parts: Insert reusable pieces of content"
             >
               <WordQuickPartsIcon className="w-7 h-7 group-hover:scale-105 transition-transform" />
-              <span className="text-10px leading-3 text-foreground dark:text-muted mt-0.5 text-center flex flex-col items-center">
+              <span className="text-10px leading-3 text-foreground dark:text-white mt-0.5 text-center flex flex-col items-center">
                 <span>Quick</span>
                 <span className="flex items-center gap-0.5">
                   Parts
@@ -553,7 +553,7 @@ export default function HeaderFooterTab() {
             title="Pictures: Insert picture or logo into Header/Footer"
           >
             <WordPictureIcon className="w-7 h-7 group-hover:scale-105 transition-transform" />
-            <span className="text-10px leading-3 text-foreground dark:text-muted mt-0.5 text-center flex flex-col items-center">
+            <span className="text-10px leading-3 text-foreground dark:text-white mt-0.5 text-center flex flex-col items-center">
               <span>Picture /</span>
               <span>Logo</span>
             </span>
@@ -561,7 +561,7 @@ export default function HeaderFooterTab() {
         </div>
 
         {/* Group 2 Label */}
-        <div className="text-10px text-muted-foreground dark:text-muted-foreground font-normal tracking-tight text-center py-0.5 select-none">
+        <div className="text-10px text-muted-foreground dark:text-white font-normal tracking-tight text-center py-0.5 select-none">
           Insert
         </div>
       </div>
@@ -578,15 +578,14 @@ export default function HeaderFooterTab() {
           <button
             type="button"
             onClick={goToHeader}
-            className={`flex flex-col items-center justify-center w-12 h-15 rounded p-0.5 transition-colors cursor-pointer group ${
-              activeHFType === "header"
-                ? "bg-primary/10 border border-sky-400 dark:bg-sky-950/60 dark:border-sky-500"
-                : "hover:bg-muted hover:border hover:border-border dark:hover:bg-muted dark:hover:border-secondary-foreground"
-            }`}
+            className={`flex flex-col items-center justify-center w-12 h-15 rounded p-0.5 transition-colors cursor-pointer group ${activeHFType === "header"
+              ? "bg-primary/10 border border-sky-400 dark:bg-sky-950/60 dark:border-sky-500"
+              : "hover:bg-muted hover:border hover:border-border dark:hover:bg-muted dark:hover:border-secondary-foreground"
+              }`}
             title="Go to Header"
           >
             <WordGoToHeaderIcon className="w-7 h-7 group-hover:scale-105 transition-transform" />
-            <span className="text-10px leading-3 text-foreground dark:text-muted mt-0.5 text-center flex flex-col items-center">
+            <span className="text-10px leading-3 text-foreground dark:text-white mt-0.5 text-center flex flex-col items-center">
               <span>Go to</span>
               <span>Header</span>
             </span>
@@ -596,15 +595,14 @@ export default function HeaderFooterTab() {
           <button
             type="button"
             onClick={goToFooter}
-            className={`flex flex-col items-center justify-center w-12 h-15 rounded p-0.5 transition-colors cursor-pointer group ${
-              activeHFType === "footer"
-                ? "bg-primary/10 border border-sky-400 dark:bg-sky-950/60 dark:border-sky-500"
-                : "hover:bg-muted hover:border hover:border-border dark:hover:bg-muted dark:hover:border-secondary-foreground"
-            }`}
+            className={`flex flex-col items-center justify-center w-12 h-15 rounded p-0.5 transition-colors cursor-pointer group ${activeHFType === "footer"
+              ? "bg-primary/10 border border-sky-400 dark:bg-sky-950/60 dark:border-sky-500"
+              : "hover:bg-muted hover:border hover:border-border dark:hover:bg-muted dark:hover:border-secondary-foreground"
+              }`}
             title="Go to Footer"
           >
             <WordGoToFooterIcon className="w-7 h-7 group-hover:scale-105 transition-transform" />
-            <span className="text-10px leading-3 text-foreground dark:text-muted mt-0.5 text-center flex flex-col items-center">
+            <span className="text-10px leading-3 text-foreground dark:text-white mt-0.5 text-center flex flex-col items-center">
               <span>Go to</span>
               <span>Footer</span>
             </span>
@@ -615,15 +613,14 @@ export default function HeaderFooterTab() {
             type="button"
             onClick={goToPrevSection}
             disabled={currentSectionIndex <= 0}
-            className={`flex flex-col items-center justify-center w-12 h-15 rounded p-0.5 transition-colors ${
-              currentSectionIndex <= 0
-                ? "opacity-40 cursor-not-allowed"
-                : "hover:bg-muted hover:border hover:border-border cursor-pointer group"
-            }`}
+            className={`flex flex-col items-center justify-center w-12 h-15 rounded p-0.5 transition-colors ${currentSectionIndex <= 0
+              ? "opacity-40 cursor-not-allowed"
+              : "hover:bg-muted hover:border hover:border-border cursor-pointer group"
+              }`}
             title="Previous Section"
           >
             <WordPrevSectionIcon className="w-7 h-7 group-hover:scale-105 transition-transform" />
-            <span className="text-10px leading-3 text-foreground dark:text-muted mt-0.5 text-center flex flex-col items-center">
+            <span className="text-10px leading-3 text-foreground dark:text-white mt-0.5 text-center flex flex-col items-center">
               <span>Previous</span>
               <span>Section</span>
             </span>
@@ -634,15 +631,14 @@ export default function HeaderFooterTab() {
             type="button"
             onClick={goToNextSection}
             disabled={currentSectionIndex >= model.sections.length - 1}
-            className={`flex flex-col items-center justify-center w-12 h-15 rounded p-0.5 transition-colors ${
-              currentSectionIndex >= model.sections.length - 1
-                ? "opacity-40 cursor-not-allowed"
-                : "hover:bg-muted hover:border hover:border-border cursor-pointer group"
-            }`}
+            className={`flex flex-col items-center justify-center w-12 h-15 rounded p-0.5 transition-colors ${currentSectionIndex >= model.sections.length - 1
+              ? "opacity-40 cursor-not-allowed"
+              : "hover:bg-muted hover:border hover:border-border cursor-pointer group"
+              }`}
             title="Next Section"
           >
             <WordNextSectionIcon className="w-7 h-7 group-hover:scale-105 transition-transform" />
-            <span className="text-10px leading-3 text-foreground dark:text-muted mt-0.5 text-center flex flex-col items-center">
+            <span className="text-10px leading-3 text-foreground dark:text-white mt-0.5 text-center flex flex-col items-center">
               <span>Next</span>
               <span>Section</span>
             </span>
@@ -653,23 +649,22 @@ export default function HeaderFooterTab() {
             type="button"
             onClick={handleToggleLinkToPrevious}
             disabled={currentSectionIndex <= 0}
-            className={`flex flex-col items-center justify-center w-13 h-15 rounded p-0.5 transition-colors ${
-              currentSectionIndex <= 0
-                ? "opacity-40 cursor-not-allowed"
-                : isSectionLinked
+            className={`flex flex-col items-center justify-center w-13 h-15 rounded p-0.5 transition-colors ${currentSectionIndex <= 0
+              ? "opacity-40 cursor-not-allowed"
+              : isSectionLinked
                 ? "bg-amber-100/70 border border-amber-400 dark:bg-amber-950/40 dark:border-amber-500 cursor-pointer"
                 : "hover:bg-muted hover:border hover:border-border cursor-pointer group"
-            }`}
+              }`}
             title={
               currentSectionIndex <= 0
                 ? "Link to Previous (Section 1 has no previous section)"
                 : isSectionLinked
-                ? "Linked to Previous Section (Click to Unlink)"
-                : "Unlinked from Previous Section (Click to Link)"
+                  ? "Linked to Previous Section (Click to Unlink)"
+                  : "Unlinked from Previous Section (Click to Link)"
             }
           >
             <WordLinkToPrevIcon className="w-7 h-7 group-hover:scale-105 transition-transform" active={isSectionLinked && currentSectionIndex > 0} />
-            <span className="text-10px leading-3 text-foreground dark:text-muted mt-0.5 text-center flex flex-col items-center">
+            <span className="text-10px leading-3 text-foreground dark:text-white mt-0.5 text-center flex flex-col items-center">
               <span>Link to</span>
               <span className="font-semibold">{isSectionLinked && currentSectionIndex > 0 ? "Previous ✓" : "Previous"}</span>
             </span>
@@ -677,7 +672,7 @@ export default function HeaderFooterTab() {
         </div>
 
         {/* Group 3 Label */}
-        <div className="text-10px text-muted-foreground dark:text-muted-foreground font-normal tracking-tight text-center py-0.5 select-none">
+        <div className="text-10px text-muted-foreground dark:text-white font-normal tracking-tight text-center py-0.5 select-none">
           Navigation
         </div>
       </div>
@@ -690,7 +685,7 @@ export default function HeaderFooterTab() {
       ============================================================ */}
       <div className="flex flex-col justify-between items-start px-2 shrink-0">
         <div className="flex flex-col justify-center gap-1.5 flex-1 pt-1 text-11px">
-          <label className="flex items-center gap-1.5 select-none cursor-pointer hover:text-foreground dark:hover:text-primary-foreground">
+          <label className="flex items-center gap-1.5 select-none cursor-pointer hover:text-foreground dark:text-white dark:hover:text-white">
             <input
               type="checkbox"
               checked={isDifferentFirstPage}
@@ -706,7 +701,7 @@ export default function HeaderFooterTab() {
             <span>Different First Page</span>
           </label>
 
-          <label className="flex items-center gap-1.5 select-none cursor-pointer hover:text-foreground dark:hover:text-primary-foreground">
+          <label className="flex items-center gap-1.5 select-none cursor-pointer hover:text-foreground dark:text-white dark:hover:text-white">
             <input
               type="checkbox"
               checked={isDifferentOddEven}
@@ -722,7 +717,7 @@ export default function HeaderFooterTab() {
             <span>Different Odd &amp; Even Pages</span>
           </label>
 
-          <label className="flex items-center gap-1.5 select-none cursor-pointer hover:text-foreground dark:hover:text-primary-foreground">
+          <label className="flex items-center gap-1.5 select-none cursor-pointer hover:text-foreground dark:text-white dark:hover:text-white">
             <input
               type="checkbox"
               checked={showDocumentText}
@@ -734,7 +729,7 @@ export default function HeaderFooterTab() {
         </div>
 
         {/* Group 4 Label */}
-        <div className="text-10px text-muted-foreground dark:text-muted-foreground font-normal tracking-tight text-center w-full py-0.5 select-none">
+        <div className="text-10px text-muted-foreground dark:text-white font-normal tracking-tight text-center w-full py-0.5 select-none">
           Options
         </div>
       </div>
@@ -757,7 +752,7 @@ export default function HeaderFooterTab() {
                   restoreEditorSelection();
                   exec("bold");
                 }}
-                className="w-5 h-5 flex items-center justify-center rounded hover:bg-muted dark:hover:bg-muted/80 text-foreground cursor-pointer"
+                className="w-5 h-5 flex items-center justify-center rounded hover:bg-muted  dark:text-white dark:hover:bg-muted/80 text-foreground cursor-pointer"
                 title="Bold"
               >
                 <Bold className="w-3 h-3" />
@@ -769,7 +764,7 @@ export default function HeaderFooterTab() {
                   restoreEditorSelection();
                   exec("italic");
                 }}
-                className="w-5 h-5 flex items-center justify-center rounded hover:bg-muted dark:hover:bg-muted/80 text-foreground cursor-pointer"
+                className="w-5 h-5 flex items-center justify-center rounded hover:bg-muted  dark:text-white dark:hover:text-white bg-muted/80 text-foreground cursor-pointer"
                 title="Italic"
               >
                 <Italic className="w-3 h-3" />
@@ -781,7 +776,7 @@ export default function HeaderFooterTab() {
                   restoreEditorSelection();
                   exec("underline");
                 }}
-                className="w-5 h-5 flex items-center justify-center rounded hover:bg-muted dark:hover:bg-muted/80 text-foreground cursor-pointer"
+                className="w-5 h-5 flex items-center justify-center rounded hover:bg-muted dark:hover:text-white bg-muted/80 text-foreground cursor-pointer"
                 title="Underline"
               >
                 <Underline className="w-3 h-3" />
@@ -796,7 +791,7 @@ export default function HeaderFooterTab() {
                   restoreEditorSelection();
                   exec("justifyLeft");
                 }}
-                className="w-5 h-5 flex items-center justify-center rounded hover:bg-muted dark:hover:bg-muted/80 text-foreground cursor-pointer"
+                className="w-5 h-5 flex items-center justify-center rounded hover:bg-muted  dark:text-white dark:hover:text-whitebg-muted/80 text-foreground cursor-pointer"
                 title="Align Left"
               >
                 <AlignLeft className="w-3 h-3" />
@@ -808,7 +803,7 @@ export default function HeaderFooterTab() {
                   restoreEditorSelection();
                   exec("justifyCenter");
                 }}
-                className="w-5 h-5 flex items-center justify-center rounded hover:bg-muted dark:hover:bg-muted/80 text-foreground cursor-pointer"
+                className="w-5 h-5 flex items-center justify-center rounded hover:bg-muted  dark:text-white dark:hover:bg-muted/80 text-foreground cursor-pointer"
                 title="Align Center"
               >
                 <AlignCenter className="w-3 h-3" />
@@ -820,7 +815,7 @@ export default function HeaderFooterTab() {
                   restoreEditorSelection();
                   exec("justifyRight");
                 }}
-                className="w-5 h-5 flex items-center justify-center rounded hover:bg-muted dark:hover:bg-muted/80 text-foreground cursor-pointer"
+                className="w-5 h-5 flex items-center justify-center rounded hover:bg-muted dark:text-white dark:hover:bg-muted/80 text-foreground cursor-pointer"
                 title="Align Right"
               >
                 <AlignRight className="w-3 h-3" />
@@ -830,7 +825,7 @@ export default function HeaderFooterTab() {
 
           {/* Distance Inputs: Header from Top & Footer from Bottom */}
           <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1 text-secondary-foreground dark:text-muted-foreground text-10px">
+            <div className="flex items-center gap-1 text-secondary-foreground dark:text-white text-10px">
               <WordHeaderTopIcon className="w-3 h-3 text-muted-foreground" />
               <span>Top:</span>
               <div className="relative flex items-center border border-border dark:border-secondary-foreground rounded bg-card dark:bg-secondary overflow-hidden h-5">
@@ -864,7 +859,7 @@ export default function HeaderFooterTab() {
               </div>
             </div>
 
-            <div className="flex items-center gap-1 text-secondary-foreground dark:text-muted-foreground text-10px">
+            <div className="flex items-center gap-1 text-secondary-foreground dark:text-white text-10px">
               <WordFooterBottomIcon className="w-3 h-3 text-muted-foreground" />
               <span>Bottom:</span>
               <div className="relative flex items-center border border-border dark:border-secondary-foreground rounded bg-card dark:bg-secondary overflow-hidden h-5">
@@ -902,7 +897,7 @@ export default function HeaderFooterTab() {
         </div>
 
         {/* Group 5 Label */}
-        <div className="text-10px text-muted-foreground dark:text-muted-foreground font-normal tracking-tight text-center w-full py-0.5 select-none">
+        <div className="text-10px text-muted-foreground dark:text-white font-normal tracking-tight text-center w-full py-0.5 select-none">
           Position
         </div>
       </div>
@@ -922,7 +917,7 @@ export default function HeaderFooterTab() {
             title="Close Header and Footer (Esc)"
           >
             <X className="w-6 h-6 text-foreground group-hover:scale-105 transition-transform" />
-            <span className="text-10px leading-3 text-foreground dark:text-muted mt-1 text-center flex flex-col items-center font-medium">
+            <span className="text-10px leading-3 text-foreground dark:text-white mt-1 text-center flex flex-col items-center font-medium">
               <span>Close Header</span>
               <span>and Footer</span>
             </span>
@@ -930,7 +925,7 @@ export default function HeaderFooterTab() {
         </div>
 
         {/* Group 6 Label */}
-        <div className="text-10px text-muted-foreground dark:text-muted-foreground font-normal tracking-tight text-center py-0.5 select-none">
+        <div className="text-10px text-muted-foreground dark:text-white font-normal tracking-tight text-center py-0.5 select-none">
           Close
         </div>
       </div>

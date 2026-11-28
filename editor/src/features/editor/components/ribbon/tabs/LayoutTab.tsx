@@ -433,7 +433,7 @@ export default function LayoutTab() {
 
 
   return (
-    <div className="flex items-center gap-1 overflow-x-auto py-0.5 text-secondary-foreground dark:text-muted-foreground">
+    <div className="flex items-center gap-1 overflow-x-auto py-0.5 text-secondary-foreground dark:text-white dark:hover:text-white">
       {/* =======================================================
           GROUP 1: HEADER, FOOTER, PAGE NUMBER
       ======================================================= */}
@@ -458,7 +458,7 @@ export default function LayoutTab() {
           render={
             <button type="button" className={triggerClass} title="Margins">
               <svg
-                className="h-3.5 w-3.5 text-secondary-foreground dark:text-muted-foreground"
+                className="h-3.5 w-3.5 text-secondary-foreground dark:text-white"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -568,7 +568,7 @@ export default function LayoutTab() {
       <Popover open={orientationOpen} onOpenChange={handleOpenOrientationChange}>
         <PopoverTrigger render={<button type="button" className={triggerClass} title="Orientation">
           <svg
-            className="h-3.5 w-3.5 text-secondary-foreground dark:text-muted-foreground"
+            className="h-3.5 w-3.5 text-secondary-foreground dark:text-white"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -611,7 +611,7 @@ export default function LayoutTab() {
                     "text-xs font-semibold",
                     tempOrientation === "portrait"
                       ? "text-brand"
-                      : "text-foreground dark:text-muted-foreground"
+                      : "text-foreground dark:text-white"
                   )}
                 >
                   Portrait

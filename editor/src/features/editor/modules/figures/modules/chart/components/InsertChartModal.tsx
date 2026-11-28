@@ -75,7 +75,7 @@ export const InsertChartModal: React.FC<InsertChartModalProps> = ({
         <div className="flex items-center justify-between px-5 py-4 border-b border-muted dark:border-muted shrink-0">
           <h2
             id="insert-chart-title"
-            className="text-xl font-semibold text-foreground dark:text-primary-foreground leading-tight"
+            className="text-xl font-semibold text-foreground dark:text-white leading-tight"
           >
             Insert Chart
           </h2>
@@ -150,7 +150,7 @@ export const InsertChartModal: React.FC<InsertChartModalProps> = ({
                       group relative flex flex-col justify-between items-center rounded-xl p-3 min-h-35 max-h-38.75 border transition-all duration-200 cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-brand
                       ${isSelected
                         ? 'border-2 border-brand bg-primary/50 shadow-xs dark:border-brand dark:bg-navy-950/30'
-                        : 'border-secondary bg-card hover:border-border hover:shadow-xs dark:border-muted dark:bg-[#111D29] dark:hover:border-secondary-foreground'
+                        : 'border-secondary bg-card hover:border-border hover:shadow-xs dark:border-muted dark:bg-[#111D29] dark:hover:text-white'
                       }
                     `}
                   >
@@ -169,8 +169,8 @@ export const InsertChartModal: React.FC<InsertChartModalProps> = ({
                     {/* Chart Name */}
                     <span
                       className={`mt-1.5 text-sm font-semibold text-center leading-tight transition-colors ${isSelected
-                          ? 'text-brand dark:text-primary'
-                          : 'text-foreground dark:text-muted-foreground group-hover:text-foreground dark:group-hover:text-primary-foreground'
+                        ? 'text-brand dark:text-primary'
+                        : 'text-foreground dark:text-muted-foreground group-hover:text-foreground dark:group-hover:text-white'
                         }`}
                     >
                       {chart.name}
@@ -187,7 +187,7 @@ export const InsertChartModal: React.FC<InsertChartModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm font-medium text-secondary-foreground bg-card border border-border rounded-lg hover:bg-muted dark:bg-muted dark:border-secondary-foreground dark:text-muted-foreground dark:hover:bg-secondary-foreground transition-colors"
+            className="px-4 py-2 text-sm font-medium text-secondary-foreground bg-card border border-border rounded-lg hover:bg-muted dark:bg-muted dark:border-secondary-foreground dark:text-white dark:hover:bg-secondary-foreground  text-white transition-colors"
           >
             Close
           </button>

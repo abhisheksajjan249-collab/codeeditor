@@ -39,7 +39,7 @@ export default function SymbolButton({
         active:scale-95
         dark:border-secondary-foreground
         dark:bg-[#111D29]
-        dark:text-primary-foreground
+        dark:text-white
         dark:hover:border-primary
         dark:hover:bg-navy-950
       "
@@ -50,10 +50,9 @@ export default function SymbolButton({
           whitespace-nowrap
           text-center
           leading-none
-          ${
-            isLong
-              ? "text-xs font-medium"
-              : "text-lg"
+          ${isLong
+            ? "text-xs font-medium"
+            : "text-lg"
           }
         `}
       >

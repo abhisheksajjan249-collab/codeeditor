@@ -27,7 +27,7 @@ export function AcceptRejectPanel() {
 
   return (
     <div className="rounded-xl border border-secondary bg-card p-3 space-y-3 dark:border-muted dark:bg-[#0E1A29]">
-      <div className="flex items-center justify-between text-xs font-semibold text-secondary-foreground dark:text-muted-foreground">
+      <div className="flex items-center justify-between text-xs font-semibold text-secondary-foreground dark:text-white">
         <span>Quick Review Controls</span>
         <span className="text-10px text-muted-foreground font-normal">{pendingChanges} pending</span>
       </div>
@@ -37,7 +37,7 @@ export function AcceptRejectPanel() {
         <button
           type="button"
           onClick={prevChange}
-          className="flex items-center justify-center gap-1 rounded-lg border border-secondary bg-muted py-1.5 text-xs font-medium text-secondary-foreground hover:bg-muted dark:border-secondary-foreground dark:bg-muted dark:text-muted-foreground dark:hover:bg-secondary-foreground transition-colors"
+          className="flex items-center justify-center gap-1 rounded-lg border border-secondary bg-muted py-1.5 text-xs font-medium text-secondary-foreground hover:bg-muted dark:border-secondary-foreground dark:bg-muted dark:text-white dark:hover:bg-secondary-foreground transition-colors"
         >
           <ChevronLeft className="h-3.5 w-3.5" />
           <span>Previous</span>
