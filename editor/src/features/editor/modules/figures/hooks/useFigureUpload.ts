@@ -12,7 +12,7 @@ import type { FigureModel, CreateFigurePayload } from "../types";
 export function useFigureUpload() {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
+ 
   const uploadFromFile = async (
     file: File,
     additionalMetadata?: Partial<CreateFigurePayload>
