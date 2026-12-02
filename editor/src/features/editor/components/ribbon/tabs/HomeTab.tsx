@@ -505,25 +505,7 @@ export default function HomeTab() {
 
   return (
     <div className="flex items-center gap-2 select-none text-secondary-foreground dark:text-muted-foreground">
-      {/* Document Style Selector */}
-      <RibbonSelect
-        width={136}
-        label={activeStyleName}
-        placeholder="Style"
-        title="Paragraph Style"
-        ariaLabel="Paragraph Style"
-        options={DEFAULT_STYLES.map((rawToken) => {
-          const override = docModel?.model.styleOverrides?.[rawToken.name];
-          const styleToken = override ? { ...rawToken, ...override } : rawToken;
-          return {
-            label: styleToken.name,
-            onSelect: () => {
-              setActiveStyleName(styleToken.name);
-              applyStyleToken(styleToken);
-            },
-          };
-        })}
-      />
+
 
       {/* Font Family - Editable Combobox */}
       <RibbonSelect

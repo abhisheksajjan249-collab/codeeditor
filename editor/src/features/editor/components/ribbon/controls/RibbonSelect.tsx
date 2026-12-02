@@ -73,6 +73,7 @@ export default function RibbonSelect({
 }: RibbonSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
+  const [isTyping, setIsTyping] = useState(false);
   const [inputValue, setInputValue] = useState(label);
   const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
 
@@ -115,9 +116,9 @@ export default function RibbonSelect({
     };
   }, []);
 
-  // Filter options if filterOptions is true and user is actively typing
+  // Filter options only when filterOptions is true and user has typed into the input
   const filteredOptions =
-    editable && filterOptions && isFocused && inputValue.trim().length > 0
+    editable && filterOptions && isFocused && isTyping && inputValue.trim().length > 0
       ? options.filter((opt) =>
           opt.label.toLowerCase().includes(inputValue.trim().toLowerCase())
         )
@@ -144,6 +145,7 @@ export default function RibbonSelect({
       setHighlightedIndex(idx >= 0 ? idx : -1);
     } else {
       setHighlightedIndex(-1);
+      setIsTyping(false);
     }
   }, [isOpen]);
 
@@ -407,6 +409,7 @@ export default function RibbonSelect({
           aria-label={ariaLabel || placeholder || label}
           inputMode={inputMode}
           onChange={(e) => {
+            setIsTyping(true);
             setInputValue(e.target.value);
             if (!isOpen) setIsOpen(true);
             setHighlightedIndex(-1);
@@ -417,7 +420,7 @@ export default function RibbonSelect({
             e.currentTarget.select();
           }}
           onClick={(e) => {
-            if (!isFocused) {
+            if (!isFocused || !isOpen) {
               setIsFocused(true);
               setIsOpen(true);
             }
