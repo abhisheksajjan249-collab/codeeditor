@@ -27,6 +27,7 @@ import RibbonDivider from "../controls/RibbonDivider";
 import RibbonIconButton from "../controls/RibbonIconButton";
 
 import { useEditor } from "../../../context/EditorContext";
+import { useDocumentModel } from "../../../store/documentModel";
 
 import {
   fetchAllGoogleFonts,
@@ -96,6 +97,7 @@ export default function HomeTab() {
     applyStyleToken,
     restoreEditorSelection,
   } = useEditor();
+  const docModel = useDocumentModel();
 
   const [fontName, setFontName] = useState("Calibri");
   const [fontSize, setFontSize] = useState("11");
@@ -510,13 +512,17 @@ export default function HomeTab() {
         placeholder="Style"
         title="Paragraph Style"
         ariaLabel="Paragraph Style"
-        options={DEFAULT_STYLES.map((styleToken) => ({
-          label: styleToken.name,
-          onSelect: () => {
-            setActiveStyleName(styleToken.name);
-            applyStyleToken(styleToken);
-          },
-        }))}
+        options={DEFAULT_STYLES.map((rawToken) => {
+          const override = docModel?.model.styleOverrides?.[rawToken.name];
+          const styleToken = override ? { ...rawToken, ...override } : rawToken;
+          return {
+            label: styleToken.name,
+            onSelect: () => {
+              setActiveStyleName(styleToken.name);
+              applyStyleToken(styleToken);
+            },
+          };
+        })}
       />
 
       {/* Font Family - Editable Combobox */}

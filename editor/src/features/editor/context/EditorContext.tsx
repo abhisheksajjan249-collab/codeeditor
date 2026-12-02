@@ -871,6 +871,17 @@ export function EditorProvider({
       return false;
     }
 
+    const wasPreserving = preserveSelectionRef.current;
+    preserveSelectionRef.current = true;
+    const finishRestore = (result: boolean) => {
+      if (!wasPreserving) {
+        setTimeout(() => {
+          preserveSelectionRef.current = false;
+        }, 0);
+      }
+      return result;
+    };
+
     startPage.focus({ preventScroll: true });
 
     try {
@@ -892,14 +903,14 @@ export function EditorProvider({
 
         sel.removeAllRanges();
         sel.addRange(newRange);
-        return true;
+        return finishRestore(true);
       }
 
       // PRIORITY 2: Saved range clone if still connected
       if (saved.range && startPage.contains(saved.range.commonAncestorContainer)) {
         sel.removeAllRanges();
         sel.addRange(saved.range);
-        return true;
+        return finishRestore(true);
       }
 
       // PRIORITY 3: Offset-based fallback when nodes were rebuilt
@@ -914,14 +925,14 @@ export function EditorProvider({
 
           sel.removeAllRanges();
           sel.addRange(newRange);
-          return true;
+          return finishRestore(true);
         }
       }
     } catch (error) {
       console.warn("Failed to restore editor selection:", error);
     }
 
-    return false;
+    return finishRestore(false);
   }, [editorRef]);
 
   const getEditorSelection = useCallback((): Range | null => {
@@ -951,6 +962,7 @@ export function EditorProvider({
   useEffect(() => {
     if (activeDocId && activeDocId !== prevDocIdRef.current) {
       prevDocIdRef.current = activeDocId;
+      savedSelectionRef.current = null;
       historyStackRef.current = [];
       historyIndexRef.current = -1;
       setHistoryVersion((v) => v + 1);
@@ -1669,10 +1681,11 @@ export function EditorProvider({
 
   const applyStyleToken = useCallback((rawToken: StyleToken) => {
     if (!hasLiveEditableSelection(window.getSelection())) {
+      if (!savedSelectionRef.current) return;
       restoreEditorSelection();
     }
     const sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0) return;
+    if (!hasLiveEditableSelection(sel) || !sel || sel.rangeCount === 0) return;
     const range = sel.getRangeAt(0);
 
     const override = docModel?.model.styleOverrides?.[rawToken.name];
@@ -1680,7 +1693,7 @@ export function EditorProvider({
 
     const anc = range.commonAncestorContainer;
     const parentEl = anc.nodeType === Node.ELEMENT_NODE ? (anc as HTMLElement) : anc.parentElement;
-    const pageEl = parentEl?.closest<HTMLElement>('[contenteditable="true"][data-page-id]') || editorRef.current;
+    const pageEl = parentEl?.closest<HTMLElement>('[contenteditable="true"][data-page-id]') || null;
     if (!pageEl) return;
 
     const wasCollapsed = range.collapsed;
@@ -1711,16 +1724,56 @@ export function EditorProvider({
         return true;
       });
 
+    // Determine if a non-collapsed range genuinely selects content inside a block,
+    // excluding neighbouring paragraphs touched only at offset 0 (e.g. triple-click end boundary).
+    const doesRangeSelectBlockContent = (r: Range, block: HTMLElement): boolean => {
+      try {
+        const blockRange = document.createRange();
+        blockRange.selectNodeContents(block);
+        if (r.compareBoundaryPoints(Range.START_TO_END, blockRange) <= 0) {
+          return false;
+        }
+        if (r.compareBoundaryPoints(Range.END_TO_START, blockRange) >= 0) {
+          return false;
+        }
+
+        const overlap = document.createRange();
+        if (r.compareBoundaryPoints(Range.START_TO_START, blockRange) > 0) {
+          overlap.setStart(r.startContainer, r.startOffset);
+        } else {
+          overlap.setStart(blockRange.startContainer, blockRange.startOffset);
+        }
+        if (r.compareBoundaryPoints(Range.END_TO_END, blockRange) < 0) {
+          overlap.setEnd(r.endContainer, r.endOffset);
+        } else {
+          overlap.setEnd(blockRange.endContainer, blockRange.endOffset);
+        }
+        if (overlap.collapsed) {
+          return false;
+        }
+        if (overlap.toString().length > 0) {
+          return true;
+        }
+        const frag = overlap.cloneContents();
+        if (frag.querySelector("img, figure, svg, canvas, table, hr")) {
+          return true;
+        }
+        // Empty paragraph (e.g. <p><br></p>) directly containing the selection start
+        if (getBlockText(block).length === 0 && block.contains(r.startContainer)) {
+          return true;
+        }
+        return false;
+      } catch {
+        return false;
+      }
+    };
+
     let candidates = collectCandidateBlocks();
     let matchedBlocks: HTMLElement[] = [];
     if (!range.collapsed) {
       for (const block of candidates) {
-        try {
-          if (range.intersectsNode(block)) {
-            matchedBlocks.push(block);
-          }
-        } catch {
-          // ignore
+        if (doesRangeSelectBlockContent(range, block)) {
+          matchedBlocks.push(block);
         }
       }
     }
@@ -1742,24 +1795,22 @@ export function EditorProvider({
       if (selAfterExec && selAfterExec.rangeCount > 0) {
         const r2 = selAfterExec.getRangeAt(0);
         for (const block of candidates) {
-          try {
-            if (r2.intersectsNode(block)) {
-              matchedBlocks.push(block);
-            }
-          } catch {
-            // ignore
+          if (!r2.collapsed && doesRangeSelectBlockContent(r2, block)) {
+            matchedBlocks.push(block);
           }
         }
         if (matchedBlocks.length === 0) {
           const n2 = r2.commonAncestorContainer;
           const el2 = n2.nodeType === Node.ELEMENT_NODE ? (n2 as HTMLElement) : n2.parentElement;
           const c2 = el2?.closest<HTMLElement>("h1, h2, h3, h4, h5, h6, p, blockquote, div") || null;
-          if (c2 && c2 !== pageEl && !c2.hasAttribute("data-editor-page")) {
+          if (c2 && pageEl.contains(c2) && c2 !== pageEl && !c2.hasAttribute("data-editor-page")) {
             matchedBlocks.push(c2);
           }
         }
       }
     }
+
+    if (matchedBlocks.length === 0) return;
 
     // Keep outermost blocks only if nested, and convert block tag directly in-place
     // (avoiding document.execCommand("formatBlock") nesting/failing around contenteditable="false" heading numbers)
@@ -1767,8 +1818,12 @@ export function EditorProvider({
       (blk) => !matchedBlocks.some((other) => other !== blk && other.contains(blk))
     );
 
+    preserveSelectionRef.current = true;
+
     let origStartNode: Node = range.startContainer;
     const origStartOffset: number = range.startOffset;
+    let origEndNode: Node = range.endContainer;
+    const origEndOffset: number = range.endOffset;
 
     const touchedBlocks: HTMLElement[] = matchedBlocks.map((blk) => {
       if (blk.tagName.toLowerCase() === targetTag || !blk.parentNode) {
@@ -1784,6 +1839,9 @@ export function EditorProvider({
       blk.parentNode.replaceChild(replacement, blk);
       if (origStartNode === blk) {
         origStartNode = replacement;
+      }
+      if (origEndNode === blk) {
+        origEndNode = replacement;
       }
       return replacement;
     });
@@ -1811,6 +1869,7 @@ export function EditorProvider({
       blk.dataset.style = token.name;
       delete blk.dataset.docxStyleId;
       delete blk.dataset.docxStyleName;
+      delete blk.dataset.headingNumbering;
       delete blk.dataset.footnote;
 
       if (hLevel !== null && hLevel >= 7) {
@@ -1863,7 +1922,43 @@ export function EditorProvider({
         const isHeading = getHeadingLevel(token.name) !== null;
         if (!wasCollapsed) {
           let nextRange: Range;
-          if (isHeading && getBlockText(targetBlock).trim().length > 0) {
+          if (
+            pageEl.contains(origStartNode) &&
+            pageEl.contains(origEndNode) &&
+            !isHeadingNumberNode(origStartNode) &&
+            !isHeadingNumberNode(origEndNode)
+          ) {
+            nextRange = document.createRange();
+            const startMax =
+              origStartNode.nodeType === Node.TEXT_NODE
+                ? (origStartNode as Text).data.length
+                : origStartNode.childNodes.length;
+            let adjustedStartOffset = Math.min(origStartOffset, startMax);
+            if (origStartNode === targetBlock) {
+              const numSpan = targetBlock.querySelector(":scope > .editor-heading-number");
+              if (numSpan && adjustedStartOffset === 0) {
+                const numIdx = Array.prototype.indexOf.call(targetBlock.childNodes, numSpan);
+                if (numIdx >= 0) {
+                  adjustedStartOffset = numIdx + 1;
+                }
+              }
+            }
+            const endMax =
+              origEndNode.nodeType === Node.TEXT_NODE
+                ? (origEndNode as Text).data.length
+                : origEndNode.childNodes.length;
+            nextRange.setStart(origStartNode, adjustedStartOffset);
+            nextRange.setEnd(origEndNode, Math.min(origEndOffset, endMax));
+            if (nextRange.collapsed) {
+              nextRange = isHeading && getBlockText(targetBlock).trim().length > 0
+                ? getHeadingContentRange(targetBlock)
+                : (() => {
+                    const r = document.createRange();
+                    r.selectNodeContents(targetBlock);
+                    return r;
+                  })();
+            }
+          } else if (isHeading && getBlockText(targetBlock).trim().length > 0) {
             nextRange = getHeadingContentRange(targetBlock);
           } else {
             nextRange = document.createRange();
@@ -1901,6 +1996,10 @@ export function EditorProvider({
     } else {
       restoreEditorSelection();
     }
+
+    setTimeout(() => {
+      preserveSelectionRef.current = false;
+    }, 0);
 
     pageEl.dispatchEvent(new Event("input", { bubbles: true }));
   }, [restoreEditorSelection, editorRef, docModel]);

@@ -88,6 +88,7 @@ const EXACT_ALIAS_TO_EDITOR_STYLE: Record<string, string> = {
   plaintext: "Document Text",
 
   // Other built-in editor tokens
+  document: "Document",
   title: "Title",
   heading: "Heading",
   tabletitle: "Table Title",
@@ -240,7 +241,7 @@ export function mapEditorStyleToDocxStyleId(styleName: string | null | undefined
   const lower = normalizeKey(styleName);
   const hMatch = /^heading\s*([1-9])$/i.exec(lower);
   if (hMatch) return `Heading${hMatch[1]}`;
-  if (lower === "document text" || lower === "normal") return "Normal";
+  if (lower === "document text" || lower === "document" || lower === "normal") return "Normal";
   if (lower === "caption") return "Caption";
   if (lower === "figure caption") return "FigureCaption";
   if (lower === "footnote") return "FootnoteText";

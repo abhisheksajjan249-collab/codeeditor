@@ -222,7 +222,12 @@ export function cleanupOrphanedNumberSpans(container: HTMLElement): void {
     .querySelectorAll<HTMLElement>(`.${NUMBER_CLASS}`)
     .forEach((span) => {
       const parentBlock = span.parentElement;
-      if (!parentBlock || !isHeadingBlock(parentBlock) || span !== parentBlock.firstElementChild) {
+      if (
+        !parentBlock ||
+        !isHeadingBlock(parentBlock) ||
+        parentBlock.getAttribute("data-heading-numbering") === "none" ||
+        span !== parentBlock.firstElementChild
+      ) {
         span.remove();
       }
     });
@@ -406,7 +411,7 @@ export function updateHeadingNumbers(
 
     const level = getHeadingLevel(styleName);
 
-    if (!level) {
+    if (!level || block.getAttribute("data-heading-numbering") === "none") {
       removeNumber(block);
       delete block.dataset.headingPending;
       return;

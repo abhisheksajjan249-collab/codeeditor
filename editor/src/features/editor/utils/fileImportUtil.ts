@@ -14,10 +14,7 @@
  */
 
 import JSZip from "jszip";
-import {
-  getDefaultStyleTokenByName,
-  resolveCanonicalStyleFromDocx,
-} from "../modules/styles/utils/docxStyleMapping";
+import { resolveCanonicalStyleFromDocx } from "../modules/styles/utils/docxStyleMapping";
 
 export interface ImportedPageLayout {
   sectionKey?: string;
@@ -1248,7 +1245,7 @@ async function readWordNumberFormats(zip: JSZip): Promise<Map<string, WordListFo
     const abstractId = wordAttribute(abstract, "abstractNumId");
     const level = Array.from(abstract.children).find((child) => child.localName === "lvl");
     const format = wordValue(level, "numFmt");
-    if (abstractId && format) abstractFormats.set(abstractId, format === "bullet" ? "bullet" : "number");
+    if (abstractId && format && format !== "none") abstractFormats.set(abstractId, format === "bullet" ? "bullet" : "number");
   }
   for (const number of Array.from(xml.getElementsByTagNameNS("*", "num"))) {
     const numberId = wordAttribute(number, "numId");
@@ -1464,11 +1461,11 @@ function wordParagraphStyle(
   });
 
   const { editorStyleName, docxStyleId, docxStyleName, headingLevel } = resolvedIdentity;
-  const canonicalToken = getDefaultStyleTokenByName(editorStyleName);
   const isGenericBodyStyle = editorStyleName === "Document Text";
 
   // Extract run properties from specific non-Normal styles before Normal/docDefaults,
-  // so docDefaults/Normal (e.g. 11pt normal) never overwrite Headings/Captions/Footnotes that omit w:sz.
+  // so docDefaults/Normal never overwrite Headings/Captions/Footnotes when they define explicit overrides,
+  // and never inject editor DEFAULT_STYLES fallbacks over original DOCX formatting.
   const specificChain = isGenericBodyStyle
     ? styleChain
     : styleChain.filter((entry, idx) => {
@@ -1498,22 +1495,19 @@ function wordParagraphStyle(
     resolveWordFontFromProperties(
       isGenericBodyStyle ? paragraphRunProperties : specificRunProperties,
       wordStyles
-    ) ||
-    canonicalToken?.family ||
-    resolveWordFontFromProperties(paragraphRunProperties, wordStyles);
+    ) || resolveWordFontFromProperties(paragraphRunProperties, wordStyles);
   if (resolvedFont) {
     const cleanFont = resolvedFont.replace(/['"]/g, "").trim();
     styles.push(
       cleanFont.toLowerCase() === "calibri"
         ? "font-family:Calibri, sans-serif"
-        : `font-family:${cleanFont}, Calibri, sans-serif`
+        : `font-family:${cleanFont}, sans-serif`
     );
   }
 
   const resolvedSizePt = isGenericBodyStyle
-    ? resolveWordFontSizePt(paragraphRunProperties) ?? canonicalToken?.size
+    ? resolveWordFontSizePt(paragraphRunProperties)
     : resolveWordFontSizePt(specificRunProperties) ??
-      canonicalToken?.size ??
       resolveWordFontSizePt(paragraphRunProperties);
   if (resolvedSizePt !== undefined && resolvedSizePt > 0) {
     styles.push(`font-size:${resolvedSizePt}pt`);
@@ -1521,38 +1515,31 @@ function wordParagraphStyle(
 
   const boldState = isGenericBodyStyle
     ? resolvedWordToggleState(paragraphRunProperties, "b")
-    : resolvedWordToggleState(specificRunProperties, "b");
-  const isBold =
-    boldState !== undefined
-      ? boldState === "on"
-      : canonicalToken
-        ? canonicalToken.weight >= 600
-        : resolvedWordToggle(paragraphRunProperties, "b");
+    : resolvedWordToggleState(specificRunProperties, "b") ??
+      resolvedWordToggleState(paragraphRunProperties, "b");
+  const isBold = boldState === "on";
   styles.push(`font-weight:${isBold ? 700 : 400}`);
 
   const italicState = isGenericBodyStyle
     ? resolvedWordToggleState(paragraphRunProperties, "i")
-    : resolvedWordToggleState(specificRunProperties, "i");
-  const isItalic =
-    italicState !== undefined
-      ? italicState === "on"
-      : canonicalToken?.italic !== undefined
-        ? Boolean(canonicalToken.italic)
-        : resolvedWordToggle(paragraphRunProperties, "i");
+    : resolvedWordToggleState(specificRunProperties, "i") ??
+      resolvedWordToggleState(paragraphRunProperties, "i");
+  const isItalic = italicState === "on";
   styles.push(`font-style:${isItalic ? "italic" : "normal"}`);
 
-  const underlineVal = resolvedWordValue(paragraphRunProperties, "u");
-  const isUnderline =
-    underlineVal !== ""
-      ? underlineVal !== "none"
-      : Boolean(canonicalToken?.underline);
+  const underlineVal =
+    resolvedWordValue(
+      isGenericBodyStyle ? paragraphRunProperties : specificRunProperties,
+      "u"
+    ) || resolvedWordValue(paragraphRunProperties, "u");
+  const isUnderline = underlineVal !== "" && underlineVal !== "none";
   styles.push(`text-decoration:${isUnderline ? "underline" : "none"}`);
 
   const resolvedColor =
-    resolveWordColor(paragraphRunProperties, wordStyles) ||
-    (canonicalToken?.color && canonicalToken.color !== "primary"
-      ? canonicalToken.color
-      : undefined);
+    resolveWordColor(
+      isGenericBodyStyle ? paragraphRunProperties : specificRunProperties,
+      wordStyles
+    ) || resolveWordColor(paragraphRunProperties, wordStyles);
   if (resolvedColor) {
     styles.push(`color:${resolvedColor}`);
   }
@@ -1574,7 +1561,7 @@ function wordParagraphStyle(
     start: "left",
     end: "right",
   };
-  const resolvedAlign = alignments[alignment] || canonicalToken?.alignment || canonicalToken?.align;
+  const resolvedAlign = alignments[alignment];
   if (resolvedAlign) {
     styles.push(`text-align:${resolvedAlign}`);
   }
@@ -1590,22 +1577,14 @@ function wordParagraphStyle(
 
   if (leftIndent !== null && Number.isFinite(Number(leftIndent))) {
     styles.push(`margin-left:${Number(leftIndent) / 20}pt`);
-  } else if (canonicalToken?.leftIndent) {
-    styles.push(`margin-left:${canonicalToken.leftIndent}pt`);
   }
   if (rightIndent !== null && Number.isFinite(Number(rightIndent))) {
     styles.push(`margin-right:${Number(rightIndent) / 20}pt`);
-  } else if (canonicalToken?.rightIndent) {
-    styles.push(`margin-right:${canonicalToken.rightIndent}pt`);
   }
   if (firstLineIndent !== null && Number.isFinite(Number(firstLineIndent))) {
     styles.push(`text-indent:${Number(firstLineIndent) / 20}pt`);
   } else if (hangingIndent !== null && Number.isFinite(Number(hangingIndent))) {
     styles.push(`text-indent:-${Number(hangingIndent) / 20}pt`);
-  } else if (canonicalToken?.specialIndent === "firstLine" && canonicalToken.specialIndentBy) {
-    styles.push(`text-indent:${canonicalToken.specialIndentBy}pt`);
-  } else if (canonicalToken?.specialIndent === "hanging" && canonicalToken.specialIndentBy) {
-    styles.push(`text-indent:-${canonicalToken.specialIndentBy}pt`);
   }
 
   const beforeSpacing = resolvedWordAttribute(properties, "spacing", "before");
@@ -1615,16 +1594,12 @@ function wordParagraphStyle(
 
   if (beforeSpacing !== null && Number.isFinite(Number(beforeSpacing))) {
     styles.push(`margin-top:${Number(beforeSpacing) / 20}pt`);
-  } else if (canonicalToken?.spaceBefore !== undefined) {
-    styles.push(`margin-top:${canonicalToken.spaceBefore}pt`);
   } else {
     styles.push("margin-top:0pt");
   }
 
   if (afterSpacing !== null && Number.isFinite(Number(afterSpacing))) {
     styles.push(`margin-bottom:${Number(afterSpacing) / 20}pt`);
-  } else if (canonicalToken?.spaceAfter !== undefined) {
-    styles.push(`margin-bottom:${canonicalToken.spaceAfter}pt`);
   } else {
     styles.push("margin-bottom:0pt");
   }
@@ -1636,8 +1611,6 @@ function wordParagraphStyle(
         ? `${line / 20}pt`
         : `${Number((line / 240).toFixed(3))}`;
     styles.push(`line-height:${lineHeight}`);
-  } else if (canonicalToken?.lineHeight) {
-    styles.push(`line-height:${canonicalToken.lineHeight}`);
   }
 
   const pShd = resolvedWordAttribute(properties, "shd", "fill");
@@ -1734,6 +1707,12 @@ async function renderWordParagraph(
   const numberId = wordValue(numPr, "numId");
   const listFormat = numberId ? listFormats.get(numberId) : undefined;
 
+  const hasWordHeadingAutoNumber =
+    paragraphStyle.headingLevel !== null &&
+    Boolean(numberId) &&
+    numberId !== "0" &&
+    listFormat === "number";
+
   if (paragraphStyle.headingLevel === null) {
     if (listFormat === "bullet") {
       return `${prefix}<ul><li>${content || "<br/>"}</li></ul>${sectionBreak && sectionBreakType !== "continuous" ? '<div data-page-break="true"></div>' : ""}`;
@@ -1743,7 +1722,7 @@ async function renderWordParagraph(
       listCounters.set(numberId!, listStart);
       return `${prefix}<ol start="${listStart}"><li>${content || "<br/>"}</li></ol>${sectionBreak && sectionBreakType !== "continuous" ? '<div data-page-break="true"></div>' : ""}`;
     }
-  } else {
+  } else if (hasWordHeadingAutoNumber) {
     const lvl = paragraphStyle.headingLevel;
     wordStyles.headingCounters[lvl - 1]++;
     for (let idx = lvl; idx < 9; idx++) wordStyles.headingCounters[idx] = 0;
@@ -1764,6 +1743,9 @@ async function renderWordParagraph(
   }
   if (paragraphStyle.headingLevel !== null && paragraphStyle.headingLevel >= 7) {
     attrs.push(`data-heading-level="${paragraphStyle.headingLevel}"`);
+  }
+  if (paragraphStyle.headingLevel !== null && !hasWordHeadingAutoNumber) {
+    attrs.push('data-heading-numbering="none"');
   }
   if (wordStyles.isFootnoteContext) {
     attrs.push('data-footnote="true"');
@@ -2212,7 +2194,7 @@ function sanitizeImportedHtml(html: string): string {
     "data-table", "data-table-layout", "data-active-table", "border", "cellpadding", "cellspacing",
     "valign", "align",
     "data-style", "data-style-name", "data-docx-style-id", "data-docx-style-name",
-    "data-heading-level", "data-heading", "data-footnote", "role", "aria-level",
+    "data-heading-level", "data-heading", "data-heading-numbering", "data-footnote", "role", "aria-level",
     "data-wrap-mode", "data-wrap-align", "data-picture-figure", "data-picture-id",
     "data-picture-selected", "data-picture-config", "contenteditable"
   ]);

@@ -122,6 +122,15 @@ export const DEFAULT_STYLES: StyleToken[] = [
   },
 
   {
+    name: "Document",
+    family: "Calibri",
+    size: 11,
+    weight: 400,
+    alignment: "left",
+    lineHeight: 1.5,
+  },
+
+  {
     name: "Document Text",
     family: "Calibri",
     size: 11,
