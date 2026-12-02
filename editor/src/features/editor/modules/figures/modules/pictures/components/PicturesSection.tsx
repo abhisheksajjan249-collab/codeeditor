@@ -18,9 +18,46 @@ import { usePictureEvents } from '../hooks';
 export type { PictureInsertMode };
 
 export const PicturesSection: React.FC = () => {
-  const { insertHTML } = useEditor();
+  const { insertHTML, getEditorSelection, restoreEditorSelection } = useEditor();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const savedRangeRef = useRef<Range | null>(null);
   const [selectedMode, setSelectedMode] = useState<PictureInsertMode>("withTitle");
+
+  const captureSelection = useCallback(() => {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0) {
+      const anc = sel.getRangeAt(0).commonAncestorContainer;
+      const el = anc.nodeType === Node.ELEMENT_NODE ? (anc as HTMLElement) : anc.parentElement;
+      if (el?.closest('[data-editor-page][contenteditable="true"]')) {
+        try {
+          savedRangeRef.current = sel.getRangeAt(0).cloneRange();
+          return;
+        } catch {
+          // ignore
+        }
+      }
+    }
+    savedRangeRef.current = getEditorSelection?.() || null;
+  }, [getEditorSelection]);
+
+  const restoreCapturedSelection = useCallback(() => {
+    if (savedRangeRef.current) {
+      try {
+        const container = savedRangeRef.current.startContainer;
+        if (document.contains(container)) {
+          const sel = window.getSelection();
+          if (sel) {
+            sel.removeAllRanges();
+            sel.addRange(savedRangeRef.current);
+            return;
+          }
+        }
+      } catch {
+        // fallback below
+      }
+    }
+    restoreEditorSelection?.();
+  }, [restoreEditorSelection]);
 
   useEffect(() => {
     (window as unknown as { __hasPicturesSection?: boolean }).__hasPicturesSection = true;
@@ -48,6 +85,8 @@ export const PicturesSection: React.FC = () => {
   const handleInsertPictureEvent = useCallback((detail: PictureInsertEventDetail) => {
     const { src, name, mode, caption } = detail;
 
+    restoreCapturedSelection();
+
     if (mode === "titleOnly") {
       const html = generateTitleOnlyHTML(caption || name);
       insertHTML(html);
@@ -64,7 +103,7 @@ export const PicturesSection: React.FC = () => {
     });
 
     insertHTML(html);
-  }, [insertHTML]);
+  }, [insertHTML, restoreCapturedSelection]);
 
   usePictureEvents(handleInsertPictureEvent);
 
@@ -128,6 +167,7 @@ export const PicturesSection: React.FC = () => {
         <DropdownMenu>
           <DropdownMenuTrigger render={<button
               type="button"
+              onPointerDown={captureSelection}
               className="flex items-center gap-1.5 rounded-lg bg-button-primary px-3 py-1.5 text-xs font-semibold text-button-primary-foreground shadow-xs transition-all hover:bg-button-primary-hover active:bg-button-primary-active focus:outline-none cursor-pointer"
             >
               <span>Insert</span>

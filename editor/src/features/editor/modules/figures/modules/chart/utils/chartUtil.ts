@@ -5,6 +5,12 @@ import {
   DEFAULT_SERIES,
   COLOR_SCHEMES,
 } from '../constants/chart.constants';
+import {
+  clampFigureDimensions,
+  clampFigureOffset,
+  getPageContentMetrics,
+  getWorkspaceScale as sharedGetWorkspaceScale,
+} from '@/features/editor/modules/figures/utils/figurePositioning';
 
 export function getDefaultChartCaption(chartType: ChartType): string {
   const chartOption = CHART_TYPES.find((c) => c.type === chartType);
@@ -82,14 +88,7 @@ export function createDefaultChartModel(chartType: ChartType): ChartModel {
  * Calculates workspace scale factor dynamically for element (handles 80%-120% zoom).
  */
 export function getWorkspaceScale(element: HTMLElement): number {
-  const pageSection = element.closest('section[data-page-id]') as HTMLElement | null;
-  if (!pageSection) return 1;
-  const rect = pageSection.getBoundingClientRect();
-  const offsetWidth = pageSection.offsetWidth;
-  if (offsetWidth > 0 && rect.width > 0) {
-    return rect.width / offsetWidth;
-  }
-  return 1;
+  return sharedGetWorkspaceScale(element);
 }
 
 export const MIN_WRAP_TEXT_WIDTH = 180;
@@ -357,8 +356,8 @@ export function getChartFigureStyleProperties(chart: ChartModel, containerWidth:
     topVal = `${posY}px`;
     transformVal = 'none';
     zIndexVal = '0';
-    heightVal = '0px';
-    marginVal = '0 auto';
+    heightVal = 'auto';
+    marginVal = positionMode === 'fixPosition' ? '0' : '8px auto';
     overflowVal = 'visible';
   } else if (wrapMode === 'inFront') {
     display = 'block';
@@ -369,8 +368,8 @@ export function getChartFigureStyleProperties(chart: ChartModel, containerWidth:
     topVal = `${posY}px`;
     transformVal = 'none';
     zIndexVal = '25';
-    heightVal = '0px';
-    marginVal = '0 auto';
+    heightVal = 'auto';
+    marginVal = positionMode === 'fixPosition' ? '0' : '8px auto';
     overflowVal = 'visible';
   }
 
@@ -393,9 +392,43 @@ export function getChartFigureStyleProperties(chart: ChartModel, containerWidth:
 }
 
 export function applyChartFigureStyles(figEl: HTMLElement, chart: ChartModel): void {
-  const width = chart.width || 560;
+  const metrics = getPageContentMetrics(figEl);
+  const containerWidth = metrics ? metrics.contentWidth : figEl.parentElement?.clientWidth || 624;
+  const clampedDims = clampFigureDimensions(
+    figEl,
+    chart.width || 560,
+    chart.height || 340,
+    {
+      minWidth: 240,
+      minHeight: 160,
+      maxWidth: containerWidth,
+    }
+  );
+  const width = clampedDims.width;
+  const height = clampedDims.height;
   const wrapMode = chart.wrapMode || 'inline';
-  const containerWidth = figEl.parentElement?.clientWidth || 624;
+  const isAbsolute = wrapMode !== 'inline' && chart.positionMode === 'fixPosition';
+  const currentLeft = parseFloat(figEl.style.left) || 0;
+  const currentTop = parseFloat(figEl.style.top) || 0;
+  const clampedPos = clampFigureOffset(
+    figEl,
+    chart.position?.x || 0,
+    chart.position?.y || 0,
+    width,
+    height,
+    {
+      isAbsolute,
+      currentLeft: isAbsolute ? 0 : currentLeft,
+      currentTop: isAbsolute ? 0 : currentTop,
+    }
+  );
+
+  const normalizedChart: ChartModel = {
+    ...chart,
+    width,
+    height,
+    position: clampedPos,
+  };
 
   figEl.style.width = `${width}px`;
   figEl.style.maxWidth = '100%';
@@ -403,7 +436,7 @@ export function applyChartFigureStyles(figEl: HTMLElement, chart: ChartModel): v
   figEl.style.userSelect = 'none';
   figEl.setAttribute('data-chart-wrap', wrapMode);
 
-  const styles = getChartFigureStyleProperties(chart, containerWidth);
+  const styles = getChartFigureStyleProperties(normalizedChart, containerWidth);
   figEl.style.display = styles.display;
   figEl.style.float = styles.float;
   figEl.style.clear = styles.clear;

@@ -73,8 +73,8 @@ export function createDefaultSmartArtModel(
     colorScheme: SMARTART_COLOR_SCHEMES[0].id, // 'colorful'
     style: 'flat',
     direction: 'ltr',
-    width: 640,
-    height: 360,
+    width: 600,
+    height: 340,
     alignment: 'center',
     caption: getDefaultSmartArtCaption(layout.id),
     createdAt: now,
@@ -109,7 +109,7 @@ export function generateSmartArtHTML(smartArt: SmartArtModel): string {
       : 'margin-left: auto; margin-right: auto; text-align: center;';
 
   return `
-<figure id="${smartArt.id}" class="editor-figure editor-smartart-figure" data-smartart-figure="true" data-smartart-id="${smartArt.id}" data-smartart-category="${smartArt.category}" data-smartart-layout="${currentLayoutId}" data-smartart-config="${encodedConfig}" contenteditable="false" oncontextmenu="event.preventDefault();" style="${alignStyle} width: ${smartArt.width}px; max-width: 100%; margin-top: 14px; margin-bottom: 14px; display: block; user-select: none;">
+<figure id="${smartArt.id}" class="editor-figure editor-smartart-figure" data-smartart-figure="true" data-smartart-id="${smartArt.id}" data-smartart-category="${smartArt.category}" data-smartart-layout="${currentLayoutId}" data-smartart-config="${encodedConfig}" contenteditable="false" oncontextmenu="event.preventDefault();" style="${alignStyle} width: ${smartArt.width}px; max-width: 100%; box-sizing: border-box; position: relative; margin-top: 14px; margin-bottom: 14px; display: block; user-select: none;">
   <div class="editor-smartart-mount" data-smartart-mount-id="${smartArt.id}" style="width: 100%; position: relative;"></div>
   <figcaption data-smartart-caption="true" style="margin-top: 6px; font-size: 10.5pt; font-weight: 600; color: #475569; text-align: center; font-family: Calibri, 'Segoe UI', Arial, sans-serif; outline: none; border-bottom: 1px dashed transparent; cursor: pointer; min-height: 1.2em; user-select: text;">${effectiveCaption}</figcaption>
 </figure>

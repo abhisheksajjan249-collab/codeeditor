@@ -8,7 +8,7 @@
  * --------------------------------------------------------
  */
 
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import {
   AlignLeft,
   AlignCenter,
@@ -18,12 +18,21 @@ import {
   Type,
   Trash2,
   PlusCircle,
+  WrapText,
 } from 'lucide-react';
 import type { FigureModel, FigureAlignment } from '../types';
+import { ImageWrapPopover } from './ImageWrapPopover';
+import {
+  DEFAULT_IMAGE_WRAP_MODE,
+  IMAGE_WRAP_MODE_LABELS,
+  type ImageWrapAlignment,
+  type ImageWrapMode,
+} from '../utils/imageWrap';
 
 interface FigureToolbarProps {
   figure: FigureModel;
   onAlignChange: (align: FigureAlignment) => void;
+  onWrapModeChange?: (wrapMode: ImageWrapMode) => void;
   onResize: (newWidth: number) => void;
   onEditCaption: () => void;
   onInsertIntoDoc?: () => void;
@@ -33,11 +42,27 @@ interface FigureToolbarProps {
 export const FigureToolbar: React.FC<FigureToolbarProps> = ({
   figure,
   onAlignChange,
+  onWrapModeChange,
   onResize,
   onEditCaption,
   onInsertIntoDoc,
   onDelete,
 }) => {
+  const [wrapOpen, setWrapOpen] = useState(false);
+  const wrapBtnRef = useRef<HTMLButtonElement>(null);
+
+  const activeWrap: ImageWrapMode =
+    figure.wrapMode ||
+    (figure.alignment === 'wrap'
+      ? 'square'
+      : figure.alignment === 'inline'
+        ? 'inline'
+        : DEFAULT_IMAGE_WRAP_MODE);
+  const activeAlign: ImageWrapAlignment =
+    figure.alignment === 'right' || figure.alignment === 'center' || figure.alignment === 'left'
+      ? figure.alignment
+      : 'left';
+
   return (
     <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-secondary bg-card/95 p-1.5 shadow-lg backdrop-blur-md dark:border-muted dark:bg-[#111D29]/95">
       {/* Alignment Group */}
@@ -114,6 +139,38 @@ export const FigureToolbar: React.FC<FigureToolbarProps> = ({
         <Type className="h-3.5 w-3.5" />
         <span>Caption</span>
       </button>
+
+      {/* Wrap Text Dropdown */}
+      {onWrapModeChange && (
+        <>
+          <button
+            ref={wrapBtnRef}
+            type="button"
+            onClick={() => setWrapOpen((p) => !p)}
+            title={`Wrap Text: ${IMAGE_WRAP_MODE_LABELS[activeWrap]}`}
+            className={`flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition ${
+              wrapOpen
+                ? 'bg-primary/10 text-primary'
+                : 'text-secondary-foreground hover:bg-muted dark:text-muted-foreground dark:hover:bg-muted'
+            }`}
+          >
+            <WrapText className="h-3.5 w-3.5" />
+            <span>{IMAGE_WRAP_MODE_LABELS[activeWrap]}</span>
+          </button>
+          <ImageWrapPopover
+            isOpen={wrapOpen}
+            wrapMode={activeWrap}
+            alignment={activeAlign}
+            anchorRef={wrapBtnRef}
+            onSelectWrap={(mode) => {
+              onWrapModeChange(mode);
+              setWrapOpen(false);
+            }}
+            onSelectAlignment={(align) => onAlignChange(align)}
+            onClose={() => setWrapOpen(false)}
+          />
+        </>
+      )}
 
       {/* Quick Insert into Document */}
       {onInsertIntoDoc && (

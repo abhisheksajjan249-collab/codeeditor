@@ -4,6 +4,16 @@ import type { ChartModel } from '@/features/editor/modules/figures/modules/chart
 import { useChartContext } from '@/features/editor/modules/figures/modules/chart/context';
 import { applyChartFigureStyles, getDefaultChartCaption } from '@/features/editor/modules/figures/modules/chart/utils';
 import { DocumentChartRenderer } from './DocumentChartRenderer';
+import {
+  FIGURE_DELETE_EVENT,
+  FIGURE_FOCUS_EVENT,
+  FIGURE_SELECTION_EVENT,
+  deleteFigureElements,
+  ensureFigureFocusable,
+  isFigureSelected,
+  selectFigureElement,
+} from '@/features/editor/modules/figures/utils/figureSelection';
+import { triggerWorkspaceReflow } from '@/features/editor/modules/figures/utils/figurePositioning';
 
 interface ChartMountInfo {
   id: string;
@@ -15,9 +25,11 @@ interface ChartMountInfo {
 
 export const ChartHydration: React.FC = () => {
   const [mounts, setMounts] = useState<ChartMountInfo[]>([]);
-  const { setActiveChart, registerSyncHandler } = useChartContext();
+  const { activeChartId, setActiveChart, setIsSpreadsheetOpen, registerSyncHandler } = useChartContext();
   const mountsRef = useRef<ChartMountInfo[]>([]);
   mountsRef.current = mounts;
+  const activeChartIdRef = useRef<string | null>(activeChartId);
+  activeChartIdRef.current = activeChartId;
 
   const scanDocumentForCharts = useCallback(() => {
     const foundFigureEls = Array.from(
@@ -35,6 +47,7 @@ export const ChartHydration: React.FC = () => {
       const rawConfig = figEl.getAttribute('data-chart-config');
 
       if (chartId && mountEl && rawConfig) {
+        ensureFigureFocusable(figEl);
         try {
           const existing = mountsRef.current.find(
             (m) => m.id === chartId && m.mountEl === mountEl
@@ -285,7 +298,15 @@ export const ChartHydration: React.FC = () => {
       }
       return newMounts;
     });
-  }, [setActiveChart]);
+
+    if (
+      activeChartIdRef.current &&
+      !newMounts.some((m) => m.id === activeChartIdRef.current)
+    ) {
+      setActiveChart(null);
+      setIsSpreadsheetOpen(false);
+    }
+  }, [setActiveChart, setIsSpreadsheetOpen]);
 
   // Sync handler to update DOM attributes when changed from ribbon or context
   const handleSyncFromContext = useCallback(
@@ -295,10 +316,12 @@ export const ChartHydration: React.FC = () => {
 
       if (updated === null) {
         // Deleted
-        const editable = mount.figureEl.closest('[contenteditable="true"]');
-        mount.figureEl.remove();
-        if (editable) {
-          editable.dispatchEvent(new Event('input', { bubbles: true }));
+        if (activeChartIdRef.current === chartId) {
+          setActiveChart(null);
+          setIsSpreadsheetOpen(false);
+        }
+        if (mount.figureEl.isConnected) {
+          deleteFigureElements([mount.figureEl]);
         }
         scanDocumentForCharts();
         return;
@@ -339,9 +362,17 @@ export const ChartHydration: React.FC = () => {
       setMounts((prev) =>
         prev.map((m) => (m.id === chartId ? { ...m, chart: updated } : m))
       );
+      triggerWorkspaceReflow(mount.figureEl);
     },
     [scanDocumentForCharts, setActiveChart]
   );
+
+  useEffect(() => {
+    const firstFig = mountsRef.current[0]?.figureEl;
+    if (firstFig) {
+      triggerWorkspaceReflow(firstFig);
+    }
+  }, [mounts.length]);
 
   useEffect(() => {
     const unregister = registerSyncHandler(handleSyncFromContext);
@@ -362,31 +393,43 @@ export const ChartHydration: React.FC = () => {
       attributeFilter: ['data-chart-config', 'class'],
     });
 
-    // Deselect chart when clicking on standard text or blank workspace area
-    const handleGlobalClick = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        !target.closest('.editor-chart-figure') &&
-        !target.closest('.chart-editing-workspace') &&
-        !target.closest('[role="dialog"]') &&
-        !target.closest('[data-slot="dropdown-menu-content"]') &&
-        !target.closest('[data-slot="popover-content"]') &&
-        !target.closest('[role="menu"]') &&
-        !target.closest('[role="listbox"]') &&
-        !target.closest('.border-b') // ribbon area
-      ) {
+    const handleSelectionChange = () => {
+      const currentId = activeChartIdRef.current;
+      if (!currentId) return;
+      const mount = mountsRef.current.find((m) => m.id === currentId);
+      if (!mount || !mount.figureEl.isConnected || !isFigureSelected(mount.figureEl)) {
         setActiveChart(null);
+        setIsSpreadsheetOpen(false);
       }
     };
 
-    document.addEventListener('pointerdown', handleGlobalClick);
+    const handleFigureFocus = (e: Event) => {
+      const figEl = (e as CustomEvent<{ figureEl?: HTMLElement }>).detail?.figureEl;
+      if (!figEl) return;
+      const mount = mountsRef.current.find((m) => m.figureEl === figEl);
+      if (mount) {
+        if (!isFigureSelected(figEl)) {
+          selectFigureElement(figEl, { additive: false, focus: false });
+        }
+        setActiveChart(mount.chart);
+      }
+    };
+
+    const handleDeleted = () => {
+      scanDocumentForCharts();
+    };
+
+    window.addEventListener(FIGURE_SELECTION_EVENT, handleSelectionChange);
+    window.addEventListener(FIGURE_FOCUS_EVENT, handleFigureFocus);
+    window.addEventListener(FIGURE_DELETE_EVENT, handleDeleted);
 
     return () => {
       observer.disconnect();
-      document.removeEventListener('pointerdown', handleGlobalClick);
+      window.removeEventListener(FIGURE_SELECTION_EVENT, handleSelectionChange);
+      window.removeEventListener(FIGURE_FOCUS_EVENT, handleFigureFocus);
+      window.removeEventListener(FIGURE_DELETE_EVENT, handleDeleted);
     };
-  }, [scanDocumentForCharts, setActiveChart]);
+  }, [scanDocumentForCharts, setActiveChart, setIsSpreadsheetOpen]);
 
   const handleUpdateChart = (mount: ChartMountInfo, updated: ChartModel) => {
     handleSyncFromContext(mount.id, updated);

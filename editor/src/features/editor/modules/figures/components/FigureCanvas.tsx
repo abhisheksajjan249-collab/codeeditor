@@ -15,12 +15,14 @@ import { cn } from '@/lib/utils';
 interface FigureCanvasProps {
   figure: FigureModel;
   onSelect?: () => void;
+  onDelete?: () => void;
   isSelected?: boolean;
 }
 
 export const FigureCanvas: React.FC<FigureCanvasProps> = ({
   figure,
   onSelect,
+  onDelete,
   isSelected = false,
 }) => {
   const alignmentClass =
@@ -30,11 +32,31 @@ export const FigureCanvas: React.FC<FigureCanvasProps> = ({
       ? 'flex flex-col items-end text-right'
       : 'flex flex-col items-start text-left';
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!isSelected || !onDelete) return;
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+    if (e.key === 'Backspace' || e.key === 'Delete') {
+      e.preventDefault();
+      e.stopPropagation();
+      onDelete();
+    }
+  };
+
   return (
     <div
+      tabIndex={0}
       onClick={onSelect}
+      onKeyDown={handleKeyDown}
       className={cn(
-        'group relative my-4 w-full cursor-pointer rounded-xl p-4 transition-all duration-200',
+        'group relative my-4 w-full cursor-pointer rounded-xl p-4 transition-all duration-200 focus:outline-none',
         isSelected ? 'ring-2 ring-primary ring-offset-2 dark:ring-offset-secondary' : 'hover:bg-muted dark:hover:bg-muted/50',
         alignmentClass
       )}

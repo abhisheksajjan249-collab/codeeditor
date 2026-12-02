@@ -73,7 +73,7 @@ export function generateIconHTML(
   );
 
   return `
-<figure id="${id}" class="editor-figure editor-icon-figure" data-icon-figure="true" data-icon-id="${id}" data-icon-name="${iconName}" data-icon-config="${encodedConfig}" contenteditable="false" oncontextmenu="event.preventDefault();" style="${alignStyle} width: ${size}px; max-width: 100%; margin-top: 14px; margin-bottom: 14px; display: block; user-select: none;">
+<figure id="${id}" class="editor-figure editor-icon-figure" data-icon-figure="true" data-icon-id="${id}" data-icon-name="${iconName}" data-icon-config="${encodedConfig}" contenteditable="false" oncontextmenu="event.preventDefault();" style="${alignStyle} width: ${size}px; max-width: 100%; box-sizing: border-box; margin-top: 14px; margin-bottom: 14px; display: block; position: relative; user-select: none;">
   <div class="editor-icon-mount" data-icon-mount-id="${id}" style="width: 100%; min-height: ${size}px; display: flex; align-items: center; justify-content: center;"></div>
   ${caption ? `<figcaption style="margin-top: 6px; font-size: 10.5pt; font-weight: 600; color: #475569; text-align: center; font-family: Calibri, 'Segoe UI', Arial, sans-serif;">${caption}</figcaption>` : ""}
 </figure>

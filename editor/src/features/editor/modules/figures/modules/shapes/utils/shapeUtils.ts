@@ -51,7 +51,7 @@ export function generateShapeHTML(
   const encodedConfig = encodeURIComponent(JSON.stringify(config));
 
   return `
-<figure id="${id}" class="editor-figure editor-shape-figure" data-shape-figure="true" data-shape-id="${id}" data-shape-type="${shapeType}" data-shape-selected="true" data-shape-config="${encodedConfig}" contenteditable="false" oncontextmenu="event.preventDefault();" style="${alignStyle} width: ${width}px; max-width: 100%; margin-top: 14px; margin-bottom: 14px; display: inline-block; position: relative; user-select: none;">
+<figure id="${id}" class="editor-figure editor-shape-figure" data-shape-figure="true" data-shape-id="${id}" data-shape-type="${shapeType}" data-shape-selected="true" data-shape-config="${encodedConfig}" contenteditable="false" oncontextmenu="event.preventDefault();" style="${alignStyle} width: ${width}px; max-width: 100%; box-sizing: border-box; margin-top: 14px; margin-bottom: 14px; display: block; position: relative; user-select: none;">
   <div class="editor-shape-mount" data-shape-mount-id="${id}" style="width: 100%; min-height: ${height}px; display: flex; align-items: center; justify-content: center;"></div>
   ${caption ? `<figcaption style="margin-top: 6px; font-size: 10.5pt; font-weight: 600; color: #475569; text-align: center; font-family: Calibri, 'Segoe UI', Arial, sans-serif;">${caption}</figcaption>` : ""}
 </figure>

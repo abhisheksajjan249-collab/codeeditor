@@ -34,6 +34,8 @@ import {
   STANDARD_SYSTEM_FONTS,
 } from "../../../modules/document/api/fontapi";
 import { THEME_COLORS, HIGHLIGHT_COLORS } from "../../../modules/writing/constants/writing.constants";
+import { DEFAULT_STYLES } from "../../../modules/styles/constants/styles.constants";
+import { resolveActiveElementStyleName } from "../../../modules/styles/utils/docxStyleMapping";
 
 function LineSpacingIcon({ className = "h-4 w-4" }: { className?: string }) {
   return (
@@ -91,11 +93,13 @@ export default function HomeTab() {
     applyLineSpacing,
     applyBulletStyle,
     applyNumberingStyle,
+    applyStyleToken,
     restoreEditorSelection,
   } = useEditor();
 
   const [fontName, setFontName] = useState("Calibri");
   const [fontSize, setFontSize] = useState("11");
+  const [activeStyleName, setActiveStyleName] = useState("Document Text");
 
   const [fonts, setFonts] = useState<string[]>(FONTS);
   const [fontsLoading, setFontsLoading] = useState(false);
@@ -290,6 +294,11 @@ export default function HomeTab() {
         );
 
         if (!pageEl) return;
+
+        const detectedStyle = resolveActiveElementStyleName(range.startContainer, pageEl);
+        if (detectedStyle) {
+          setActiveStyleName(detectedStyle);
+        }
 
         if (range.collapsed) {
           // Cursor placed inside text or empty line
@@ -494,6 +503,22 @@ export default function HomeTab() {
 
   return (
     <div className="flex items-center gap-2 select-none text-secondary-foreground dark:text-muted-foreground">
+      {/* Document Style Selector */}
+      <RibbonSelect
+        width={136}
+        label={activeStyleName}
+        placeholder="Style"
+        title="Paragraph Style"
+        ariaLabel="Paragraph Style"
+        options={DEFAULT_STYLES.map((styleToken) => ({
+          label: styleToken.name,
+          onSelect: () => {
+            setActiveStyleName(styleToken.name);
+            applyStyleToken(styleToken);
+          },
+        }))}
+      />
+
       {/* Font Family - Editable Combobox */}
       <RibbonSelect
         editable

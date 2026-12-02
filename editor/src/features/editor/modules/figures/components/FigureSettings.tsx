@@ -10,6 +10,11 @@
 
 import React from 'react';
 import type { FigureModel, FigureFitMode, FigureAlignment } from '../types';
+import {
+  DEFAULT_IMAGE_WRAP_MODE,
+  IMAGE_WRAP_OPTIONS,
+  type ImageWrapMode,
+} from '../utils/imageWrap';
 
 interface FigureSettingsProps {
   figure: FigureModel;
@@ -20,11 +25,37 @@ export const FigureSettings: React.FC<FigureSettingsProps> = ({
   figure,
   onUpdate,
 }) => {
+  const activeWrap: ImageWrapMode =
+    figure.wrapMode ||
+    (figure.alignment === 'wrap'
+      ? 'square'
+      : figure.alignment === 'inline'
+        ? 'inline'
+        : DEFAULT_IMAGE_WRAP_MODE);
+
   return (
     <div className="space-y-4 rounded-xl border border-secondary bg-card p-4 dark:border-muted dark:bg-[#111D29]">
       <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
         Figure Appearance Settings
       </h4>
+
+      {/* Text Wrapping Mode */}
+      <div>
+        <label className="block text-xs font-medium text-secondary-foreground dark:text-muted-foreground">
+          Wrap Text
+        </label>
+        <select
+          value={activeWrap}
+          onChange={(e) => onUpdate({ wrapMode: e.target.value as ImageWrapMode })}
+          className="mt-1 w-full rounded-lg border border-secondary bg-muted p-2 text-xs outline-none focus:border-primary dark:border-secondary-foreground dark:bg-secondary dark:text-primary-foreground"
+        >
+          {IMAGE_WRAP_OPTIONS.map((opt) => (
+            <option key={opt.mode} value={opt.mode}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </div>
 
       {/* Alignment */}
       <div>

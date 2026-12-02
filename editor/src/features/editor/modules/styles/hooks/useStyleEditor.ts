@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import type { StyleToken } from "../types/styles.types";
-import { updateHeadingNumbers } from "../utils/headingNumbering";
+import { clearHeadingNumbering, updateHeadingNumbers } from "../utils/headingNumbering";
 
 export function useStyleEditor() {
   const selectAllInstances = useCallback((name: string) => {
@@ -52,8 +52,7 @@ export function useStyleEditor() {
         )
         .forEach((element) => {
           element.removeAttribute("style");
-          delete element.dataset.style;
-          delete element.dataset.styleName;
+          clearHeadingNumbering(element);
         });
 
       updateHeadingNumbers(editorRef.current);
@@ -68,6 +67,15 @@ export function useStyleEditor() {
           `[data-style="${CSS.escape(style.name)}"], [data-style-name="${CSS.escape(style.name)}"]`
         )
         .forEach((element) => {
+          element.querySelectorAll<HTMLElement>("span, font").forEach((inner) => {
+            if (inner.classList.contains("editor-heading-number") || inner.hasAttribute("data-generated")) {
+              return;
+            }
+            inner.style.fontSize = "";
+            inner.style.lineHeight = "";
+            if (inner.tagName === "FONT") inner.removeAttribute("size");
+            if (!(inner.getAttribute("style") || "").trim()) inner.removeAttribute("style");
+          });
           element.style.fontFamily = style.family;
           element.style.fontSize = `${style.size}pt`;
           element.style.fontWeight = String(style.weight);

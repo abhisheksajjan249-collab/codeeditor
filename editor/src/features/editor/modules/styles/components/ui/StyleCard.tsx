@@ -17,6 +17,8 @@ interface Props {
 
   open: boolean;
 
+  active?: boolean;
+
   hasOverrides: boolean;
 
   onApply: () => void;
@@ -39,6 +41,7 @@ interface Props {
 export function StyleCard({
   token,
   open,
+  active = false,
   hasOverrides,
   onApply,
   onToggle,
@@ -59,12 +62,11 @@ export function StyleCard({
           items-center
           rounded-lg
           border
-          border-border
           bg-card
           dark:bg-card
           transition
           hover:border-primary/40
-          ${open ? "border-primary" : ""}
+          ${active ? "border-primary ring-1 ring-primary/30 bg-primary/5 dark:bg-primary/10" : open ? "border-primary" : "border-border"}
         `}
       >
         <button
@@ -93,6 +95,11 @@ export function StyleCard({
           >
             {token.name}
           </div>
+          {active && (
+            <span className="mt-0.5 inline-block text-[10px] font-medium text-primary">
+              Active
+            </span>
+          )}
         </button>
 
         <div

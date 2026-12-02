@@ -115,6 +115,11 @@ export class NavigationOutlineService {
    * Determines heading level (1-6) based on HTML tag, style attribute, or numbering format.
    */
   public determineHeadingLevel(el: HTMLElement, text: string): number {
+    const explicitLevel = el.getAttribute('data-heading-level') || el.getAttribute('aria-level');
+    if (explicitLevel && /^[1-9]$/.test(explicitLevel.trim())) {
+      return parseInt(explicitLevel.trim(), 10);
+    }
+
     const tag = el.tagName.toLowerCase();
     if (tag === 'h1') return 1;
     if (tag === 'h2') return 2;
@@ -172,7 +177,7 @@ export class NavigationOutlineService {
       // 1. Explicit heading tags and styled elements
       const explicitCandidates = Array.from(
         root.querySelectorAll<HTMLElement>(
-          'h1, h2, h3, h4, h5, h6, [data-heading], [data-type="heading"], [data-style*="Heading"], [data-style*="heading"], [role="heading"], p.heading, p.h1, p.h2, p.h3'
+          'h1, h2, h3, h4, h5, h6, [data-heading-level], [data-heading], [data-type="heading"], [data-style*="Heading"], [data-style*="heading"], [role="heading"], p.heading, p.h1, p.h2, p.h3'
         )
       );
 
@@ -200,6 +205,7 @@ export class NavigationOutlineService {
 
         const isExplicit =
           /^H[1-6]$/i.test(el.tagName) ||
+          el.hasAttribute('data-heading-level') ||
           el.hasAttribute('data-heading') ||
           (el.getAttribute('data-style') || '').toLowerCase().includes('heading');
 

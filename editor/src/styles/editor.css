@@ -205,6 +205,24 @@ ul[data-custom-bullet] > li::before {
   color: #f1f5f9 !important;
 }
 
+/* Editable Page Layering & Inline/Wrapped Image Behavior */
+[data-editor-page] {
+  isolation: isolate;
+}
+
+[data-editor-page] figure.editor-picture-figure[data-wrap-mode="inline"] {
+  display: inline-block;
+  vertical-align: bottom;
+}
+
+[data-editor-page] figure.editor-picture-figure[data-wrap-mode="behind"] {
+  z-index: -1;
+}
+
+[data-editor-page] figure.editor-picture-figure[data-wrap-mode="inFront"] {
+  z-index: 25;
+}
+
 /* Hide the selection highlight right after a font color is applied.
    The selection still exists, it is just not painted. */
 :root[data-hide-selection="true"] *::selection {

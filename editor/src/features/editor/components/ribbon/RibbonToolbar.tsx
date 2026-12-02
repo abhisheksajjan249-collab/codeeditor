@@ -61,6 +61,7 @@ export default function RibbonToolbar() {
 
   return (
     <div
+      data-ribbon="true"
       className="
         border-b
         border-[#E0E7EF]

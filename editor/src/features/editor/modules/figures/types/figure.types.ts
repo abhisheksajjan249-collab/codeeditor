@@ -8,6 +8,8 @@
  * --------------------------------------------------------
  */
 
+import type { ImageWrapMode } from '../utils/imageWrap';
+
 export type FigureAlignment = 'left' | 'center' | 'right' | 'inline' | 'wrap';
 export type FigureFitMode = 'contain' | 'cover' | 'fill' | 'none';
 
@@ -20,6 +22,7 @@ export interface FigureModel {
   width: number; // in pixels or percentage
   height?: number;
   alignment: FigureAlignment;
+  wrapMode?: ImageWrapMode;
   fitMode: FigureFitMode;
   aspectRatioLock: boolean;
   borderWidth: number;
@@ -63,6 +66,7 @@ export interface CreateFigurePayload {
   width?: number;
   height?: number;
   alignment?: FigureAlignment;
+  wrapMode?: ImageWrapMode;
   fitMode?: FigureFitMode;
   category?: string;
   tags?: string[];
@@ -77,6 +81,7 @@ export interface UpdateFigurePayload {
   width?: number;
   height?: number;
   alignment?: FigureAlignment;
+  wrapMode?: ImageWrapMode;
   fitMode?: FigureFitMode;
   aspectRatioLock?: boolean;
   borderWidth?: number;

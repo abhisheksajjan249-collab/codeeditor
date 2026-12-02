@@ -10,9 +10,27 @@ import React, {
 import type { ReactNode, RefObject } from "react";
 
 import type { StyleToken } from "@/features/editor/modules/styles/types/styles.types";
-import { updateHeadingNumbers } from "../modules/styles/utils/headingNumbering";
+import {
+  getBlockText,
+  getHeadingContentRange,
+  getHeadingEditableStartPoint,
+  getHeadingLevel,
+  isHeadingNumberNode,
+  updateHeadingNumbers,
+} from "../modules/styles/utils/headingNumbering";
 import { useDocumentModel, type PageModel } from "../store/documentModel";
 import { loadGoogleFont } from "../modules/document/api/fontapi";
+import {
+  clearAllFigureSelections,
+  getFiguresInSelectionRange,
+  getSelectedFigureElements,
+  isTextEditingElement,
+  rangeHasTextOutsideFigures,
+} from "../modules/figures/utils/figureSelection";
+import {
+  triggerWorkspaceReflow,
+  unwrapNestedFiguresInPage,
+} from "../modules/figures/utils/figurePositioning";
 
 interface SavedSelectionData {
   range: Range;
@@ -49,13 +67,26 @@ function getTextPointAtOffset(root: HTMLElement, targetOffset: number): { node: 
     const textNode = node as Text;
     const length = textNode.data.length;
     if (safeOffset <= currentOffset + length) {
+      if (isHeadingNumberNode(textNode)) {
+        // Never trap caret inside contenteditable="false" heading number spans
+        let nextNode: Node | null;
+        while ((nextNode = walker.nextNode())) {
+          if (!isHeadingNumberNode(nextNode)) {
+            return { node: nextNode as Text, offset: 0 };
+          }
+        }
+      }
       return { node: textNode, offset: Math.max(0, Math.min(safeOffset - currentOffset, length)) };
     }
     currentOffset += length;
   }
   let lastText: Text | null = null;
   const endWalker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  while ((node = endWalker.nextNode())) lastText = node as Text;
+  while ((node = endWalker.nextNode())) {
+    if (!isHeadingNumberNode(node)) {
+      lastText = node as Text;
+    }
+  }
   return lastText ? { node: lastText, offset: lastText.data.length } : null;
 }
 
@@ -89,6 +120,55 @@ function saveSelectionData(
     startTextOffset: startOffset !== null ? startOffset : undefined,
     endTextOffset: endOffset !== null ? endOffset : undefined,
   };
+}
+
+function hasLiveEditableSelection(sel: Selection | null): boolean {
+  if (!sel || sel.rangeCount === 0) return false;
+  const r = sel.getRangeAt(0);
+  const anc = r.startContainer.nodeType === Node.ELEMENT_NODE
+    ? (r.startContainer as HTMLElement)
+    : r.startContainer.parentElement;
+  if (!anc || anc.closest('[data-editor-ui="true"]')) return false;
+  return Boolean(
+    anc.closest('[contenteditable="true"][data-page-id]') ||
+    anc.closest('[contenteditable="true"][data-hf-type]')
+  );
+}
+
+function clearInlineFontSizeOverrides(block: HTMLElement): void {
+  const candidates = Array.from(
+    block.querySelectorAll<HTMLElement>("span, font")
+  );
+  candidates.forEach((el) => {
+    if (
+      el.classList.contains("editor-heading-number") ||
+      el.hasAttribute("data-generated") ||
+      el.closest('[data-editor-ui="true"]') ||
+      el.closest(".editor-figure")
+    ) {
+      return;
+    }
+    el.style.fontSize = "";
+    el.style.lineHeight = "";
+    if (el.tagName === "FONT") {
+      el.removeAttribute("size");
+    }
+    const remainingStyle = (el.getAttribute("style") || "").trim();
+    if (!remainingStyle) {
+      el.removeAttribute("style");
+    }
+    if (el.hasAttribute("class") && !(el.getAttribute("class") || "").trim()) {
+      el.removeAttribute("class");
+    }
+    // Unwrap redundant span/font wrappers that no longer carry any attributes
+    if (el.attributes.length === 0 && el.parentNode) {
+      const parent = el.parentNode;
+      while (el.firstChild) {
+        parent.insertBefore(el.firstChild, el);
+      }
+      parent.removeChild(el);
+    }
+  });
 }
 
 function getPagesInSelection(
@@ -943,7 +1023,9 @@ export function EditorProvider({
   );
 
   const applyFontSize = useCallback((size: string | number) => {
-    restoreEditorSelection();
+    if (!hasLiveEditableSelection(window.getSelection())) {
+      restoreEditorSelection();
+    }
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0) return;
     const fullRange = sel.getRangeAt(0);
@@ -1585,16 +1667,23 @@ export function EditorProvider({
     [restoreEditorSelection, editorRef, docModel, recordSnapshot]
   );
 
-  const applyStyleToken = useCallback((token: StyleToken) => {
-    restoreEditorSelection();
+  const applyStyleToken = useCallback((rawToken: StyleToken) => {
+    if (!hasLiveEditableSelection(window.getSelection())) {
+      restoreEditorSelection();
+    }
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0) return;
     const range = sel.getRangeAt(0);
+
+    const override = docModel?.model.styleOverrides?.[rawToken.name];
+    const token: StyleToken = override ? { ...rawToken, ...override } : rawToken;
 
     const anc = range.commonAncestorContainer;
     const parentEl = anc.nodeType === Node.ELEMENT_NODE ? (anc as HTMLElement) : anc.parentElement;
     const pageEl = parentEl?.closest<HTMLElement>('[contenteditable="true"][data-page-id]') || editorRef.current;
     if (!pageEl) return;
+
+    const wasCollapsed = range.collapsed;
 
     const lowerName = token.name.toLowerCase();
     const blockTag =
@@ -1607,78 +1696,462 @@ export function EditorProvider({
                   lowerName.includes("quote") ? "<blockquote>" :
                     lowerName === "title" || lowerName === "heading" ? "<h1>" :
                       "<p>";
+    const targetTag = blockTag.replace(/[<>]/g, "").toLowerCase();
 
-    document.execCommand("formatBlock", false, blockTag);
+    const blockSelector = "h1, h2, h3, h4, h5, h6, p, blockquote, div";
+    const collectCandidateBlocks = () =>
+      Array.from(pageEl.querySelectorAll<HTMLElement>(blockSelector)).filter((el) => {
+        if (el.closest('[data-editor-ui="true"]') || el.closest("figcaption") || el.closest(".editor-figure")) {
+          return false;
+        }
+        if (el === pageEl || el.hasAttribute("data-editor-page")) return false;
+        if (el.tagName === "DIV") {
+          return !el.querySelector("h1, h2, h3, h4, h5, h6, p, blockquote");
+        }
+        return true;
+      });
 
-    const selNow = window.getSelection();
-    let targetBlock: HTMLElement | null = null;
-    if (selNow && selNow.rangeCount > 0) {
-      const r = selNow.getRangeAt(0);
-      const node = r.commonAncestorContainer;
-      const elem = node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement;
-      targetBlock = elem?.closest<HTMLElement>("h1, h2, h3, h4, h5, h6, p, blockquote, div") || null;
+    let candidates = collectCandidateBlocks();
+    let matchedBlocks: HTMLElement[] = [];
+    if (!range.collapsed) {
+      for (const block of candidates) {
+        try {
+          if (range.intersectsNode(block)) {
+            matchedBlocks.push(block);
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }
+    if (matchedBlocks.length === 0) {
+      const startAnc = range.startContainer.nodeType === Node.ELEMENT_NODE
+        ? (range.startContainer as HTMLElement)
+        : range.startContainer.parentElement;
+      const candidate = startAnc?.closest<HTMLElement>(blockSelector) || null;
+      if (candidate && pageEl.contains(candidate) && candidate !== pageEl && !candidate.hasAttribute("data-editor-page")) {
+        matchedBlocks.push(candidate);
+      }
     }
 
-    if (targetBlock) {
-      targetBlock.dataset.styleName = token.name;
-      targetBlock.dataset.style = token.name;
+    // Fallback only when cursor/selection is on bare text directly inside pageEl (no existing block wrapper)
+    if (matchedBlocks.length === 0) {
+      document.execCommand("formatBlock", false, blockTag);
+      candidates = collectCandidateBlocks();
+      const selAfterExec = window.getSelection();
+      if (selAfterExec && selAfterExec.rangeCount > 0) {
+        const r2 = selAfterExec.getRangeAt(0);
+        for (const block of candidates) {
+          try {
+            if (r2.intersectsNode(block)) {
+              matchedBlocks.push(block);
+            }
+          } catch {
+            // ignore
+          }
+        }
+        if (matchedBlocks.length === 0) {
+          const n2 = r2.commonAncestorContainer;
+          const el2 = n2.nodeType === Node.ELEMENT_NODE ? (n2 as HTMLElement) : n2.parentElement;
+          const c2 = el2?.closest<HTMLElement>("h1, h2, h3, h4, h5, h6, p, blockquote, div") || null;
+          if (c2 && c2 !== pageEl && !c2.hasAttribute("data-editor-page")) {
+            matchedBlocks.push(c2);
+          }
+        }
+      }
+    }
+
+    // Keep outermost blocks only if nested, and convert block tag directly in-place
+    // (avoiding document.execCommand("formatBlock") nesting/failing around contenteditable="false" heading numbers)
+    matchedBlocks = matchedBlocks.filter(
+      (blk) => !matchedBlocks.some((other) => other !== blk && other.contains(blk))
+    );
+
+    let origStartNode: Node = range.startContainer;
+    const origStartOffset: number = range.startOffset;
+
+    const touchedBlocks: HTMLElement[] = matchedBlocks.map((blk) => {
+      if (blk.tagName.toLowerCase() === targetTag || !blk.parentNode) {
+        return blk;
+      }
+      const replacement = document.createElement(targetTag);
+      Array.from(blk.attributes).forEach((attr) => {
+        replacement.setAttribute(attr.name, attr.value);
+      });
+      while (blk.firstChild) {
+        replacement.appendChild(blk.firstChild);
+      }
+      blk.parentNode.replaceChild(replacement, blk);
+      if (origStartNode === blk) {
+        origStartNode = replacement;
+      }
+      return replacement;
+    });
+
+    const selNow = window.getSelection();
+    const targetBlock: HTMLElement | null = touchedBlocks[0] || null;
+    const hLevel = getHeadingLevel(token.name);
+
+    touchedBlocks.forEach((blk) => {
+      // Unwrap any accidentally nested block tags from prior markup
+      blk.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6, p").forEach((nested) => {
+        if (nested.closest(".editor-figure") || nested.closest('[data-editor-ui="true"]')) return;
+        const p = nested.parentNode;
+        if (!p) return;
+        while (nested.firstChild) {
+          p.insertBefore(nested.firstChild, nested);
+        }
+        p.removeChild(nested);
+      });
+
+      // Remove stale inline font-size overrides so style font-size applies to all text and typing
+      clearInlineFontSizeOverrides(blk);
+
+      blk.dataset.styleName = token.name;
+      blk.dataset.style = token.name;
+      delete blk.dataset.docxStyleId;
+      delete blk.dataset.docxStyleName;
+      delete blk.dataset.footnote;
+
+      if (hLevel !== null && hLevel >= 7) {
+        blk.dataset.headingLevel = String(hLevel);
+      } else {
+        delete blk.dataset.headingLevel;
+      }
+
+      if (hLevel !== null && getBlockText(blk).trim().length === 0) {
+        blk.dataset.headingPending = "true";
+      } else {
+        delete blk.dataset.headingPending;
+      }
 
       const font = token.family || token.font;
       if (font) {
         loadGoogleFont(font);
-        targetBlock.style.fontFamily = `${font}, Calibri, sans-serif`;
+        blk.style.fontFamily = `${font}, Calibri, sans-serif`;
       }
       if (token.size) {
-        targetBlock.style.fontSize = `${token.size}pt`;
+        blk.style.fontSize = `${token.size}pt`;
       }
       if (token.weight !== undefined) {
-        targetBlock.style.fontWeight = String(token.weight);
+        blk.style.fontWeight = String(token.weight);
       }
-      if (token.italic !== undefined) {
-        targetBlock.style.fontStyle = token.italic ? "italic" : "normal";
-      }
-      if (token.underline !== undefined) {
-        targetBlock.style.textDecoration = token.underline ? "underline" : "none";
-      }
-      if (token.color) {
-        targetBlock.style.color = token.color === "primary" ? "#0078d4" : token.color;
-      }
+      blk.style.fontStyle = token.italic ? "italic" : "normal";
+      blk.style.textDecoration = token.underline ? "underline" : "none";
+      blk.style.color = token.color ? (token.color === "primary" ? "#0078d4" : token.color) : "";
+
       const align = token.alignment || token.align;
-      if (align) {
-        targetBlock.style.textAlign = align;
-      }
-      if (token.lineHeight) {
-        targetBlock.style.lineHeight = String(token.lineHeight);
-      }
-      if (token.spaceBefore !== undefined) {
-        targetBlock.style.marginTop = `${token.spaceBefore}pt`;
-      }
-      if (token.spaceAfter !== undefined) {
-        targetBlock.style.marginBottom = `${token.spaceAfter}pt`;
-      }
-    }
+      blk.style.textAlign = align || "";
+      blk.style.lineHeight = token.lineHeight ? String(token.lineHeight) : "";
+      blk.style.marginTop = token.spaceBefore !== undefined ? `${token.spaceBefore}pt` : "0pt";
+      blk.style.marginBottom = token.spaceAfter !== undefined ? `${token.spaceAfter}pt` : "0pt";
+      blk.style.marginLeft = token.leftIndent !== undefined ? `${token.leftIndent}pt` : "";
+      blk.style.marginRight = token.rightIndent !== undefined ? `${token.rightIndent}pt` : "";
+      blk.style.textIndent =
+        token.specialIndent === "firstLine" && token.specialIndentBy
+          ? `${token.specialIndentBy}pt`
+          : token.specialIndent === "hanging" && token.specialIndentBy
+            ? `-${token.specialIndentBy}pt`
+            : "";
+    });
 
     updateHeadingNumbers(pageEl);
 
-    restoreEditorSelection();
+    pageEl.focus({ preventScroll: true });
+    if (targetBlock && pageEl.contains(targetBlock) && selNow) {
+      try {
+        const isHeading = getHeadingLevel(token.name) !== null;
+        if (!wasCollapsed) {
+          let nextRange: Range;
+          if (isHeading && getBlockText(targetBlock).trim().length > 0) {
+            nextRange = getHeadingContentRange(targetBlock);
+          } else {
+            nextRange = document.createRange();
+            nextRange.selectNodeContents(targetBlock);
+          }
+          selNow.removeAllRanges();
+          selNow.addRange(nextRange);
+          const updatedSaved = saveSelectionData(pageEl, pageEl, nextRange);
+          if (updatedSaved) savedSelectionRef.current = updatedSaved;
+        } else {
+          const nextRange = document.createRange();
+          if (
+            targetBlock.contains(origStartNode) &&
+            !isHeadingNumberNode(origStartNode)
+          ) {
+            const maxOffset =
+              origStartNode.nodeType === Node.TEXT_NODE
+                ? (origStartNode as Text).data.length
+                : origStartNode.childNodes.length;
+            nextRange.setStart(origStartNode, Math.min(origStartOffset, maxOffset));
+            nextRange.collapse(true);
+          } else {
+            const start = getHeadingEditableStartPoint(targetBlock);
+            nextRange.setStart(start.node, start.offset);
+            nextRange.collapse(true);
+          }
+          selNow.removeAllRanges();
+          selNow.addRange(nextRange);
+          const updatedSaved = saveSelectionData(pageEl, pageEl, nextRange);
+          if (updatedSaved) savedSelectionRef.current = updatedSaved;
+        }
+      } catch {
+        restoreEditorSelection();
+      }
+    } else {
+      restoreEditorSelection();
+    }
 
     pageEl.dispatchEvent(new Event("input", { bubbles: true }));
-  }, [restoreEditorSelection, editorRef]);
+  }, [restoreEditorSelection, editorRef, docModel]);
 
   const focusEditor = () => {
     editorRef.current?.focus();
   };
 
-  const insertHTML = (html: string) => {
-    const el = editorRef.current;
-    if (el) {
-      el.focus();
+  const insertHTML = useCallback((html: string) => {
+    const isFigureInsert = /<figure\b/i.test(html);
+    const bodyPageSelector =
+      '[data-editor-page][contenteditable="true"], [contenteditable="true"][data-page-id]:not([data-hf-type])';
+
+    const findBodyPageForNode = (node: Node | null): HTMLElement | null => {
+      if (!node) return null;
+      const elem = node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement;
+      const page = elem?.closest<HTMLElement>(bodyPageSelector) || null;
+      if (!page || page.hasAttribute("data-hf-type") || page.closest("[data-hf-container]")) {
+        return null;
+      }
+      return page;
+    };
+
+    const activeHf = !isFigureInsert
+      ? (document.activeElement as HTMLElement | null)?.closest<HTMLElement>(
+          '[contenteditable="true"][data-hf-type]'
+        )
+      : null;
+
+    if (activeHf) {
+      activeHf.focus({ preventScroll: true });
       document.execCommand("insertHTML", false, html);
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-    } else {
-      document.execCommand("insertHTML", false, html);
+      activeHf.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
     }
-  };
+
+    let sel = window.getSelection();
+    let targetPage: HTMLElement | null =
+      sel && sel.rangeCount > 0 ? findBodyPageForNode(sel.getRangeAt(0).startContainer) : null;
+
+    if (!targetPage) {
+      // Only restore saved selection if it belongs to a body document page (not HF when inserting figures)
+      const saved = savedSelectionRef.current;
+      if (!isFigureInsert || !saved?.hfType) {
+        restoreEditorSelection();
+        sel = window.getSelection();
+        targetPage =
+          sel && sel.rangeCount > 0 ? findBodyPageForNode(sel.getRangeAt(0).startContainer) : null;
+      }
+    }
+
+    if (!targetPage) {
+      const candidate =
+        (editorRef.current?.isConnected ? editorRef.current : null) ||
+        (docModel?.activePage
+          ? document.querySelector<HTMLElement>(
+              `[data-editor-page="${docModel.activePage}"][contenteditable="true"]`
+            )
+          : null) ||
+        document.querySelector<HTMLElement>(bodyPageSelector);
+
+      if (candidate && !candidate.hasAttribute("data-hf-type") && !candidate.closest("[data-hf-container]")) {
+        targetPage = candidate;
+      }
+    }
+
+    if (!targetPage) return;
+
+    if (targetPage.children.length === 0 && !(targetPage.textContent || "").trim()) {
+      targetPage.innerHTML = "<p><br></p>";
+    }
+
+    targetPage.focus({ preventScroll: true });
+    sel = window.getSelection();
+
+    // Ensure selection range is strictly inside targetPage (never outside or inside a non-editable figure)
+    let range: Range | null =
+      sel && sel.rangeCount > 0 && targetPage.contains(sel.getRangeAt(0).startContainer)
+        ? sel.getRangeAt(0)
+        : null;
+
+    if (range) {
+      const ancEl =
+        range.startContainer.nodeType === Node.ELEMENT_NODE
+          ? (range.startContainer as HTMLElement)
+          : range.startContainer.parentElement;
+      if (ancEl?.closest('[contenteditable="false"]')) {
+        range = null;
+      }
+    }
+
+    if (!range && sel) {
+      range = document.createRange();
+      const nonBreakChildren = Array.from(targetPage.children).filter(
+        (c) => !c.classList.contains("page-break") && !c.hasAttribute("data-page-break")
+      );
+      const lastBlock = (nonBreakChildren[nonBreakChildren.length - 1] ||
+        targetPage.lastElementChild ||
+        targetPage) as HTMLElement;
+
+      if (lastBlock.getAttribute("contenteditable") === "false") {
+        const trailingP = document.createElement("p");
+        trailingP.innerHTML = "<br>";
+        targetPage.appendChild(trailingP);
+        range.selectNodeContents(trailingP);
+        range.collapse(true);
+      } else {
+        range.selectNodeContents(lastBlock);
+        range.collapse(false);
+      }
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+
+    const beforeFigureCount = isFigureInsert
+      ? targetPage.querySelectorAll("figure").length
+      : 0;
+
+    const isInlineOrWrappedImageInsert =
+      isFigureInsert &&
+      (/data-picture-figure="true"/i.test(html) || /data-wrap-mode="(?:inline|square|tight|through|behind|inFront)"/i.test(html)) &&
+      !/data-wrap-mode="topBottom"/i.test(html);
+
+    let lastInsertedNode: Node | null = null;
+    let inlineInserted = false;
+
+    if (isInlineOrWrappedImageInsert && range && sel) {
+      try {
+        // Ensure we are inside a paragraph/text block inside targetPage so inline/wrapped images
+        // sit directly alongside same-line text instead of splitting paragraphs.
+        const startEl =
+          range.startContainer.nodeType === Node.ELEMENT_NODE
+            ? (range.startContainer as HTMLElement)
+            : range.startContainer.parentElement;
+        if (startEl === targetPage) {
+          const wrapperP = document.createElement("p");
+          targetPage.insertBefore(wrapperP, range.startContainer.childNodes[range.startOffset] || null);
+          range.selectNodeContents(wrapperP);
+          range.collapse(true);
+        }
+
+        range.deleteContents();
+        // Remove lonely <br> placeholder if inserting into an empty <p><br></p>
+        const parentBlock = (
+          range.startContainer.nodeType === Node.ELEMENT_NODE
+            ? (range.startContainer as HTMLElement)
+            : range.startContainer.parentElement
+        )?.closest("p, h1, h2, h3, h4, h5, h6, li, blockquote");
+        if (
+          parentBlock &&
+          parentBlock.childNodes.length === 1 &&
+          parentBlock.firstElementChild?.tagName === "BR"
+        ) {
+          parentBlock.firstElementChild.remove();
+          range.selectNodeContents(parentBlock);
+          range.collapse(true);
+        }
+
+        const frag = range.createContextualFragment(html);
+        lastInsertedNode = frag.lastChild;
+        range.insertNode(frag);
+        inlineInserted = targetPage.querySelectorAll("figure").length > beforeFigureCount;
+      } catch {
+        inlineInserted = false;
+      }
+    }
+
+    if (!inlineInserted) {
+      let insertedOk: boolean;
+      try {
+        insertedOk = document.execCommand("insertHTML", false, html);
+      } catch {
+        insertedOk = false;
+      }
+
+      if (isFigureInsert && targetPage.querySelectorAll("figure").length <= beforeFigureCount) {
+        insertedOk = false;
+      }
+
+      if (!insertedOk && range && sel) {
+        try {
+          range.deleteContents();
+          const frag = range.createContextualFragment(html);
+          lastInsertedNode = frag.lastChild;
+          range.insertNode(frag);
+          if (lastInsertedNode) {
+            const afterRange = document.createRange();
+            afterRange.setStartAfter(lastInsertedNode);
+            afterRange.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(afterRange);
+          }
+        } catch {
+          targetPage.insertAdjacentHTML("beforeend", html);
+        }
+      }
+    }
+
+    if (isFigureInsert) {
+      const figures = unwrapNestedFiguresInPage(targetPage);
+      const lastFig =
+        (lastInsertedNode instanceof HTMLElement && lastInsertedNode.matches("figure")
+          ? lastInsertedNode
+          : null) || figures[figures.length - 1];
+      if (lastFig && sel) {
+        const lastWrapMode = lastFig.getAttribute("data-wrap-mode") || "";
+        const isInlineInBlock =
+          lastFig.parentElement &&
+          lastFig.parentElement !== targetPage &&
+          /^(P|H[1-6]|LI|BLOCKQUOTE)$/i.test(lastFig.parentElement.tagName) &&
+          lastWrapMode !== "topBottom";
+
+        if (isInlineInBlock) {
+          try {
+            const afterRange = document.createRange();
+            afterRange.setStartAfter(lastFig);
+            afterRange.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(afterRange);
+            const saved = saveSelectionData(targetPage, targetPage, afterRange);
+            if (saved) savedSelectionRef.current = saved;
+          } catch {
+            // ignore
+          }
+        } else {
+          let nextP = lastFig.nextElementSibling as HTMLElement | null;
+          if (!nextP || nextP.tagName !== "P") {
+            nextP = document.createElement("p");
+            nextP.innerHTML = "<br>";
+            lastFig.parentElement?.insertBefore(nextP, lastFig.nextSibling);
+          }
+          try {
+            const caretRange = document.createRange();
+            caretRange.selectNodeContents(nextP);
+            caretRange.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(caretRange);
+            const saved = saveSelectionData(targetPage, targetPage, caretRange);
+            if (saved) savedSelectionRef.current = saved;
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+
+    targetPage.dispatchEvent(new Event("input", { bubbles: true }));
+    requestAnimationFrame(() => {
+      triggerWorkspaceReflow(targetPage);
+    });
+  }, [docModel, editorRef, restoreEditorSelection]);
 
 
 
@@ -2669,15 +3142,18 @@ export function EditorProvider({
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
+      const activeEl = document.activeElement as HTMLElement | null;
+
       if (
-        target &&
-        (target.tagName === "INPUT" || target.tagName === "TEXTAREA") &&
-        !target.closest("[data-editor-page]")
+        (target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.tagName === "SELECT")) ||
+        isTextEditingElement(target) ||
+        isTextEditingElement(activeEl)
       ) {
         return;
       }
-
-      const activeEl = document.activeElement as HTMLElement | null;
 
       const isInsideEditorPage = Boolean(
         target?.closest("[data-editor-page]") ||
@@ -2812,14 +3288,23 @@ export function EditorProvider({
           startPageEl === pageElements[0] &&
           endPageEl === pageElements[pageElements.length - 1]);
 
+      const hasSelectedFigures =
+        getSelectedFigureElements().length > 0 ||
+        (currentRange !== null &&
+          !currentRange.collapsed &&
+          getFiguresInSelectionRange(currentRange).length > 0 &&
+          !rangeHasTextOutsideFigures(currentRange));
+
       const shouldInterceptAction =
         (isFullDocumentSelection || isMultiPageSelection || isAllPagesSelectedRef.current) &&
-        (isBackspaceOrDelete || isCtrlX || isPrintableChar);
+        (isBackspaceOrDelete || isCtrlX || isPrintableChar) &&
+        !(isBackspaceOrDelete && !isAllPagesSelectedRef.current && hasSelectedFigures);
 
       if (shouldInterceptAction && docModel && docModel.model.pages.length > 0) {
         e.preventDefault();
         e.stopPropagation();
         isAllPagesSelectedRef.current = false;
+        clearAllFigureSelections();
 
         const allPages = [...docModel.model.pages];
         const pageHtmlBefore = { ...docModel.model.pageHtml };
@@ -2945,6 +3430,7 @@ export function EditorProvider({
 
           if (startPageEl) {
             startPageEl.innerHTML = mergedHtml;
+            updateHeadingNumbers(startPageEl);
           }
 
           const stack = historyStackRef.current;

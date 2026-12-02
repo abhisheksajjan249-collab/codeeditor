@@ -9,6 +9,7 @@
 
 import JSZip from "jszip";
 import type { DocumentModel, SectionModel } from "../store/documentModel";
+import { mapEditorStyleToDocxStyleId } from "../modules/styles/utils/docxStyleMapping";
 
 // ── Unit conversion ─────────────────────────────────────────────────────────
 export const pxToPt = (px: number) => Math.round((px / 96) * 72 * 10) / 10;
@@ -35,7 +36,7 @@ const parsePxVal = (v: string | null | undefined): number | null => {
   if (s.endsWith("pt")) return (parseFloat(s) / 72) * 96;
   if (s.endsWith("cm")) return (parseFloat(s) / 2.54) * 96;
   if (s.endsWith("in")) return parseFloat(s) * 96;
-  if (/^\d+(\.\d+)?$/.test(s)) return parseFloat(s);
+  if (/^-?\d+(\.\d+)?$/.test(s)) return parseFloat(s);
   return null;
 };
 
@@ -226,7 +227,8 @@ function isBlockElement(node: Node): boolean {
   return [
     "p", "div", "h1", "h2", "h3", "h4", "h5", "h6",
     "ul", "ol", "li", "table", "tr", "tbody", "thead",
-    "tfoot", "blockquote", "section", "article", "aside", "header", "footer", "hr"
+    "tfoot", "blockquote", "section", "article", "aside", "header", "footer", "hr",
+    "figure", "figcaption"
   ].includes(tag);
 }
 
@@ -439,11 +441,12 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
       const styleAttr = el.getAttribute("style");
       const styles = parseStyleAttr(styleAttr);
 
+      const weightNum = Number(styles["font-weight"]);
       const newState: ParseState = {
         ...state,
-        bold: el.tagName === "STRONG" || el.tagName === "B" || styles["font-weight"] === "bold" || state.bold,
-        italic: el.tagName === "EM" || el.tagName === "I" || styles["font-style"] === "italic" || state.italic,
-        underline: el.tagName === "U" || styles["text-decoration"]?.includes("underline") || state.underline,
+        bold: el.tagName === "STRONG" || el.tagName === "B" || styles["font-weight"] === "bold" || (!Number.isNaN(weightNum) && weightNum >= 600) || (styles["font-weight"] === "normal" || weightNum === 400 ? false : state.bold),
+        italic: el.tagName === "EM" || el.tagName === "I" || styles["font-style"] === "italic" || (styles["font-style"] === "normal" ? false : state.italic),
+        underline: el.tagName === "U" || styles["text-decoration"]?.includes("underline") || (styles["text-decoration"] === "none" ? false : state.underline),
         strike: el.tagName === "S" || el.tagName === "STRIKE" || el.tagName === "DEL" || styles["text-decoration"]?.includes("line-through") || state.strike,
         fontFamily: styles["font-family"] || state.fontFamily,
         fontSize: styles["font-size"] || state.fontSize,
@@ -488,17 +491,34 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
         }
 
         let pPr = "";
-        if (tag === "h1") pPr += '<w:pStyle w:val="Heading1"/>';
-        else if (tag === "h2") pPr += '<w:pStyle w:val="Heading2"/>';
-        else if (tag === "h3") pPr += '<w:pStyle w:val="Heading3"/>';
-        else if (tag === "h4") pPr += '<w:pStyle w:val="Heading4"/>';
+        const dataStyle = (el.getAttribute("data-style") || el.getAttribute("data-style-name") || "").trim();
+        const headingAttrLevel = el.getAttribute("data-heading-level") || el.getAttribute("aria-level");
+        const mappedDocxStyleId = mapEditorStyleToDocxStyleId(dataStyle);
+
+        if (mappedDocxStyleId) {
+          pPr += `<w:pStyle w:val="${esc(mappedDocxStyleId)}"/>`;
+        } else if (headingAttrLevel && /^[1-9]$/.test(headingAttrLevel.trim())) {
+          pPr += `<w:pStyle w:val="Heading${headingAttrLevel.trim()}"/>`;
+        } else if (tag === "h1") {
+          pPr += '<w:pStyle w:val="Heading1"/>';
+        } else if (tag === "h2") {
+          pPr += '<w:pStyle w:val="Heading2"/>';
+        } else if (tag === "h3") {
+          pPr += '<w:pStyle w:val="Heading3"/>';
+        } else if (tag === "h4") {
+          pPr += '<w:pStyle w:val="Heading4"/>';
+        } else if (tag === "h5") {
+          pPr += '<w:pStyle w:val="Heading5"/>';
+        } else if (tag === "h6") {
+          pPr += '<w:pStyle w:val="Heading6"/>';
+        }
 
         const mt = styles["margin-top"];
         const mb = styles["margin-bottom"];
         const lh = styles["line-height"];
         let spAttrs = "";
-        if (mt) spAttrs += ` w:before="${Math.round((parsePxVal(mt) ?? 0) * 15)}"`;
-        if (mb) spAttrs += ` w:after="${Math.round((parsePxVal(mb) ?? 0) * 15)}"`;
+        if (mt !== undefined) spAttrs += ` w:before="${Math.round((parsePxVal(mt) ?? 0) * 15)}"`;
+        if (mb !== undefined) spAttrs += ` w:after="${Math.round((parsePxVal(mb) ?? 0) * 15)}"`;
         if (lh) {
           const lhVal = parseFloat(lh);
           if (!isNaN(lhVal)) {
@@ -511,9 +531,26 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
         if (spAttrs) pPr += `<w:spacing${spAttrs}/>`;
 
         const marginLeft = styles["margin-left"] || styles["padding-left"];
-        if (marginLeft) {
-          const px = parsePxVal(marginLeft);
-          if (px !== null) pPr += `<w:ind w:left="${Math.round(px * 15)}"/>`;
+        const marginRight = styles["margin-right"] || styles["padding-right"];
+        const textIndentRaw = styles["text-indent"];
+        const leftPx = marginLeft ? parsePxVal(marginLeft) : null;
+        const rightPx = marginRight ? parsePxVal(marginRight) : null;
+        const indentPx = textIndentRaw ? parsePxVal(textIndentRaw) : null;
+        if (leftPx !== null || rightPx !== null || indentPx !== null) {
+          let indAttrs = "";
+          if (leftPx !== null) indAttrs += ` w:left="${Math.round(leftPx * 15)}"`;
+          if (rightPx !== null) indAttrs += ` w:right="${Math.round(rightPx * 15)}"`;
+          if (indentPx !== null) {
+            if (indentPx >= 0) indAttrs += ` w:firstLine="${Math.round(indentPx * 15)}"`;
+            else indAttrs += ` w:hanging="${Math.round(Math.abs(indentPx) * 15)}"`;
+          }
+          if (indAttrs) pPr += `<w:ind${indAttrs}/>`;
+        }
+
+        const pBg = styles["background-color"];
+        if (pBg) {
+          const hex = parseColorToHex(pBg);
+          if (hex) pPr += `<w:shd w:val="clear" w:color="auto" w:fill="${hex}"/>`;
         }
 
         const align = styles["text-align"] || el.getAttribute("align");
@@ -704,30 +741,92 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
         return xml;
       }
 
-      if (tag === "img") {
-        const src = el.getAttribute("src") || "";
-        const styleW = styles["width"] || el.getAttribute("width");
-        const styleH = styles["height"] || el.getAttribute("height");
-        const wPx = parsePxVal(styleW) ?? 300;
-        const hPx = parsePxVal(styleH) ?? 200;
-
-        const bms = getElementBookmarks(el, ctx);
-        let bStarts = "";
-        let bEnds = "";
-        bms.forEach((b) => {
-          bStarts += `<w:bookmarkStart w:id="${b.id}" w:name="${esc(b.name)}"/>`;
-          bEnds = `<w:bookmarkEnd w:id="${b.id}"/>` + bEnds;
-        });
+      const buildPictureRunXml = (
+        src: string,
+        rawW: number,
+        rawH: number,
+        wrapMeta?: { wrapMode?: string; alignment?: string; x?: number; y?: number }
+      ) => {
+        let wPx = Math.max(20, Math.round(rawW));
+        let hPx = Math.max(20, Math.round(rawH));
+        if (options.cw > 0 && wPx > options.cw) {
+          const ratio = hPx / wPx;
+          wPx = Math.round(options.cw);
+          hPx = Math.max(20, Math.round(wPx * ratio));
+        }
 
         const rId = handleImage(src, options.partRels, ctx);
-        if (rId) {
-          const cx = Math.round(wPx * 9525);
-          const cy = Math.round(hPx * 9525);
+        if (!rId) return "";
+        const cx = Math.round(wPx * 9525);
+        const cy = Math.round(hPx * 9525);
+        const docPrId = ctx.imgCounter.value + 1000;
+        const graphicInner = `<wp:extent cx="${cx}" cy="${cy}"/>
+              <wp:effectExtent l="0" t="0" r="0" b="0"/>
+              <wp:docPr id="${docPrId}" name="Picture"/>
+              <wp:cNvGraphicFramePr>
+                <a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/>
+              </wp:cNvGraphicFramePr>
+              <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                  <pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                    <pic:nvPicPr>
+                      <pic:cNvPr id="0" name="Picture"/>
+                      <pic:cNvPicPr/>
+                    </pic:nvPicPr>
+                    <pic:blipFill>
+                      <a:blip r:embed="${rId}"/>
+                      <a:stretch>
+                        <a:fillRect/>
+                      </a:stretch>
+                    </pic:blipFill>
+                    <pic:spPr>
+                      <a:xfrm>
+                        <a:off x="0" y="0"/>
+                        <a:ext cx="${cx}" cy="${cy}"/>
+                      </a:xfrm>
+                      <a:prstGeom prst="rect">
+                        <a:avLst/>
+                      </a:prstGeom>
+                    </pic:spPr>
+                  </pic:pic>
+                </a:graphicData>
+              </a:graphic>`;
+
+        const wrapMode = wrapMeta?.wrapMode || "inline";
+        if (wrapMode !== "inline") {
+          const isAbs = wrapMode === "behind" || wrapMode === "inFront";
+          const behindDoc = wrapMode === "behind" ? "1" : "0";
+          const relHeight = wrapMode === "inFront" ? "251660288" : "251658240";
+          const align = wrapMeta?.alignment === "right" ? "right" : wrapMeta?.alignment === "center" ? "center" : "left";
+          const xEmu = Math.round((wrapMeta?.x || 0) * 9525);
+          const yEmu = Math.round((wrapMeta?.y || 0) * 9525);
+          const posHXml = isAbs
+            ? `<wp:positionH relativeFrom="page"><wp:posOffset>${xEmu}</wp:posOffset></wp:positionH>`
+            : `<wp:positionH relativeFrom="column"><wp:align>${align}</wp:align></wp:positionH>`;
+          const posVXml = isAbs
+            ? `<wp:positionV relativeFrom="page"><wp:posOffset>${yEmu}</wp:posOffset></wp:positionV>`
+            : `<wp:positionV relativeFrom="paragraph"><wp:posOffset>${yEmu}</wp:posOffset></wp:positionV>`;
+          const wrapPolygon = `<wp:wrapPolygon edited="0"><wp:start x="0" y="0"/><wp:lineTo x="0" y="21600"/><wp:lineTo x="21600" y="21600"/><wp:lineTo x="21600" y="0"/><wp:lineTo x="0" y="0"/></wp:wrapPolygon>`;
+          const wrapXml =
+            wrapMode === "square"
+              ? '<wp:wrapSquare wrapText="bothSides"/>'
+              : wrapMode === "tight"
+                ? `<wp:wrapTight wrapText="bothSides">${wrapPolygon}</wp:wrapTight>`
+                : wrapMode === "through"
+                  ? `<wp:wrapThrough wrapText="bothSides">${wrapPolygon}</wp:wrapThrough>`
+                  : wrapMode === "topBottom"
+                    ? "<wp:wrapTopAndBottom/>"
+                    : "<wp:wrapNone/>";
+
           const drawXml = `<w:drawing>
-            <wp:inline distT="0" distB="0" distL="0" distR="0">
+            <wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="${relHeight}" behindDoc="${behindDoc}" locked="0" layoutInCell="1" allowOverlap="1">
+              <wp:simplePos x="0" y="0"/>
+              ${posHXml}
+              ${posVXml}
               <wp:extent cx="${cx}" cy="${cy}"/>
               <wp:effectExtent l="0" t="0" r="0" b="0"/>
-              <wp:docPr id="${Math.round(Math.random() * 100000)}" name="Picture"/>
+              ${wrapXml}
+              <wp:docPr id="${docPrId}" name="Picture"/>
               <wp:cNvGraphicFramePr>
                 <a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/>
               </wp:cNvGraphicFramePr>
@@ -756,10 +855,192 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
                   </pic:pic>
                 </a:graphicData>
               </a:graphic>
+            </wp:anchor>
+          </w:drawing>`;
+          return `<w:r>${drawXml}</w:r>`;
+        }
+
+        const drawXml = `<w:drawing>
+            <wp:inline distT="0" distB="0" distL="0" distR="0">
+              ${graphicInner}
             </wp:inline>
           </w:drawing>`;
+        return `<w:r>${drawXml}</w:r>`;
+      };
 
-          xml += `${bStarts}<w:r>${drawXml}</w:r>${bEnds}`;
+      if (tag === "figcaption") {
+        if (state.forceInline) {
+          let innerXml = "";
+          Array.from(el.childNodes).forEach((child) => {
+            innerXml += walk(child, newState);
+          });
+          return innerXml;
+        }
+        const align = styles["text-align"] || el.getAttribute("align") || "center";
+        const wAlign = align === "justify" ? "both" : align;
+        let innerXml = "";
+        Array.from(el.childNodes).forEach((child) => {
+          innerXml += walk(child, { ...newState, forceInline: true, italic: true });
+        });
+        return `<w:p><w:pPr><w:jc w:val="${esc(wAlign)}"/></w:pPr>${innerXml}</w:p>`;
+      }
+
+      if (tag === "figure") {
+        const figWrapMode = el.getAttribute("data-wrap-mode") || "";
+        const figWrapAlign = el.getAttribute("data-wrap-align") || "";
+        let figAlignment = figWrapAlign || styles["text-align"] || "";
+        if (!figAlignment) {
+          const floatDir = styles["float"] || "";
+          const m = styles["margin"] || "";
+          if (floatDir === "right") figAlignment = "right";
+          else if (floatDir === "left") figAlignment = "left";
+          else if (m.includes("auto 0px 0px auto") || m.includes("14px 0 14px auto")) figAlignment = "right";
+          else if (m.includes("14px auto 14px 0") || m.includes("0 auto")) figAlignment = "left";
+          else if (m.includes("auto")) figAlignment = "center";
+        }
+
+        const isInsideParagraph = Boolean(
+          state.forceInline || el.parentElement?.closest("p, h1, h2, h3, h4, h5, h6, li, blockquote")
+        );
+
+        const rawPicConfig = el.getAttribute("data-picture-config");
+        if (el.classList.contains("editor-picture-figure") && rawPicConfig) {
+          try {
+            const picCfg = JSON.parse(decodeURIComponent(rawPicConfig)) as {
+              src?: string;
+              width?: number;
+              height?: number;
+              alignment?: string;
+              wrapMode?: string;
+              x?: number;
+              y?: number;
+              caption?: string;
+            };
+            const imgNode = el.querySelector("img");
+            const imgSrc = imgNode?.getAttribute("src") || picCfg.src;
+            const resolvedWrap = picCfg.wrapMode || figWrapMode || "inline";
+            const alignVal = picCfg.alignment || figAlignment || "left";
+            const wAlign = alignVal === "justify" ? "both" : alignVal;
+            const posX = picCfg.x ?? (parsePxVal(styles["left"]) || 0);
+            const posY = picCfg.y ?? (parsePxVal(styles["top"]) || 0);
+            let figureXml = "";
+            if (imgSrc) {
+              const picRun = buildPictureRunXml(
+                imgSrc,
+                picCfg.width || parsePxVal(imgNode?.style.width) || 360,
+                picCfg.height || parsePxVal(imgNode?.style.height) || 240,
+                { wrapMode: resolvedWrap, alignment: alignVal, x: posX, y: posY }
+              );
+              if (picRun) {
+                if (isInsideParagraph) {
+                  return picRun;
+                }
+                figureXml += `<w:p><w:pPr><w:jc w:val="${esc(wAlign)}"/></w:pPr>${picRun}</w:p>`;
+              }
+            }
+            const captionEl = el.querySelector("figcaption");
+            if (captionEl && !isInsideParagraph) {
+              figureXml += walk(captionEl, newState);
+            } else if (picCfg.caption && !isInsideParagraph) {
+              figureXml += `<w:p><w:pPr><w:jc w:val="${esc(wAlign)}"/></w:pPr><w:r><w:rPr><w:i/></w:rPr><w:t xml:space="preserve">${esc(picCfg.caption)}</w:t></w:r></w:p>`;
+            }
+            return figureXml;
+          } catch {
+            // fall through to generic figure walking
+          }
+        }
+
+        if (isInsideParagraph) {
+          let inlineFigXml = "";
+          Array.from(el.childNodes).forEach((child) => {
+            inlineFigXml += walk(child, { ...newState, forceInline: true });
+          });
+          return inlineFigXml;
+        }
+
+        const alignVal = figAlignment || "center";
+        const wAlign = alignVal === "justify" ? "both" : alignVal;
+        let containerXml = "";
+        let inlineBuffer: Node[] = [];
+        const flushFigBuffer = () => {
+          if (inlineBuffer.length === 0) return;
+          let pInner = "";
+          inlineBuffer.forEach((c) => {
+            pInner += walk(c, { ...newState, forceInline: true });
+          });
+          if (pInner.trim()) {
+            containerXml += `<w:p><w:pPr><w:jc w:val="${esc(wAlign)}"/></w:pPr>${pInner}</w:p>`;
+          }
+          inlineBuffer = [];
+        };
+
+        Array.from(el.childNodes).forEach((child) => {
+          if (isBlockElement(child)) {
+            flushFigBuffer();
+            containerXml += walk(child, newState);
+          } else {
+            inlineBuffer.push(child);
+          }
+        });
+        flushFigBuffer();
+        return containerXml;
+      }
+
+      if (tag === "img") {
+        const src = el.getAttribute("src") || "";
+        const styleW = styles["width"] || el.getAttribute("width");
+        const styleH = styles["height"] || el.getAttribute("height");
+        let wPx = parsePxVal(styleW);
+        let hPx = parsePxVal(styleH);
+
+        if (wPx === null || hPx === null) {
+          const parentFigure = el.closest("figure[data-picture-config]");
+          const rawPicConfig = parentFigure?.getAttribute("data-picture-config");
+          if (rawPicConfig) {
+            try {
+              const cfg = JSON.parse(decodeURIComponent(rawPicConfig)) as {
+                width?: number;
+                height?: number;
+              };
+              if (wPx === null && cfg.width) wPx = cfg.width;
+              if (hPx === null && cfg.height) hPx = cfg.height;
+            } catch {
+              // ignore
+            }
+          }
+        }
+
+        const finalW = wPx ?? 300;
+        const finalH = hPx ?? 200;
+
+        const parentFig = el.closest("figure");
+        const imgWrapMode =
+          parentFig?.getAttribute("data-wrap-mode") ||
+          el.getAttribute("data-wrap-mode") ||
+          "inline";
+        const imgWrapAlign =
+          parentFig?.getAttribute("data-wrap-align") ||
+          el.getAttribute("data-wrap-align") ||
+          (styles["float"] === "right" ? "right" : "left");
+        const imgX = parsePxVal(parentFig?.style.left || styles["left"]) || 0;
+        const imgY = parsePxVal(parentFig?.style.top || styles["top"]) || 0;
+
+        const bms = getElementBookmarks(el, ctx);
+        let bStarts = "";
+        let bEnds = "";
+        bms.forEach((b) => {
+          bStarts += `<w:bookmarkStart w:id="${b.id}" w:name="${esc(b.name)}"/>`;
+          bEnds = `<w:bookmarkEnd w:id="${b.id}"/>` + bEnds;
+        });
+
+        const picRun = buildPictureRunXml(src, finalW, finalH, {
+          wrapMode: imgWrapMode,
+          alignment: imgWrapAlign,
+          x: imgX,
+          y: imgY,
+        });
+        if (picRun) {
+          xml += `${bStarts}${picRun}${bEnds}`;
         }
         return xml;
       }
@@ -1746,6 +2027,120 @@ export async function generateWordDocx(
       <w:b/>
       <w:color w:val="1F497D"/>
       <w:sz w:val="24"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Heading5" w:customStyle="1">
+    <w:name w:val="heading 5"/>
+    <w:basedOn w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:outlineLvl w:val="4"/>
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
+      <w:b/>
+      <w:sz w:val="36"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Heading6" w:customStyle="1">
+    <w:name w:val="heading 6"/>
+    <w:basedOn w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:outlineLvl w:val="5"/>
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
+      <w:b/>
+      <w:sz w:val="32"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Heading7" w:customStyle="1">
+    <w:name w:val="heading 7"/>
+    <w:basedOn w:val="Normal"/>
+    <w:pPr>
+      <w:outlineLvl w:val="6"/>
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
+      <w:b/>
+      <w:sz w:val="28"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Heading8" w:customStyle="1">
+    <w:name w:val="heading 8"/>
+    <w:basedOn w:val="Normal"/>
+    <w:pPr>
+      <w:outlineLvl w:val="7"/>
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
+      <w:b/>
+      <w:sz w:val="26"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Heading9" w:customStyle="1">
+    <w:name w:val="heading 9"/>
+    <w:basedOn w:val="Normal"/>
+    <w:pPr>
+      <w:outlineLvl w:val="8"/>
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
+      <w:b/>
+      <w:sz w:val="24"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Title" w:customStyle="1">
+    <w:name w:val="Title"/>
+    <w:basedOn w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="0" w:after="120"/>
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
+      <w:b/>
+      <w:sz w:val="72"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="TableTitle" w:customStyle="1">
+    <w:name w:val="Table Title"/>
+    <w:basedOn w:val="Normal"/>
+    <w:rPr>
+      <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
+      <w:sz w:val="22"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="Caption" w:customStyle="1">
+    <w:name w:val="Caption"/>
+    <w:basedOn w:val="Normal"/>
+    <w:qFormat/>
+    <w:rPr>
+      <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
+      <w:i/>
+      <w:sz w:val="20"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="FigureCaption" w:customStyle="1">
+    <w:name w:val="Figure Caption"/>
+    <w:basedOn w:val="Caption"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:jc w:val="center"/>
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
+      <w:i/>
+      <w:sz w:val="20"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="FootnoteText" w:customStyle="1">
+    <w:name w:val="footnote text"/>
+    <w:basedOn w:val="Normal"/>
+    <w:rPr>
+      <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
+      <w:sz w:val="18"/>
     </w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="ListParagraph" w:customStyle="1">

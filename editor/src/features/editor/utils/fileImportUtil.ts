@@ -14,6 +14,10 @@
  */
 
 import JSZip from "jszip";
+import {
+  getDefaultStyleTokenByName,
+  resolveCanonicalStyleFromDocx,
+} from "../modules/styles/utils/docxStyleMapping";
 
 export interface ImportedPageLayout {
   sectionKey?: string;
@@ -399,7 +403,7 @@ export function splitHtmlIntoPages(
       measureContainer = document.createElement("div");
       measureContainer.style.cssText = `position:absolute;visibility:hidden;pointer-events:none;left:-99999px;top:0;width:${contentWidth}px;box-sizing:border-box;word-break:break-word;`;
       measureContainer.className =
-        "text-sm leading-7 [&_p]:my-2 [&_h1]:mb-4 [&_h1]:mt-6 [&_h1]:text-2xl [&_h2]:mb-3 [&_h2]:mt-5 [&_h2]:text-xl";
+        "text-sm leading-normal [&_p]:my-2 [&_p]:leading-normal [&_h1]:mb-4 [&_h1]:mt-6 [&_h1]:text-2xl [&_h1]:font-bold [&_h1]:leading-tight [&_h2]:mb-3 [&_h2]:mt-5 [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:leading-snug [&_h3]:mb-2 [&_h3]:mt-4 [&_h3]:text-lg [&_h3]:font-semibold [&_h3]:leading-snug";
       document.body.appendChild(measureContainer);
     }
 
@@ -650,6 +654,14 @@ async function parseDocxBuffer(buffer: ArrayBuffer): Promise<{
   const listCounters = new Map<string, number>();
   const sectionProperties = Array.from(body.children).find((node) => node.localName === "sectPr");
   const sectionParts = await renderWordSections(body, zip, relationships, resolveTarget, listFormats, listCounters, wordStyles);
+  const footnotesHtml = await renderWordFootnotesSection(zip, relationships, resolveTarget, listFormats, listCounters, wordStyles);
+  if (footnotesHtml) {
+    if (sectionParts.length > 0) {
+      sectionParts[sectionParts.length - 1].html += footnotesHtml;
+    } else {
+      sectionParts.push({ html: footnotesHtml });
+    }
+  }
   const html = sectionParts.map((part) => part.html).join("").trim();
   const safeHtml = html || "<p><br/></p>";
 
@@ -1016,8 +1028,10 @@ async function renderWordSections(
 
 interface WordStyleDefinition {
   id: string;
+  name?: string;
   type: string;
   basedOn?: string;
+  link?: string;
   paragraphProperties?: Element;
   runProperties?: Element;
 }
@@ -1027,11 +1041,19 @@ interface WordStyleContext {
   defaultParagraphProperties?: Element;
   defaultRunProperties?: Element;
   themeColors: Map<string, string>;
+  themeFonts: Map<string, string>;
+  footnotesById: Map<string, Element>;
+  headingCounters: number[];
+  isFootnoteContext?: boolean;
 }
 
 async function readWordStyles(zip: JSZip): Promise<WordStyleContext> {
   const byId = new Map<string, WordStyleDefinition>();
   const themeColors = new Map<string, string>();
+  const themeFonts = new Map<string, string>();
+  const footnotesById = new Map<string, Element>();
+  const headingCounters = Array(9).fill(0);
+
   const themeFile = findZipEntry(zip, "word/theme/theme1.xml") || findZipEntry(zip, /theme1\.xml$/i);
   if (themeFile) {
     const themeXml = new DOMParser().parseFromString(await themeFile.async("text"), "application/xml");
@@ -1042,9 +1064,49 @@ async function readWordStyles(zip: JSZip): Promise<WordStyleContext> {
       ).find((value) => value && /^[0-9a-f]{6}$/i.test(value));
       if (colorValue) themeColors.set(color.localName, `#${colorValue}`);
     }
+
+    const majorFont = Array.from(themeXml.getElementsByTagNameNS("*", "majorFont"))[0];
+    const minorFont = Array.from(themeXml.getElementsByTagNameNS("*", "minorFont"))[0];
+    const majorLatin = majorFont ? wordAttribute(directChild(majorFont, "latin"), "typeface") : null;
+    const minorLatin = minorFont ? wordAttribute(directChild(minorFont, "latin"), "typeface") : null;
+    if (majorLatin) {
+      themeFonts.set("majorHAnsi", majorLatin);
+      themeFonts.set("majorAscii", majorLatin);
+      themeFonts.set("majorBidi", majorLatin);
+      themeFonts.set("majorEastAsia", majorLatin);
+    }
+    if (minorLatin) {
+      themeFonts.set("minorHAnsi", minorLatin);
+      themeFonts.set("minorAscii", minorLatin);
+      themeFonts.set("minorBidi", minorLatin);
+      themeFonts.set("minorEastAsia", minorLatin);
+    }
   }
+
+  const footnotesFile = findZipEntry(zip, "word/footnotes.xml") || findZipEntry(zip, /footnotes\.xml$/i);
+  if (footnotesFile) {
+    try {
+      const cleanFnXml = (await footnotesFile.async("text")).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
+      const fnXml = new DOMParser().parseFromString(cleanFnXml, "application/xml");
+      if (!fnXml.querySelector("parsererror")) {
+        for (const fn of Array.from(fnXml.getElementsByTagNameNS("*", "footnote"))) {
+          const fnId = wordAttribute(fn, "id");
+          const fnType = wordAttribute(fn, "type");
+          if (!fnId || fnType === "separator" || fnType === "continuationSeparator") continue;
+          const numericId = Number(fnId);
+          if (Number.isFinite(numericId) && numericId <= 0) continue;
+          footnotesById.set(fnId, fn);
+        }
+      }
+    } catch {
+      // ignore malformed footnotes.xml
+    }
+  }
+
   const stylesFile = findZipEntry(zip, "word/styles.xml") || findZipEntry(zip, /styles\.xml$/i);
-  if (!stylesFile) return { byId, themeColors };
+  if (!stylesFile) {
+    return { byId, themeColors, themeFonts, footnotesById, headingCounters };
+  }
   const xml = new DOMParser().parseFromString(await stylesFile.async("text"), "application/xml");
   const defaults = directChild(xml.documentElement, "docDefaults");
   const paragraphDefaultContainer = directChild(defaults ?? document.createElement("div"), "pPrDefault");
@@ -1059,18 +1121,52 @@ async function readWordStyles(zip: JSZip): Promise<WordStyleContext> {
     if (!id || !type) continue;
     byId.set(id, {
       id,
+      name: wordValue(style, "name") || undefined,
       type,
       basedOn: wordValue(style, "basedOn") || undefined,
+      link: wordValue(style, "link") || undefined,
       paragraphProperties: directChild(style, "pPr"),
       runProperties: directChild(style, "rPr"),
     });
     if (type === "paragraph" && wordAttribute(style, "default") === "1") defaultParagraphStyleId = id;
   }
-  return { byId, defaultParagraphStyleId, defaultParagraphProperties, defaultRunProperties, themeColors };
+  return {
+    byId,
+    defaultParagraphStyleId,
+    defaultParagraphProperties,
+    defaultRunProperties,
+    themeColors,
+    themeFonts,
+    footnotesById,
+    headingCounters,
+  };
 }
 
 function readThemeColor(themeName: string, wordStyles: WordStyleContext): string | undefined {
   return wordStyles.themeColors.get(themeName);
+}
+
+function resolveWordFontFamily(
+  fontsElement: Element | undefined,
+  wordStyles: WordStyleContext
+): string | undefined {
+  if (!fontsElement) return undefined;
+  const direct =
+    wordAttribute(fontsElement, "ascii") ||
+    wordAttribute(fontsElement, "hAnsi") ||
+    wordAttribute(fontsElement, "eastAsia") ||
+    wordAttribute(fontsElement, "cs");
+  if (direct) return direct;
+
+  const themeKey =
+    wordAttribute(fontsElement, "asciiTheme") ||
+    wordAttribute(fontsElement, "hAnsiTheme") ||
+    wordAttribute(fontsElement, "eastAsiaTheme") ||
+    wordAttribute(fontsElement, "csTheme");
+  if (themeKey) {
+    return wordStyles.themeFonts.get(themeKey) || (themeKey.startsWith("major") ? "Calibri Light" : "Calibri");
+  }
+  return undefined;
 }
 
 function wordStyleChain(context: WordStyleContext, styleId: string, type: string): WordStyleDefinition[] {
@@ -1087,6 +1183,21 @@ function wordStyleChain(context: WordStyleContext, styleId: string, type: string
   return result;
 }
 
+function collectStyleRunProperties(
+  context: WordStyleContext,
+  chain: WordStyleDefinition[]
+): Array<Element | undefined> {
+  const out: Array<Element | undefined> = [];
+  for (const style of chain) {
+    if (style.runProperties) out.push(style.runProperties);
+    if (style.link) {
+      const linked = context.byId.get(style.link);
+      if (linked?.runProperties) out.push(linked.runProperties);
+    }
+  }
+  return out;
+}
+
 function resolvedWordProperties(properties: Array<Element | undefined>, name: string): Element | undefined {
   for (const parent of properties) {
     const property = parent && directChild(parent, name);
@@ -1095,15 +1206,36 @@ function resolvedWordProperties(properties: Array<Element | undefined>, name: st
   return undefined;
 }
 
+function resolvedWordAttribute(
+  properties: Array<Element | undefined>,
+  elementName: string,
+  attrName: string
+): string | null {
+  for (const parent of properties) {
+    const child = parent && directChild(parent, elementName);
+    if (!child) continue;
+    const val = wordAttribute(child, attrName);
+    if (val !== null) return val;
+  }
+  return null;
+}
+
 function resolvedWordValue(properties: Array<Element | undefined>, name: string, fallback = ""): string {
   return wordAttribute(resolvedWordProperties(properties, name), "val") ?? fallback;
 }
 
-function resolvedWordToggle(properties: Array<Element | undefined>, name: string): boolean {
+function resolvedWordToggleState(
+  properties: Array<Element | undefined>,
+  name: string
+): "on" | "off" | undefined {
   const property = resolvedWordProperties(properties, name);
-  if (!property) return false;
+  if (!property) return undefined;
   const value = wordAttribute(property, "val");
-  return value !== "0" && value !== "false" && value !== "off";
+  return value === "0" || value === "false" || value === "off" ? "off" : "on";
+}
+
+function resolvedWordToggle(properties: Array<Element | undefined>, name: string): boolean {
+  return resolvedWordToggleState(properties, name) === "on";
 }
 
 async function readWordNumberFormats(zip: JSZip): Promise<Map<string, WordListFormat>> {
@@ -1226,37 +1358,293 @@ function getWordPageLayout(section: Element | undefined, mirroredMargins = false
   };
 }
 
-function wordParagraphStyle(properties: Array<Element | undefined>, styleId: string): { tag: string; style: string; breakBefore: boolean } {
-  const normalizedStyleId = styleId.toLowerCase();
-  const heading = /heading\s*([1-6])/.exec(normalizedStyleId) || /heading([1-6])/.exec(normalizedStyleId);
-  const tag = heading ? `h${heading[1]}` : "p";
-  const styles: string[] = [];
-  const alignment = resolvedWordValue(properties, "jc");
-  const alignments: Record<string, string> = { both: "justify", distribute: "justify", center: "center", right: "right", left: "left" };
-  if (alignments[alignment]) styles.push(`text-align:${alignments[alignment]}`);
-  const indent = resolvedWordProperties(properties, "ind");
-  const leftIndent = wordAttribute(indent, "left");
-  const rightIndent = wordAttribute(indent, "right");
-  const firstLineIndent = wordAttribute(indent, "firstLine");
-  const hangingIndent = wordAttribute(indent, "hanging");
-  if (leftIndent) styles.push(`margin-left:${Number(leftIndent) / 15}px`);
-  if (rightIndent) styles.push(`margin-right:${Number(rightIndent) / 15}px`);
-  if (firstLineIndent) styles.push(`text-indent:${Number(firstLineIndent) / 15}px`);
-  if (hangingIndent) styles.push(`text-indent:-${Number(hangingIndent) / 15}px`);
-  const spacing = resolvedWordProperties(properties, "spacing");
-  const beforeSpacing = wordAttribute(spacing, "before");
-  const afterSpacing = wordAttribute(spacing, "after");
-  const lineSpacing = wordAttribute(spacing, "line");
-  if (beforeSpacing) styles.push(`margin-top:${Number(beforeSpacing) / 15}px`);
-  if (afterSpacing) styles.push(`margin-bottom:${Number(afterSpacing) / 15}px`);
-  if (lineSpacing) {
-    const line = Number(lineSpacing);
-    const rule = wordAttribute(spacing, "lineRule");
-    if (line > 0) {
-      const lineHeight = rule === "exact" || rule === "atLeast" ? `${line / 15}px` : `${line / 240}`;
-      styles.push(`line-height:${lineHeight}`);
+interface ParagraphBaselineStyle {
+  fontFamily?: string;
+  fontSizePt?: number;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  color?: string;
+}
+
+function resolveWordColor(
+  properties: Array<Element | undefined>,
+  wordStyles: WordStyleContext
+): string | undefined {
+  for (const parent of properties) {
+    const colorProperty = parent && directChild(parent, "color");
+    if (!colorProperty) continue;
+    const val = wordAttribute(colorProperty, "val") ?? "";
+    if (/^[0-9a-f]{6}$/i.test(val)) return `#${val}`;
+    const themeColor = wordAttribute(colorProperty, "themeColor");
+    if (themeColor) {
+      const resolved = readThemeColor(themeColor, wordStyles);
+      if (resolved) return resolved;
+    }
+    if (val.toLowerCase() === "auto") return undefined;
+  }
+  return undefined;
+}
+
+function resolveWordFontFromProperties(
+  properties: Array<Element | undefined>,
+  wordStyles: WordStyleContext
+): string | undefined {
+  for (const parent of properties) {
+    const fontsEl = parent && directChild(parent, "rFonts");
+    if (!fontsEl) continue;
+    const resolved = resolveWordFontFamily(fontsEl, wordStyles);
+    if (resolved) return resolved;
+  }
+  return undefined;
+}
+
+function resolveWordFontSizePt(
+  properties: Array<Element | undefined>
+): number | undefined {
+  const sz = Number(resolvedWordValue(properties, "sz"));
+  if (Number.isFinite(sz) && sz > 0) return sz / 2;
+  const szCs = Number(resolvedWordValue(properties, "szCs"));
+  if (Number.isFinite(szCs) && szCs > 0) return szCs / 2;
+  return undefined;
+}
+
+function stripDuplicateHeadingPrefix(
+  htmlContent: string,
+  expectedPrefix: string
+): string {
+  if (!expectedPrefix || !htmlContent) return htmlContent;
+  const escaped = expectedPrefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const container = document.createElement("div");
+  container.innerHTML = htmlContent;
+
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  let firstText: Text | null = null;
+  let node: Node | null;
+  while ((node = walker.nextNode())) {
+    if ((node as Text).data.length > 0) {
+      firstText = node as Text;
+      break;
     }
   }
+  if (!firstText) return htmlContent;
+  const re = new RegExp(`^${escaped}\\s+`);
+  if (re.test(firstText.data)) {
+    firstText.data = firstText.data.replace(re, "");
+    return container.innerHTML;
+  }
+  return htmlContent;
+}
+
+function wordParagraphStyle(
+  properties: Array<Element | undefined>,
+  paragraphRunProperties: Array<Element | undefined>,
+  styleChain: WordStyleDefinition[],
+  styleId: string,
+  wordStyles: WordStyleContext
+): {
+  tag: string;
+  style: string;
+  breakBefore: boolean;
+  editorStyleName: string;
+  docxStyleId?: string;
+  docxStyleName?: string;
+  headingLevel: number | null;
+  baseline: ParagraphBaselineStyle;
+} {
+  const outlineRaw = resolvedWordValue(properties, "outlineLvl");
+  const outlineLevel =
+    outlineRaw !== "" && /^\d+$/.test(outlineRaw) ? Number(outlineRaw) : null;
+
+  const resolvedIdentity = resolveCanonicalStyleFromDocx({
+    styleId,
+    chain: styleChain.map((s) => ({ id: s.id, name: s.name })),
+    outlineLevel,
+    isFootnoteContext: wordStyles.isFootnoteContext,
+  });
+
+  const { editorStyleName, docxStyleId, docxStyleName, headingLevel } = resolvedIdentity;
+  const canonicalToken = getDefaultStyleTokenByName(editorStyleName);
+  const isGenericBodyStyle = editorStyleName === "Document Text";
+
+  // Extract run properties from specific non-Normal styles before Normal/docDefaults,
+  // so docDefaults/Normal (e.g. 11pt normal) never overwrite Headings/Captions/Footnotes that omit w:sz.
+  const specificChain = isGenericBodyStyle
+    ? styleChain
+    : styleChain.filter((entry, idx) => {
+        if (idx === 0) return true;
+        const normalizedId = entry.id.trim().toLowerCase();
+        const normalizedName = (entry.name || "").trim().toLowerCase();
+        return (
+          normalizedId !== "normal" &&
+          normalizedName !== "normal" &&
+          normalizedName !== "document text" &&
+          normalizedId !== "documenttext"
+        );
+      });
+  const specificRunProperties = collectStyleRunProperties(wordStyles, specificChain);
+
+  const lowerEditor = editorStyleName.toLowerCase();
+  const tag =
+    headingLevel !== null && headingLevel >= 1 && headingLevel <= 6
+      ? `h${headingLevel}`
+      : lowerEditor.includes("quote")
+        ? "blockquote"
+        : "p";
+
+  const styles: string[] = [];
+
+  const resolvedFont =
+    resolveWordFontFromProperties(
+      isGenericBodyStyle ? paragraphRunProperties : specificRunProperties,
+      wordStyles
+    ) ||
+    canonicalToken?.family ||
+    resolveWordFontFromProperties(paragraphRunProperties, wordStyles);
+  if (resolvedFont) {
+    const cleanFont = resolvedFont.replace(/['"]/g, "").trim();
+    styles.push(
+      cleanFont.toLowerCase() === "calibri"
+        ? "font-family:Calibri, sans-serif"
+        : `font-family:${cleanFont}, Calibri, sans-serif`
+    );
+  }
+
+  const resolvedSizePt = isGenericBodyStyle
+    ? resolveWordFontSizePt(paragraphRunProperties) ?? canonicalToken?.size
+    : resolveWordFontSizePt(specificRunProperties) ??
+      canonicalToken?.size ??
+      resolveWordFontSizePt(paragraphRunProperties);
+  if (resolvedSizePt !== undefined && resolvedSizePt > 0) {
+    styles.push(`font-size:${resolvedSizePt}pt`);
+  }
+
+  const boldState = isGenericBodyStyle
+    ? resolvedWordToggleState(paragraphRunProperties, "b")
+    : resolvedWordToggleState(specificRunProperties, "b");
+  const isBold =
+    boldState !== undefined
+      ? boldState === "on"
+      : canonicalToken
+        ? canonicalToken.weight >= 600
+        : resolvedWordToggle(paragraphRunProperties, "b");
+  styles.push(`font-weight:${isBold ? 700 : 400}`);
+
+  const italicState = isGenericBodyStyle
+    ? resolvedWordToggleState(paragraphRunProperties, "i")
+    : resolvedWordToggleState(specificRunProperties, "i");
+  const isItalic =
+    italicState !== undefined
+      ? italicState === "on"
+      : canonicalToken?.italic !== undefined
+        ? Boolean(canonicalToken.italic)
+        : resolvedWordToggle(paragraphRunProperties, "i");
+  styles.push(`font-style:${isItalic ? "italic" : "normal"}`);
+
+  const underlineVal = resolvedWordValue(paragraphRunProperties, "u");
+  const isUnderline =
+    underlineVal !== ""
+      ? underlineVal !== "none"
+      : Boolean(canonicalToken?.underline);
+  styles.push(`text-decoration:${isUnderline ? "underline" : "none"}`);
+
+  const resolvedColor =
+    resolveWordColor(paragraphRunProperties, wordStyles) ||
+    (canonicalToken?.color && canonicalToken.color !== "primary"
+      ? canonicalToken.color
+      : undefined);
+  if (resolvedColor) {
+    styles.push(`color:${resolvedColor}`);
+  }
+
+  if (resolvedWordToggle(paragraphRunProperties, "caps")) {
+    styles.push("text-transform:uppercase");
+  }
+  if (resolvedWordToggle(paragraphRunProperties, "smallCaps")) {
+    styles.push("font-variant:small-caps");
+  }
+
+  const alignment = resolvedWordValue(properties, "jc");
+  const alignments: Record<string, string> = {
+    both: "justify",
+    distribute: "justify",
+    center: "center",
+    right: "right",
+    left: "left",
+    start: "left",
+    end: "right",
+  };
+  const resolvedAlign = alignments[alignment] || canonicalToken?.alignment || canonicalToken?.align;
+  if (resolvedAlign) {
+    styles.push(`text-align:${resolvedAlign}`);
+  }
+
+  const leftIndent =
+    resolvedWordAttribute(properties, "ind", "left") ??
+    resolvedWordAttribute(properties, "ind", "start");
+  const rightIndent =
+    resolvedWordAttribute(properties, "ind", "right") ??
+    resolvedWordAttribute(properties, "ind", "end");
+  const firstLineIndent = resolvedWordAttribute(properties, "ind", "firstLine");
+  const hangingIndent = resolvedWordAttribute(properties, "ind", "hanging");
+
+  if (leftIndent !== null && Number.isFinite(Number(leftIndent))) {
+    styles.push(`margin-left:${Number(leftIndent) / 20}pt`);
+  } else if (canonicalToken?.leftIndent) {
+    styles.push(`margin-left:${canonicalToken.leftIndent}pt`);
+  }
+  if (rightIndent !== null && Number.isFinite(Number(rightIndent))) {
+    styles.push(`margin-right:${Number(rightIndent) / 20}pt`);
+  } else if (canonicalToken?.rightIndent) {
+    styles.push(`margin-right:${canonicalToken.rightIndent}pt`);
+  }
+  if (firstLineIndent !== null && Number.isFinite(Number(firstLineIndent))) {
+    styles.push(`text-indent:${Number(firstLineIndent) / 20}pt`);
+  } else if (hangingIndent !== null && Number.isFinite(Number(hangingIndent))) {
+    styles.push(`text-indent:-${Number(hangingIndent) / 20}pt`);
+  } else if (canonicalToken?.specialIndent === "firstLine" && canonicalToken.specialIndentBy) {
+    styles.push(`text-indent:${canonicalToken.specialIndentBy}pt`);
+  } else if (canonicalToken?.specialIndent === "hanging" && canonicalToken.specialIndentBy) {
+    styles.push(`text-indent:-${canonicalToken.specialIndentBy}pt`);
+  }
+
+  const beforeSpacing = resolvedWordAttribute(properties, "spacing", "before");
+  const afterSpacing = resolvedWordAttribute(properties, "spacing", "after");
+  const lineSpacing = resolvedWordAttribute(properties, "spacing", "line");
+  const lineRule = resolvedWordAttribute(properties, "spacing", "lineRule");
+
+  if (beforeSpacing !== null && Number.isFinite(Number(beforeSpacing))) {
+    styles.push(`margin-top:${Number(beforeSpacing) / 20}pt`);
+  } else if (canonicalToken?.spaceBefore !== undefined) {
+    styles.push(`margin-top:${canonicalToken.spaceBefore}pt`);
+  } else {
+    styles.push("margin-top:0pt");
+  }
+
+  if (afterSpacing !== null && Number.isFinite(Number(afterSpacing))) {
+    styles.push(`margin-bottom:${Number(afterSpacing) / 20}pt`);
+  } else if (canonicalToken?.spaceAfter !== undefined) {
+    styles.push(`margin-bottom:${canonicalToken.spaceAfter}pt`);
+  } else {
+    styles.push("margin-bottom:0pt");
+  }
+
+  if (lineSpacing !== null && Number(lineSpacing) > 0) {
+    const line = Number(lineSpacing);
+    const lineHeight =
+      lineRule === "exact" || lineRule === "atLeast"
+        ? `${line / 20}pt`
+        : `${Number((line / 240).toFixed(3))}`;
+    styles.push(`line-height:${lineHeight}`);
+  } else if (canonicalToken?.lineHeight) {
+    styles.push(`line-height:${canonicalToken.lineHeight}`);
+  }
+
+  const pShd = resolvedWordAttribute(properties, "shd", "fill");
+  if (pShd && /^[0-9a-f]{6}$/i.test(pShd) && pShd.toLowerCase() !== "auto") {
+    styles.push(`background-color:#${pShd}`);
+  }
+
   const paragraphBorders = resolvedWordProperties(properties, "pBdr");
   for (const side of ["top", "right", "bottom", "left"] as const) {
     const border = directChild(paragraphBorders ?? document.createElement("div"), side);
@@ -1273,11 +1661,29 @@ function wordParagraphStyle(properties: Array<Element | undefined>, styleId: str
     const space = Number(wordAttribute(border, "space"));
     if (space > 0) styles.push(`padding-${side}:${(space * 96) / 72}px`);
   }
+
   if (resolvedWordToggle(properties, "keepNext")) styles.push("break-after:avoid-page");
   if (resolvedWordToggle(properties, "keepLines") || resolvedWordToggle(properties, "widowControl")) styles.push("break-inside:avoid");
   const bidi = resolvedWordProperties(properties, "bidi");
   if (bidi) styles.push("direction:rtl");
-  return { tag, style: styles.join(";"), breakBefore: resolvedWordToggle(properties, "pageBreakBefore") };
+
+  return {
+    tag,
+    style: styles.join(";"),
+    breakBefore: resolvedWordToggle(properties, "pageBreakBefore"),
+    editorStyleName,
+    docxStyleId,
+    docxStyleName,
+    headingLevel,
+    baseline: {
+      fontFamily: resolvedFont,
+      fontSizePt: resolvedSizePt,
+      bold: isBold,
+      italic: isItalic,
+      underline: isUnderline,
+      color: resolvedColor,
+    },
+  };
 }
 
 async function renderWordParagraph(
@@ -1297,31 +1703,101 @@ async function renderWordParagraph(
     ...styleChain.map((style) => style.paragraphProperties),
     wordStyles.defaultParagraphProperties,
   ];
-  const paragraphRunProperties = [
-    directChild(properties ?? document.createElement("div"), "rPr"),
-    ...styleChain.map((style) => style.runProperties),
+  const inheritedStyleRunProperties = [
+    ...collectStyleRunProperties(wordStyles, styleChain),
     wordStyles.defaultRunProperties,
   ];
-  const paragraphStyle = wordParagraphStyle(paragraphProperties, paragraphStyleId);
-  const content = await renderWordInlineChildren(paragraph, zip, relationships, resolveTarget, wordStyles, paragraphRunProperties);
+  // Paragraph mark <w:pPr><w:rPr> must not override run style inheritance from <w:style>/<w:docDefaults>
+  const paragraphStyle = wordParagraphStyle(
+    paragraphProperties,
+    inheritedStyleRunProperties,
+    styleChain,
+    paragraphStyleId,
+    wordStyles,
+  );
+  let content = await renderWordInlineChildren(
+    paragraph,
+    zip,
+    relationships,
+    resolveTarget,
+    wordStyles,
+    inheritedStyleRunProperties,
+    paragraphStyle.baseline,
+  );
   const sectionBreak = directChild(properties ?? document.createElement("div"), "sectPr");
   const sectionBreakType = wordAttribute(directChild(sectionBreak ?? document.createElement("div"), "type"), "val") ?? "nextPage";
   const isEmpty = !content.replace(/<br\s*\/?\s*>/gi, "").trim();
   if (isEmpty && !paragraphStyle.breakBefore && !sectionBreak) return "<p><br/></p>";
+
   const prefix = paragraphStyle.breakBefore ? '<div data-page-break="true"></div>' : "";
   const numPr = resolvedWordProperties(paragraphProperties, "numPr");
   const numberId = wordValue(numPr, "numId");
   const listFormat = numberId ? listFormats.get(numberId) : undefined;
-  if (listFormat === "bullet") return `${prefix}<ul><li>${content || "<br/>"}</li></ul>${sectionBreak && sectionBreakType !== "continuous" ? '<div data-page-break="true"></div>' : ""}`;
-  if (listFormat === "number") {
-    const listStart = (listCounters.get(numberId!) ?? 0) + 1;
-    listCounters.set(numberId!, listStart);
-    return `${prefix}<ol start="${listStart}"><li>${content || "<br/>"}</li></ol>${sectionBreak && sectionBreakType !== "continuous" ? '<div data-page-break="true"></div>' : ""}`;
+
+  if (paragraphStyle.headingLevel === null) {
+    if (listFormat === "bullet") {
+      return `${prefix}<ul><li>${content || "<br/>"}</li></ul>${sectionBreak && sectionBreakType !== "continuous" ? '<div data-page-break="true"></div>' : ""}`;
+    }
+    if (listFormat === "number") {
+      const listStart = (listCounters.get(numberId!) ?? 0) + 1;
+      listCounters.set(numberId!, listStart);
+      return `${prefix}<ol start="${listStart}"><li>${content || "<br/>"}</li></ol>${sectionBreak && sectionBreakType !== "continuous" ? '<div data-page-break="true"></div>' : ""}`;
+    }
+  } else {
+    const lvl = paragraphStyle.headingLevel;
+    wordStyles.headingCounters[lvl - 1]++;
+    for (let idx = lvl; idx < 9; idx++) wordStyles.headingCounters[idx] = 0;
+    const expectedNum = wordStyles.headingCounters.slice(0, lvl).join(".");
+    content = stripDuplicateHeadingPrefix(content, expectedNum);
   }
+
   const tag = paragraphStyle.tag;
+  const attrs: string[] = [
+    `data-style="${escapeHtml(paragraphStyle.editorStyleName)}"`,
+    `data-style-name="${escapeHtml(paragraphStyle.editorStyleName)}"`,
+  ];
+  if (paragraphStyle.docxStyleId) {
+    attrs.push(`data-docx-style-id="${escapeHtml(paragraphStyle.docxStyleId)}"`);
+  }
+  if (paragraphStyle.docxStyleName) {
+    attrs.push(`data-docx-style-name="${escapeHtml(paragraphStyle.docxStyleName)}"`);
+  }
+  if (paragraphStyle.headingLevel !== null && paragraphStyle.headingLevel >= 7) {
+    attrs.push(`data-heading-level="${paragraphStyle.headingLevel}"`);
+  }
+  if (wordStyles.isFootnoteContext) {
+    attrs.push('data-footnote="true"');
+  }
+
+  const attrStr = attrs.length ? ` ${attrs.join(" ")}` : "";
   const styleAttr = paragraphStyle.style ? ` style="${escapeHtml(paragraphStyle.style)}"` : "";
   const suffix = sectionBreak && sectionBreakType !== "continuous" ? '<div data-page-break="true"></div>' : "";
-  return `${prefix}<${tag}${styleAttr}>${content || "<br/>"}</${tag}>${suffix}`;
+  return `${prefix}<${tag}${attrStr}${styleAttr}>${content || "<br/>"}</${tag}>${suffix}`;
+}
+
+async function renderWordFootnotesSection(
+  zip: JSZip,
+  relationships: Map<string, WordRelationship>,
+  resolveTarget: ResolveTarget,
+  listFormats: Map<string, WordListFormat>,
+  listCounters: Map<string, number>,
+  wordStyles: WordStyleContext,
+): Promise<string> {
+  if (wordStyles.footnotesById.size === 0) return "";
+  const fnContext: WordStyleContext = {
+    ...wordStyles,
+    isFootnoteContext: true,
+  };
+  const blocks: string[] = [];
+  for (const [, fnEl] of wordStyles.footnotesById.entries()) {
+    const rendered = (
+      await renderWordBlocks(fnEl, zip, relationships, resolveTarget, listFormats, listCounters, fnContext)
+    ).trim();
+    if (rendered && rendered !== "<p><br/></p>") {
+      blocks.push(rendered);
+    }
+  }
+  return blocks.join("");
 }
 
 async function renderWordInlineChildren(
@@ -1331,6 +1807,7 @@ async function renderWordInlineChildren(
   resolveTarget: ResolveTarget,
   wordStyles: WordStyleContext,
   paragraphRunProperties: Array<Element | undefined>,
+  paragraphBaseline?: ParagraphBaselineStyle,
 ): Promise<string> {
   const parts: string[] = [];
   for (const child of Array.from(parent.children)) {
@@ -1339,7 +1816,8 @@ async function renderWordInlineChildren(
       const properties = directChild(child, "rPr");
       const runStyleId = wordValue(properties, "rStyle");
       const runStyleChain = wordStyleChain(wordStyles, runStyleId, "character");
-      const runProperties = [properties, ...runStyleChain.map((style) => style.runProperties), ...paragraphRunProperties];
+      const runOnlyProperties = [properties, ...runStyleChain.map((style) => style.runProperties)];
+      const runProperties = [...runOnlyProperties, ...paragraphRunProperties];
       const runParts: string[] = [];
       for (const item of Array.from(child.children)) {
         if (item.localName === "rPr") continue;
@@ -1347,6 +1825,11 @@ async function renderWordInlineChildren(
           runParts.push(escapeHtml(item.textContent ?? ""));
         } else if (item.localName === "tab") {
           runParts.push("&#9;");
+        } else if (item.localName === "footnoteReference" || item.localName === "endnoteReference") {
+          const refId = wordAttribute(item, "id");
+          if (refId) {
+            runParts.push(`<sup>${escapeHtml(refId)}</sup>`);
+          }
         } else if (item.localName === "br" || item.localName === "cr") {
           if (wordAttribute(item, "type") === "page") runParts.push('<div data-page-break="true"></div>');
           else runParts.push("<br/>");
@@ -1363,37 +1846,59 @@ async function renderWordInlineChildren(
       }
       let content = runParts.join("");
       if (!content) continue;
-      if (resolvedWordToggle(runProperties, "b")) content = `<strong>${content}</strong>`;
-      if (resolvedWordToggle(runProperties, "i")) content = `<em>${content}</em>`;
-      const underline = resolvedWordValue(runProperties, "u");
-      if (underline && underline !== "none") content = `<u>${content}</u>`;
-      if (resolvedWordToggle(runProperties, "strike") || resolvedWordToggle(runProperties, "dstrike")) content = `<s>${content}</s>`;
-      const colorProperty = resolvedWordProperties(runProperties, "color");
-      const color = wordAttribute(colorProperty, "val") ?? "";
+
+      const boldOverride = resolvedWordToggleState(runOnlyProperties, "b");
+      const italicOverride = resolvedWordToggleState(runOnlyProperties, "i");
+      const underlineOverride = resolvedWordValue(runOnlyProperties, "u");
+      const baseBold = paragraphBaseline?.bold ?? false;
+      const baseItalic = paragraphBaseline?.italic ?? false;
+      const baseUnderline = paragraphBaseline?.underline ?? false;
+
+      if (boldOverride === "on" && !baseBold) {
+        content = `<strong>${content}</strong>`;
+      }
+      if (italicOverride === "on" && !baseItalic) {
+        content = `<em>${content}</em>`;
+      }
+      if (underlineOverride && underlineOverride !== "none" && !baseUnderline) {
+        content = `<u>${content}</u>`;
+      }
+      if (resolvedWordToggle(runProperties, "strike") || resolvedWordToggle(runProperties, "dstrike")) {
+        content = `<s>${content}</s>`;
+      }
+
+      const style: string[] = [];
+      if (boldOverride === "off" && baseBold) style.push("font-weight:400");
+      if (italicOverride === "off" && baseItalic) style.push("font-style:normal");
+      if (underlineOverride === "none" && baseUnderline) style.push("text-decoration:none");
+
+      const runColor = resolveWordColor(runOnlyProperties, wordStyles);
+      if (runColor && runColor !== paragraphBaseline?.color) {
+        style.push(`color:${runColor}`);
+      }
+
       const highlight = resolvedWordValue(runProperties, "highlight");
       const shading = resolvedWordProperties(runProperties, "shd");
       const shadingFill = wordAttribute(shading, "fill");
-      const fontSize = Number(resolvedWordValue(runProperties, "sz"));
-      const fontSizeComplexScript = Number(resolvedWordValue(runProperties, "szCs"));
-      const fonts = resolvedWordProperties(runProperties, "rFonts");
-      const font = wordAttribute(fonts, "ascii") || wordAttribute(fonts, "hAnsi") || wordAttribute(fonts, "eastAsia");
-      const style: string[] = [];
-      if (/^[0-9a-f]{6}$/i.test(color)) style.push(`color:#${color}`);
-      if (!/^[0-9a-f]{6}$/i.test(color)) {
-        const themeColor = wordAttribute(colorProperty, "themeColor");
-        const resolvedThemeColor = themeColor ? readThemeColor(themeColor, wordStyles) : undefined;
-        if (resolvedThemeColor) style.push(`color:${resolvedThemeColor}`);
-      }
       if (/^[0-9a-f]{6}$/i.test(highlight)) style.push(`background-color:#${highlight}`);
       else if (highlight && highlight !== "none") style.push(`background-color:${highlight}`);
       if (shadingFill && /^[0-9a-f]{6}$/i.test(shadingFill)) style.push(`background-color:#${shadingFill}`);
-      if (fontSize > 0) style.push(`font-size:${(fontSize * 2) / 3}px`);
-      else if (fontSizeComplexScript > 0) style.push(`font-size:${(fontSizeComplexScript * 2) / 3}px`);
-      if (font) style.push(`font-family:${JSON.stringify(font)}`);
-      if (resolvedWordToggle(runProperties, "caps")) style.push("text-transform:uppercase");
-      if (resolvedWordToggle(runProperties, "smallCaps")) style.push("font-variant:small-caps");
-      const charSpacing = Number(resolvedWordValue(runProperties, "spacing"));
-      if (charSpacing) style.push(`letter-spacing:${charSpacing / 15}px`);
+
+      const runSizePt = resolveWordFontSizePt(runOnlyProperties);
+      if (runSizePt !== undefined && runSizePt !== paragraphBaseline?.fontSizePt) {
+        style.push(`font-size:${runSizePt}pt`);
+      }
+
+      const runFont = resolveWordFontFromProperties(runOnlyProperties, wordStyles);
+      if (runFont && runFont !== paragraphBaseline?.fontFamily) {
+        style.push(`font-family:${runFont.replace(/['"]/g, "").trim()}, Calibri, sans-serif`);
+      }
+
+      if (resolvedWordToggle(runOnlyProperties, "caps")) style.push("text-transform:uppercase");
+      if (resolvedWordToggle(runOnlyProperties, "smallCaps")) style.push("font-variant:small-caps");
+      const charSpacing = Number(resolvedWordValue(runOnlyProperties, "spacing"));
+      if (charSpacing) style.push(`letter-spacing:${charSpacing / 20}pt`);
+
       if (style.length) content = `<span style="${escapeHtml(style.join(";"))}">${content}</span>`;
       const verticalAlignment = resolvedWordValue(runProperties, "vertAlign");
       if (verticalAlignment === "superscript") content = `<sup>${content}</sup>`;
@@ -1402,7 +1907,15 @@ async function renderWordInlineChildren(
     } else if (child.localName === "hyperlink") {
       const relId = wordAttribute(child, "id");
       const rel = relId ? relationships.get(relId) : undefined;
-      const content = await renderWordInlineChildren(child, zip, relationships, resolveTarget, wordStyles, paragraphRunProperties);
+      const content = await renderWordInlineChildren(
+        child,
+        zip,
+        relationships,
+        resolveTarget,
+        wordStyles,
+        paragraphRunProperties,
+        paragraphBaseline,
+      );
       parts.push(rel?.external && /^https?:|^mailto:/i.test(rel.target)
         ? `<a href="${escapeHtml(rel.target)}">${content}</a>`
         : content);
@@ -1412,7 +1925,15 @@ async function renderWordInlineChildren(
       if (wordAttribute(child, "type") === "page") parts.push('<div data-page-break="true"></div>');
       else parts.push("<br/>");
     } else if (["sdt", "sdtcontent", "customxml", "smarttag", "ins", "del", "moveto", "movefrom", "dir", "bdo", "fldsimple", "ruby", "rt", "flddata"].includes(child.localName?.toLowerCase() || child.nodeName.replace(/^.*:/, "").toLowerCase())) {
-      parts.push(await renderWordInlineChildren(child, zip, relationships, resolveTarget, wordStyles, paragraphRunProperties));
+      parts.push(await renderWordInlineChildren(
+        child,
+        zip,
+        relationships,
+        resolveTarget,
+        wordStyles,
+        paragraphRunProperties,
+        paragraphBaseline,
+      ));
     }
   }
   return parts.join("");
@@ -1481,19 +2002,22 @@ async function renderWordImage(
   if (width > 0 && Number.isFinite(width)) styles.push(`width:${width}px`);
   if (height > 0 && Number.isFinite(height) && !(width > 0)) styles.push(`height:${height}px`);
 
-  // Floating Word pictures use anchor/wrap elements. Preserve the common
-  // right/center and text-wrapping behavior with CSS floats or block alignment.
-  const isAnchored = drawing.getElementsByTagNameNS("*", "anchor").length > 0;
+  // Floating Word pictures use anchor/wrap elements. Preserve all 7 Word wrapping modes
+  // cleanly with data-wrap-mode attributes and matching layout CSS.
+  const anchorEl = drawing.getElementsByTagNameNS("*", "anchor")[0];
+  const isAnchored = Boolean(anchorEl);
+  const behindDoc = anchorEl ? wordAttribute(anchorEl, "behindDoc") === "1" : false;
   const horizontalPosition = drawing.getElementsByTagNameNS("*", "positionH")[0];
   const verticalPosition = drawing.getElementsByTagNameNS("*", "positionV")[0];
   const horizontalAlignment = directChild(horizontalPosition ?? document.createElement("div"), "align")?.textContent?.trim().toLowerCase();
+  const hasWrapSquare = drawing.getElementsByTagNameNS("*", "wrapSquare").length > 0;
+  const hasWrapTight = drawing.getElementsByTagNameNS("*", "wrapTight").length > 0;
+  const hasWrapThrough = drawing.getElementsByTagNameNS("*", "wrapThrough").length > 0;
   const hasTopBottomWrap = drawing.getElementsByTagNameNS("*", "wrapTopAndBottom").length > 0;
-  const hasSideWrap = drawing.getElementsByTagNameNS("*", "wrapSquare").length > 0
-    || drawing.getElementsByTagNameNS("*", "wrapTight").length > 0
-    || drawing.getElementsByTagNameNS("*", "wrapThrough").length > 0;
+  const hasWrapNone = drawing.getElementsByTagNameNS("*", "wrapNone").length > 0;
 
   const distance = (name: string) => {
-    const value = Number(wordAttribute(drawing, name));
+    const value = Number(wordAttribute(drawing, name) ?? (anchorEl ? wordAttribute(anchorEl, name) : null));
     return Number.isFinite(value) && value > 0 ? value / 9525 : 0;
   };
   const distanceTop = distance("distT");
@@ -1501,33 +2025,86 @@ async function renderWordImage(
   const distanceBottom = distance("distB");
   const distanceLeft = distance("distL");
 
-  if (isAnchored && hasSideWrap && horizontalAlignment !== "center") {
-    styles.push(
-      `float:${horizontalAlignment === "right" ? "right" : "left"}`,
-      `margin:${distanceTop}px ${distanceRight}px ${distanceBottom}px ${distanceLeft}px`,
-    );
-  } else if (isAnchored && (hasTopBottomWrap || horizontalAlignment === "center")) {
-    styles.push("display:block", `margin:${distanceTop}px auto ${distanceBottom}px`);
-  } else {
+  let wrapMode = "inline";
+  let wrapAlign = horizontalAlignment === "right" ? "right" : horizontalAlignment === "center" ? "center" : "left";
+
+  if (!isAnchored) {
+    wrapMode = "inline";
     styles.push("display:inline-block");
+  } else if (hasWrapSquare || hasWrapTight || hasWrapThrough) {
+    wrapMode = hasWrapTight ? "tight" : hasWrapThrough ? "through" : "square";
+    if (horizontalAlignment === "center") {
+      wrapAlign = "center";
+      styles.push("display:block", `margin:${distanceTop}px auto ${distanceBottom}px`);
+    } else {
+      const floatSide = horizontalAlignment === "right" ? "right" : "left";
+      wrapAlign = floatSide;
+      const topM = distanceTop || 4;
+      const botM = distanceBottom || 8;
+      const sideGutter = floatSide === "right" ? `${distanceLeft || 12}px` : `${distanceRight || 12}px`;
+      styles.push(
+        "display:block",
+        `float:${floatSide}`,
+        floatSide === "right"
+          ? `margin:${topM}px ${distanceRight}px ${botM}px ${sideGutter}`
+          : `margin:${topM}px ${sideGutter} ${botM}px ${distanceLeft}px`,
+      );
+      if (wrapMode === "tight") {
+        styles.push("shape-outside:inset(0 round 12px)", "shape-margin:6px");
+      } else if (wrapMode === "through") {
+        styles.push("shape-outside:polygon(0 0,94% 0,100% 50%,94% 100%,0 100%)", "shape-margin:3px");
+      }
+    }
+  } else if (hasTopBottomWrap || (!hasWrapNone && horizontalAlignment === "center")) {
+    wrapMode = "topBottom";
+    styles.push("display:block", "clear:both", `margin:${distanceTop || 12}px auto ${distanceBottom || 12}px`);
+  } else if (hasWrapNone || behindDoc) {
+    wrapMode = behindDoc ? "behind" : "inFront";
+    const xOffset = Number(directChild(horizontalPosition ?? document.createElement("div"), "posOffset")?.textContent) / 9525;
+    const yOffset = Number(directChild(verticalPosition ?? document.createElement("div"), "posOffset")?.textContent) / 9525;
+    const leftPx = Number.isFinite(xOffset) ? Math.round(xOffset) : 0;
+    const topPx = Number.isFinite(yOffset) ? Math.round(yOffset) : 0;
+    styles.push(
+      "position:absolute",
+      `left:${leftPx}px`,
+      `top:${topPx}px`,
+      "display:block",
+      "float:none",
+      "margin:0",
+      `z-index:${behindDoc ? -1 : 25}`,
+    );
+  } else {
+    wrapMode = "square";
+    styles.push("display:block", "float:left", "margin:4px 12px 8px 0");
   }
 
-  // Page-relative anchors can be mapped to the editor page's positioned
-  // section, preserving Word's stored X/Y location instead of flowing inline.
+  // Page-relative anchors override position if explicit page coordinates were stored
   if (isAnchored
     && wordAttribute(horizontalPosition, "relativeFrom") === "page"
-    && wordAttribute(verticalPosition, "relativeFrom") === "page") {
+    && wordAttribute(verticalPosition, "relativeFrom") === "page"
+    && (wrapMode === "behind" || wrapMode === "inFront" || !hasWrapSquare && !hasWrapTight && !hasWrapThrough && !hasTopBottomWrap)) {
     const x = Number(directChild(horizontalPosition!, "posOffset")?.textContent) / 9525;
     const y = Number(directChild(verticalPosition!, "posOffset")?.textContent) / 9525;
     if (Number.isFinite(x) && Number.isFinite(y)) {
-      styles.push("position:absolute", `left:${x}px`, `top:${y}px`, "display:block", "float:none", "margin:0");
+      if (wrapMode !== "behind" && wrapMode !== "inFront") {
+        wrapMode = behindDoc ? "behind" : "inFront";
+      }
+      styles.push(
+        "position:absolute",
+        `left:${Math.round(x)}px`,
+        `top:${Math.round(y)}px`,
+        "display:block",
+        "float:none",
+        "margin:0",
+        `z-index:${wrapMode === "behind" ? -1 : 25}`,
+      );
     }
   }
 
   const properties = drawing.getElementsByTagNameNS("*", "docPr")[0]
     ?? drawing.getElementsByTagNameNS("*", "cNvPr")[0];
   const alt = wordAttribute(properties, "descr") || wordAttribute(properties, "title") || "Imported image";
-  return `<img src="data:${mime};base64,${data}" alt="${escapeHtml(alt)}" style="${styles.join(";")}"/>`;
+  return `<img data-wrap-mode="${wrapMode}" data-wrap-align="${wrapAlign}" src="data:${mime};base64,${data}" alt="${escapeHtml(alt)}" style="${styles.join(";")}"/>`;
 }
 
 async function renderWordTable(
@@ -1633,7 +2210,11 @@ function sanitizeImportedHtml(html: string): string {
     "class", "style", "href", "src", "alt", "title", "width", "height", "colspan", "rowspan",
     "start", "type", "data-page-break", "data-imported-pdf-page", "data-source-page",
     "data-table", "data-table-layout", "data-active-table", "border", "cellpadding", "cellspacing",
-    "valign", "align"
+    "valign", "align",
+    "data-style", "data-style-name", "data-docx-style-id", "data-docx-style-name",
+    "data-heading-level", "data-heading", "data-footnote", "role", "aria-level",
+    "data-wrap-mode", "data-wrap-align", "data-picture-figure", "data-picture-id",
+    "data-picture-selected", "data-picture-config", "contenteditable"
   ]);
   doc.body.querySelectorAll("*").forEach((element) => {
     for (const attribute of Array.from(element.attributes)) {
@@ -1646,7 +2227,7 @@ function sanitizeImportedHtml(html: string): string {
       if (name === "src" && !/^data:image\/(png|jpe?g|gif|bmp|webp|svg\+xml);base64,/i.test(attribute.value.trim())) element.removeAttribute(attribute.name);
       if (name === "style") {
         const safe = attribute.value.split(";").filter((declaration) =>
-          /^(color|background-color|font-family|font-size|font-weight|font-style|font-variant|text-transform|text-decoration|text-align|text-indent|letter-spacing|margin|margin-(top|bottom|left|right)|padding|padding-(top|bottom|left|right)|border|border-(top|bottom|left|right)|border-collapse|width|height|line-height|vertical-align|object-fit|display|float|position|left|top|table-layout|box-sizing|word-break|overflow-wrap)\s*:/i.test(declaration.trim())
+          /^(color|background-color|font-family|font-size|font-weight|font-style|font-variant|text-transform|text-decoration|text-align|text-indent|letter-spacing|margin|margin-(top|bottom|left|right)|padding|padding-(top|bottom|left|right)|border|border-(top|bottom|left|right)|border-collapse|width|max-width|height|line-height|vertical-align|object-fit|display|float|clear|position|left|top|z-index|transform|shape-outside|shape-margin|user-select|table-layout|box-sizing|word-break|overflow-wrap|direction|break-after|break-inside)\s*:/i.test(declaration.trim())
           && !/url\s*\(|expression\s*\(/i.test(declaration)
         );
         if (safe.length) element.setAttribute("style", safe.join(";"));
@@ -1852,38 +2433,28 @@ export async function parsePdfBuffer(buffer: ArrayBuffer): Promise<{
 
             const avgFontSize =
               line.words.reduce((sum: number, w: PositionedItem) => sum + w.fontSize, 0) / (line.words.length || 1);
-            const isHeading1 = avgFontSize >= 22;
-            const isHeading2 = avgFontSize >= 17 && !isHeading1;
-            const isHeading3 = avgFontSize >= 14 && !isHeading1 && !isHeading2;
+            const roundedPt = Math.max(6, Math.round(avgFontSize * 2) / 2);
 
             const verticalGap = lineIdx > 0 ? line.y - prevLineY : 0;
+            const fontSizeChanged = lineIdx > 0 && Math.abs(avgFontSize - prevFontSize) >= 1.5;
             const isNewParagraph =
-              verticalGap > Math.max(16, prevFontSize * 1.5) ||
-              isHeading1 ||
-              isHeading2 ||
-              isHeading3;
+              verticalGap > Math.max(16, prevFontSize * 1.5) || fontSizeChanged;
 
             if (isNewParagraph && currentParagraph.length > 0) {
-              htmlBlocks.push(`<p>${currentParagraph.join(" ")}</p>`);
+              const pSize = Math.max(6, Math.round(prevFontSize * 2) / 2);
+              htmlBlocks.push(`<p data-style="Document Text" style="font-size:${pSize}pt;margin-top:0pt;margin-bottom:4pt;">${currentParagraph.join(" ")}</p>`);
               currentParagraph = [];
             }
 
-            if (isHeading1) {
-              htmlBlocks.push(`<h1>${cleanLine}</h1>`);
-            } else if (isHeading2) {
-              htmlBlocks.push(`<h2>${cleanLine}</h2>`);
-            } else if (isHeading3) {
-              htmlBlocks.push(`<h3>${cleanLine}</h3>`);
-            } else {
-              currentParagraph.push(cleanLine);
-            }
+            currentParagraph.push(cleanLine);
 
             prevLineY = line.y;
             prevFontSize = avgFontSize;
           }
 
           if (currentParagraph.length > 0) {
-            htmlBlocks.push(`<p>${currentParagraph.join(" ")}</p>`);
+            const pSize = Math.max(6, Math.round(prevFontSize * 2) / 2);
+            htmlBlocks.push(`<p data-style="Document Text" style="font-size:${pSize}pt;margin-top:0pt;margin-bottom:4pt;">${currentParagraph.join(" ")}</p>`);
           }
 
           if (htmlBlocks.length > 0) {

@@ -261,16 +261,37 @@ export const printService = {
         });
       });
 
-      // Decouple Chart figures so ChartHydration doesn't wipe cloned mounts
-      const cloneCharts = clone.querySelectorAll<HTMLElement>(".editor-chart-figure");
-      cloneCharts.forEach((chartFig) => {
-        chartFig.classList.remove("editor-chart-figure");
-        chartFig.classList.add("print-chart-figure");
-        const chartMount = chartFig.querySelector(".editor-chart-mount");
-        if (chartMount) {
-          chartMount.classList.remove("editor-chart-mount");
-          chartMount.classList.add("print-chart-mount");
-        }
+      // Decouple all hydrated figure mounts so MutationObserver hydrators don't wipe cloned print DOM
+      const figureClasses = [
+        ["editor-chart-figure", "print-chart-figure", "editor-chart-mount", "print-chart-mount"],
+        ["editor-picture-figure", "print-picture-figure", "editor-picture-mount", "print-picture-mount"],
+        ["editor-icon-figure", "print-icon-figure", "editor-icon-mount", "print-icon-mount"],
+        ["editor-shape-figure", "print-shape-figure", "editor-shape-mount", "print-shape-mount"],
+        ["editor-smartart-figure", "print-smartart-figure", "editor-smartart-mount", "print-smartart-mount"],
+      ] as const;
+
+      figureClasses.forEach(([figCls, printFigCls, mountCls, printMountCls]) => {
+        clone.querySelectorAll<HTMLElement>(`.${figCls}`).forEach((fig) => {
+          fig.classList.remove(figCls);
+          fig.classList.add(printFigCls);
+          const mount = fig.querySelector<HTMLElement>(`.${mountCls}`);
+          if (mount) {
+            mount.classList.remove(mountCls);
+            mount.classList.add(printMountCls);
+          }
+        });
+      });
+
+      // Strip interactive selection handles, floating UI controls, and selection outlines on print clones
+      clone
+        .querySelectorAll('.resize-handle, .rotate-handle, [data-editor-ui="true"]')
+        .forEach((uiEl) => uiEl.remove());
+      clone.querySelectorAll<HTMLElement>("[data-figure-selected]").forEach((selFig) => {
+        selFig.removeAttribute("data-figure-selected");
+        selFig.style.outline = "none";
+      });
+      clone.querySelectorAll<HTMLElement>(".ring-2, .ring-1, .ring-brand, .ring-primary").forEach((ringEl) => {
+        ringEl.classList.remove("ring-2", "ring-1", "ring-brand", "ring-primary", "shadow-xl");
       });
 
       printRoot.appendChild(clone);

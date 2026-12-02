@@ -20,7 +20,15 @@ and provides true Word-style content-overflow pagination across pages.
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { useEditor, getCaretCharacterOffsetWithin, type ViewMode } from "../../context/EditorContext";
-import { updateHeadingNumbers } from "../../modules/styles/utils/headingNumbering";
+import {
+  cleanupEmptyDeletedHeadingAfterInput,
+  cleanupOrphanedNumberSpans,
+  findClosestHeadingBlock,
+  handleHeadingEnterCleanup,
+  handleHeadingKeyboardDeletion,
+  isHeadingNumberNode,
+  updateHeadingNumbers,
+} from "../../modules/styles/utils/headingNumbering";
 import { useDocumentModel, type PageModel, type SectionModel, type PageBorderConfig } from "../../store/documentModel";
 import { useHeaderFooter } from "../../modules/document/context/HeaderFooterContext";
 import {
@@ -34,6 +42,7 @@ import { IconHydration } from "@/features/editor/modules/figures/modules/icons";
 import { ShapeHydration } from "@/features/editor/modules/figures/modules/shapes";
 import { ChartHydration, useChartContext } from "@/features/editor/modules/figures/modules/chart";
 import { SmartArtHydration } from "@/features/editor/modules/figures/modules/smartart";
+import { useFigureKeyboardDeletion } from "@/features/editor/modules/figures/hooks";
 import { useTrackChanges } from "../../modules/trackChanges";
 import DocumentRuler from "./DocumentRuler";
 import { useSettings } from "../../modules/settings/hooks";
@@ -74,6 +83,10 @@ export default function Workspace() {
   } = useEditor();
 
   const { settings } = useSettings();
+
+  useFigureKeyboardDeletion({
+    enabled: isEditable && viewMode !== "read" && !isHeaderFooterActive,
+  });
 
   const [activeTable, setActiveTable] = useState<HTMLTableElement | null>(null);
   const [tableContextMenu, setTableContextMenu] = useState<TableContextMenuState>({
@@ -372,6 +385,16 @@ export default function Workspace() {
       </div>
 
       {/* DOCUMENT CHART, SMARTART, ICON & SHAPE HYDRATION */}
+      <style>{`
+        .editor-figure:focus {
+          outline: none;
+        }
+        .editor-figure[data-figure-selected="true"]:not(.editor-chart-figure):not(.editor-smartart-figure):not(.editor-picture-figure):not(.editor-icon-figure):not(.editor-shape-figure) {
+          outline: 2px solid var(--color-primary, #3b82f6);
+          outline-offset: 2px;
+          border-radius: 4px;
+        }
+      `}</style>
       <ChartHydration />
       <SmartArtHydration />
       <IconHydration />
@@ -773,12 +796,25 @@ function restoreSelection(container: HTMLElement, saved: SavedSelection | null):
       const nextCharIndex = charIndex + textLen;
 
       if (!found.startNode && savedStart >= charIndex && savedStart <= nextCharIndex) {
-        found.startNode = node;
-        found.startOffset = savedStart - charIndex;
+        if (!isHeadingNumberNode(node)) {
+          found.startNode = node;
+          found.startOffset = savedStart - charIndex;
+        }
       }
       if (!found.endNode && savedEnd >= charIndex && savedEnd <= nextCharIndex) {
+        if (!isHeadingNumberNode(node)) {
+          found.endNode = node;
+          found.endOffset = savedEnd - charIndex;
+        }
+      }
+
+      if (!found.startNode && savedStart < charIndex && !isHeadingNumberNode(node)) {
+        found.startNode = node;
+        found.startOffset = 0;
+      }
+      if (!found.endNode && savedEnd < charIndex && !isHeadingNumberNode(node)) {
         found.endNode = node;
-        found.endOffset = savedEnd - charIndex;
+        found.endOffset = 0;
       }
 
       charIndex = nextCharIndex;
@@ -1177,6 +1213,7 @@ function DocumentPage({
     if (!element.hasChildNodes() || element.innerHTML.trim() === "" || lastHtmlRef.current === null) {
       element.innerHTML = cleanChartMountsForHtml(html) || "<p><br></p>";
       lastHtmlRef.current = html;
+      updateHeadingNumbers(element);
       return;
     }
 
@@ -1216,6 +1253,8 @@ function DocumentPage({
 
     const onNativeInput = (e: Event) => {
       handleTcInput(e, pageId);
+      cleanupEmptyDeletedHeadingAfterInput(e, el);
+      cleanupOrphanedNumberSpans(el);
       updateHeadingNumbers(el);
       checkAndPaginateOverflow();
     };
@@ -1713,9 +1752,12 @@ function DocumentPage({
         return;
       }
 
+      const headingBeforeEnter = findClosestHeadingBlock(node, container);
+
       // Normal Enter: Browser creates a new paragraph on current page
       // Check for content overflow after the DOM has updated
       setTimeout(() => {
+        handleHeadingEnterCleanup(headingBeforeEnter, container);
         checkAndPaginateOverflow();
       }, 50);
       return;
@@ -1768,17 +1810,25 @@ function DocumentPage({
     }
 
     // ------------------------------------------------------------------
-    // 4. Backspace at start of page (Page N > 1)
+    // 4. Backspace inside Heading 1-9 or at start of page (Page N > 1)
     // ------------------------------------------------------------------
     if (e.key === "Backspace") {
+      if (!showMarkup && handleHeadingKeyboardDeletion(e, container)) {
+        handleInput();
+        return;
+      }
       handleBackspaceKey(e);
       return;
     }
 
     // ------------------------------------------------------------------
-    // 5. Delete at end of page (Page N < totalPages - 1)
+    // 5. Delete inside Heading 1-9 or at end of page (Page N < totalPages - 1)
     // ------------------------------------------------------------------
     if (e.key === "Delete") {
+      if (!showMarkup && handleHeadingKeyboardDeletion(e, container)) {
+        handleInput();
+        return;
+      }
       handleDeleteKey(e);
       return;
     }
@@ -1881,6 +1931,7 @@ function DocumentPage({
     const pulledChild = nextChildren[0];
     pulledChild.remove();
     container.appendChild(pulledChild);
+    updateHeadingNumbers(container);
 
     const updatedCurrentHtml = cleanChartMountsForHtml(container.innerHTML.trim());
     lastHtmlRef.current = updatedCurrentHtml;
@@ -1981,7 +2032,33 @@ function DocumentPage({
 
     // 1. If clicking directly on an existing text element / child of container (not the container background):
     if (target && target !== container && container.contains(target)) {
-      // User clicked directly on an existing text block or child element
+      // If clicking left of an inline/floated figure that begins a paragraph, place caret cleanly before it
+      const block = target.closest("p, h1, h2, h3, h4, h5, h6, li, blockquote") as HTMLElement | null;
+      if (
+        block &&
+        !target.closest("figure") &&
+        block.firstElementChild?.matches("figure[contenteditable='false']")
+      ) {
+        const firstFig = block.firstElementChild as HTMLElement;
+        const figRect = firstFig.getBoundingClientRect();
+        if (
+          e.clientX <= figRect.left + 4 &&
+          e.clientY >= figRect.top - 4 &&
+          e.clientY <= figRect.bottom + 4
+        ) {
+          e.preventDefault();
+          container.focus();
+          const sel = window.getSelection();
+          if (sel) {
+            const range = document.createRange();
+            range.setStartBefore(firstFig);
+            range.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+          return;
+        }
+      }
       // Let browser native text placement and selection work naturally!
       return;
     }
@@ -2050,9 +2127,18 @@ function DocumentPage({
       const sel = window.getSelection();
       if (sel) {
         const range = document.createRange();
-        range.selectNodeContents(targetChild);
         const rect = targetChild.getBoundingClientRect();
-        range.collapse(e.clientX < rect.left + rect.width / 2);
+        if (targetChild.getAttribute("contenteditable") === "false") {
+          if (e.clientX < rect.left + rect.width / 2) {
+            range.setStartBefore(targetChild);
+          } else {
+            range.setStartAfter(targetChild);
+          }
+          range.collapse(true);
+        } else {
+          range.selectNodeContents(targetChild);
+          range.collapse(e.clientX < rect.left + rect.width / 2);
+        }
         sel.removeAllRanges();
         sel.addRange(range);
       }
@@ -2622,6 +2708,8 @@ function DocumentPage({
             }
           }}
           style={{
+            position: "relative",
+            isolation: "isolate",
             minHeight: `${contentHeight}px`,
             height: isEditingChartOnThisPage ? "auto" : "auto",
             maxHeight: isEditingChartOnThisPage ? undefined : undefined,

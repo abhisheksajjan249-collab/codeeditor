@@ -16,6 +16,7 @@ import { useEditor } from "@/features/editor/context/EditorContext";
 import { useDocumentModel } from "@/features/editor/store/documentModel";
 
 import { useStylesContext } from "../context/StyleContext";
+import { resolveActiveElementStyleName } from "../utils/docxStyleMapping";
 
 export function StylesPanel() {
   const {
@@ -46,8 +47,42 @@ export function StylesPanel() {
 
   const [modifyTarget, setModifyTarget] =
     useState<string | null>(null);
+  const [activeStyleName, setActiveStyleName] =
+    useState<string | null>("Document Text");
 
   const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const syncActiveStyle = () => {
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0) return;
+      const node = sel.anchorNode;
+      const el =
+        node?.nodeType === Node.ELEMENT_NODE
+          ? (node as HTMLElement)
+          : node?.parentElement;
+      const pageEl = el?.closest<HTMLElement>(
+        '[data-editor-page][contenteditable="true"], [contenteditable="true"][data-page-id]:not([data-hf-type])'
+      );
+      if (!pageEl) return;
+      const detected = resolveActiveElementStyleName(node, pageEl);
+      if (detected) {
+        setActiveStyleName(detected);
+      }
+    };
+
+    syncActiveStyle();
+    document.addEventListener("selectionchange", syncActiveStyle);
+    document.addEventListener("mouseup", syncActiveStyle);
+    document.addEventListener("keyup", syncActiveStyle);
+    document.addEventListener("input", syncActiveStyle);
+    return () => {
+      document.removeEventListener("selectionchange", syncActiveStyle);
+      document.removeEventListener("mouseup", syncActiveStyle);
+      document.removeEventListener("keyup", syncActiveStyle);
+      document.removeEventListener("input", syncActiveStyle);
+    };
+  }, []);
 
   /*
    * ---------------------------------------------------------
@@ -62,6 +97,13 @@ export function StylesPanel() {
       ...(overrides[style.name] ?? {}),
     }));
   }, [styles, overrides]);
+
+  const resolvedVisibleStyles = useMemo(() => {
+    return visibleStyles.map((style) => ({
+      ...style,
+      ...(overrides[style.name] ?? {}),
+    }));
+  }, [visibleStyles, overrides]);
 
   /*
    * ---------------------------------------------------------
@@ -149,7 +191,7 @@ export function StylesPanel() {
   const applyStyle = useCallback(
     (style: StyleToken) => {
       applyStyleToken?.(style);
-
+      setActiveStyleName(style.name);
       setOpenStyle(null);
     },
     [
@@ -342,7 +384,7 @@ export function StylesPanel() {
         const pages =
           Array.from(
             document.querySelectorAll<HTMLElement>(
-              ".prose-doc",
+              '[data-editor-page][contenteditable="true"], .prose-doc',
             ),
           );
 
@@ -355,9 +397,7 @@ export function StylesPanel() {
               elements.concat(
                 Array.from(
                   page.querySelectorAll<HTMLElement>(
-                    `[data-style="${CSS.escape(
-                      name,
-                    )}"]`,
+                    `[data-style="${CSS.escape(name)}"], [data-style-name="${CSS.escape(name)}"]`,
                   ),
                 ),
               );
@@ -458,9 +498,7 @@ export function StylesPanel() {
 
             doc
               .querySelectorAll(
-                `[data-style="${CSS.escape(
-                  name,
-                )}"]`,
+                `[data-style="${CSS.escape(name)}"], [data-style-name="${CSS.escape(name)}"]`,
               )
               .forEach(
                 (element) => {
@@ -480,19 +518,19 @@ export function StylesPanel() {
         /*
          * Update active editor DOM.
          */
-        editorRef.current
-          ?.querySelectorAll<HTMLElement>(
-            `[data-style="${CSS.escape(
-              name,
-            )}"]`,
+        document
+          .querySelectorAll<HTMLElement>(
+            '[data-editor-page][contenteditable="true"]',
           )
-          .forEach(
-            (element) => {
-              element.removeAttribute(
-                "style",
-              );
-            },
-          );
+          .forEach((pageEl) => {
+            pageEl
+              .querySelectorAll<HTMLElement>(
+                `[data-style="${CSS.escape(name)}"], [data-style-name="${CSS.escape(name)}"]`,
+              )
+              .forEach((element) => {
+                element.removeAttribute("style");
+              });
+          });
 
         setOpenStyle(null);
       },
@@ -563,6 +601,12 @@ export function StylesPanel() {
           value={query}
           onChange={setQuery}
         />
+        {activeStyleName && (
+          <div className="mb-1.5 flex items-center justify-between rounded bg-muted/60 px-2 py-1 text-[11px] text-muted-foreground">
+            <span>Current style:</span>
+            <span className="font-semibold text-foreground">{activeStyleName}</span>
+          </div>
+        )}
       </div>
 
       {/* ------------------------------------------------ */}
@@ -582,8 +626,9 @@ export function StylesPanel() {
         "
       >
         <StyleGallery
-          styles={visibleStyles}
+          styles={resolvedVisibleStyles}
           openStyle={openStyle}
+          activeStyle={activeStyleName}
           overrides={overrides}
           onApply={applyStyle}
           onToggle={setOpenStyle}

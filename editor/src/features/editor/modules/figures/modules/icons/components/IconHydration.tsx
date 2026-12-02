@@ -1,6 +1,12 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import ReactDOM from "react-dom";
 import DocumentIconRenderer from "./DocumentIconRenderer";
+import {
+  FIGURE_DELETE_EVENT,
+  deleteFigureElements,
+  ensureFigureFocusable,
+} from "@/features/editor/modules/figures/utils/figureSelection";
+import { triggerWorkspaceReflow } from "@/features/editor/modules/figures/utils/figurePositioning";
 
 interface IconMountInfo {
   id: string;
@@ -36,6 +42,7 @@ export const IconHydration: React.FC = () => {
       const iconName = figEl.getAttribute("data-icon-name") || "mdi:star";
 
       if (iconId && mountEl) {
+        ensureFigureFocusable(figEl);
         let config = {
           id: iconId,
           icon: iconName,
@@ -90,19 +97,25 @@ export const IconHydration: React.FC = () => {
     const interval = setInterval(scanDocumentForIcons, 1000);
     const observer = new MutationObserver(scanDocumentForIcons);
     observer.observe(document.body, { childList: true, subtree: true });
+    const handleDeleted = () => scanDocumentForIcons();
+    window.addEventListener(FIGURE_DELETE_EVENT, handleDeleted);
 
     return () => {
       clearInterval(interval);
       observer.disconnect();
+      window.removeEventListener(FIGURE_DELETE_EVENT, handleDeleted);
     };
   }, [scanDocumentForIcons]);
 
-  const handleDeleteIcon = useCallback((iconId: string, figEl: HTMLElement) => {
-    const pageContainer = figEl.closest('[contenteditable="true"]') as HTMLElement | null;
-    figEl.remove();
-    if (pageContainer) {
-      pageContainer.dispatchEvent(new Event("input", { bubbles: true }));
+  useEffect(() => {
+    const firstFig = mountsRef.current[0]?.figureEl;
+    if (firstFig) {
+      triggerWorkspaceReflow(firstFig);
     }
+  }, [mounts.length]);
+
+  const handleDeleteIcon = useCallback((iconId: string, figEl: HTMLElement) => {
+    deleteFigureElements([figEl]);
     setMounts((prev) => prev.filter((m) => m.id !== iconId));
   }, []);
 

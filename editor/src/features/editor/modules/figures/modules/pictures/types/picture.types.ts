@@ -8,6 +8,11 @@
  * --------------------------------------------------------
  */
 
+import type {
+  ImageWrapAlignment,
+  ImageWrapMode,
+} from "@/features/editor/modules/figures/utils/imageWrap";
+
 export type PictureInsertMode = "withTitle" | "withoutTitle" | "titleOnly";
 
 export interface CanvasPicture {
@@ -15,6 +20,8 @@ export interface CanvasPicture {
   src?: string;
   title?: string;
   mode?: PictureInsertMode;
+  wrapMode?: ImageWrapMode;
+  alignment?: ImageWrapAlignment;
   x?: number;
   y?: number;
   width?: number;
@@ -48,6 +55,8 @@ export interface PictureGenerateOptions {
   src: string;
   name?: string;
   mode?: PictureInsertMode;
+  wrapMode?: ImageWrapMode;
+  alignment?: ImageWrapAlignment;
   caption?: string;
   width?: number;
   height?: number;
@@ -59,5 +68,7 @@ export interface PictureInsertEventDetail {
   src?: string;
   name?: string;
   mode?: PictureInsertMode;
+  wrapMode?: ImageWrapMode;
+  alignment?: ImageWrapAlignment;
   caption?: string;
 }

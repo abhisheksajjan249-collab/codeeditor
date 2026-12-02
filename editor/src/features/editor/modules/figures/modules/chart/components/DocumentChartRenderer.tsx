@@ -23,7 +23,13 @@ import {
 import { Anchor } from 'lucide-react';
 import type { ChartModel } from '@/features/editor/modules/figures/modules/chart/types';
 import { COLOR_SCHEMES } from '@/features/editor/modules/figures/modules/chart/constants';
-import { getWorkspaceScale, applyChartFigureStyles } from '@/features/editor/modules/figures/modules/chart/utils';
+import { applyChartFigureStyles } from '@/features/editor/modules/figures/modules/chart/utils';
+import {
+  clampFigureDimensions,
+  clampFigureOffset,
+  getWorkspaceScale,
+  triggerWorkspaceReflow,
+} from '@/features/editor/modules/figures/utils/figurePositioning';
 import { useChartContext } from '@/features/editor/modules/figures/modules/chart/context';
 import { ChartSpreadsheetEditor } from './ChartSpreadsheetEditor';
 import { ChartContextMenu } from './ChartContextMenu';
@@ -31,6 +37,11 @@ import { ChangeChartColorModal } from './ChangeChartColorModal';
 import { ChartStyleModal } from './ChartStyleModal';
 import { SelectDataModal } from './SelectDataModal';
 import { ChartLayoutOptions } from './ChartLayoutOptions';
+import {
+  FIGURE_SELECTION_EVENT,
+  isFigureSelected,
+  selectFigureElement,
+} from '@/features/editor/modules/figures/utils/figureSelection';
 
 const formatPieLabel = ({ name, percent }: { name?: string; percent?: number }) =>
   `${name || ''} ${((percent || 0) * 100).toFixed(0)}%`;
@@ -126,8 +137,69 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
     });
   }, [width, height, x, y, chart.wrapMode, chart.alignment, chart.positionMode, propFigureEl]);
 
-  const isSelected = activeChartId === chart.id;
-  const isEditingThisChart = isSpreadsheetOpen && isSelected;
+  const stateRef = useRef({ x, y, width, height });
+  stateRef.current = { x, y, width, height };
+
+  // Clamp chart dimensions and offsets to page boundaries on mount & layout reflow
+  useEffect(() => {
+    const clampToPage = () => {
+      const el = getFigureElement();
+      if (!el) return;
+      const cur = stateRef.current;
+      const isAbsolute = chart.wrapMode !== 'inline' && chart.positionMode === 'fixPosition';
+      const clampedDims = clampFigureDimensions(el, cur.width, cur.height, {
+        minWidth: 240,
+        minHeight: 160,
+      });
+      const clampedPos = clampFigureOffset(
+        el,
+        cur.x,
+        cur.y,
+        clampedDims.width,
+        clampedDims.height,
+        {
+          isAbsolute,
+          currentLeft: isAbsolute ? 0 : parseFloat(el.style.left) || 0,
+          currentTop: isAbsolute ? 0 : parseFloat(el.style.top) || 0,
+        }
+      );
+
+      if (
+        clampedDims.width !== cur.width ||
+        clampedDims.height !== cur.height ||
+        clampedPos.x !== cur.x ||
+        clampedPos.y !== cur.y
+      ) {
+        setWidth(clampedDims.width);
+        setHeight(clampedDims.height);
+        setX(clampedPos.x);
+        setY(clampedPos.y);
+      }
+    };
+
+    clampToPage();
+    window.addEventListener('editor:reflow', clampToPage);
+    return () => window.removeEventListener('editor:reflow', clampToPage);
+  }, [propFigureEl, chart.wrapMode, chart.positionMode]);
+
+  const isPrimarySelected = activeChartId === chart.id;
+  const [isMultiSelected, setIsMultiSelected] = useState<boolean>(() =>
+    isFigureSelected(propFigureEl || null)
+  );
+  const isSelected = isPrimarySelected || isMultiSelected;
+  const isEditingThisChart = isSpreadsheetOpen && isPrimarySelected;
+
+  useEffect(() => {
+    const syncSelection = () => {
+      const el = getFigureElement();
+      setIsMultiSelected(isFigureSelected(el));
+    };
+    syncSelection();
+    window.addEventListener(FIGURE_SELECTION_EVENT, syncSelection);
+    return () => {
+      window.removeEventListener(FIGURE_SELECTION_EVENT, syncSelection);
+    };
+  }, [propFigureEl]);
 
   // Derive Recharts dataset from categories & series
   const rechartsData = useMemo(() => {
@@ -202,12 +274,29 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
 
   const handleChartClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    setActiveChart(chart);
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.closest('input') ||
+        target.closest('textarea') ||
+        target.closest('.chart-spreadsheet-editor') ||
+        target.closest('figcaption'))
+    ) {
+      const el = getFigureElement();
+      if (el) {
+        selectFigureElement(el, { additive: false, focus: false });
+      }
+      setActiveChart(chart);
+    }
   };
 
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    const el = getFigureElement();
+    if (el && !isFigureSelected(el)) {
+      selectFigureElement(el, { additive: false, focus: true });
+    }
     setActiveChart(chart);
     setContextMenuPos({ x: e.clientX, y: e.clientY });
   };
@@ -248,8 +337,26 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
       return;
     }
 
+    const additive = e.shiftKey || e.ctrlKey || e.metaKey;
     e.preventDefault();
     e.stopPropagation();
+    const figTarget = getFigureElement();
+    if (additive && figTarget) {
+      const stillSelected = selectFigureElement(figTarget, {
+        additive: true,
+        focus: true,
+      });
+      if (stillSelected) {
+        setActiveChart(chart);
+      } else if (activeChartId === chart.id) {
+        setActiveChart(null);
+      }
+      return;
+    }
+
+    if (figTarget) {
+      selectFigureElement(figTarget, { additive: false, focus: true });
+    }
     setActiveChart(chart);
 
     const startX = e.clientX;
@@ -288,18 +395,33 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
 
       const deltaX = Math.round(deltaScreenX / scale);
       const deltaY = Math.round(deltaScreenY / scale);
-
-      curX = initialX + deltaX;
-      curY = initialY + deltaY;
-
-      setX(curX);
-      setY(curY);
+      const isAbsolute = chart.wrapMode !== 'inline' && chart.positionMode === 'fixPosition';
 
       if (el) {
+        const clampedPos = clampFigureOffset(
+          el,
+          initialX + deltaX,
+          initialY + deltaY,
+          width,
+          height,
+          {
+            isAbsolute,
+            currentLeft: isAbsolute ? 0 : parseFloat(el.style.left) || 0,
+            currentTop: isAbsolute ? 0 : parseFloat(el.style.top) || 0,
+          }
+        );
+        curX = clampedPos.x;
+        curY = clampedPos.y;
         el.style.left = `${curX}px`;
         el.style.top = `${curY}px`;
         el.style.transform = 'none';
+      } else {
+        curX = initialX + deltaX;
+        curY = initialY + deltaY;
       }
+
+      setX(curX);
+      setY(curY);
     };
 
     const onPointerUp = (upEv: PointerEvent) => {
@@ -393,20 +515,43 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
         newY = startYPos + (startHeight - newHeight);
       }
 
-      curW = newWidth;
-      curH = newHeight;
-      curX = newX;
-      curY = newY;
+      const clampedDims = el
+        ? clampFigureDimensions(el, newWidth, newHeight, {
+            minWidth,
+            minHeight,
+          })
+        : { width: Math.max(minWidth, newWidth), height: Math.max(minHeight, newHeight) };
 
-      setWidth(newWidth);
-      setHeight(newHeight);
-      setX(newX);
-      setY(newY);
+      if (handle.includes('w')) {
+        newX = startXPos + (startWidth - clampedDims.width);
+      }
+      if (handle.includes('n')) {
+        newY = startYPos + (startHeight - clampedDims.height);
+      }
+
+      const isAbsolute = chart.wrapMode !== 'inline' && chart.positionMode === 'fixPosition';
+      const clampedPos = el
+        ? clampFigureOffset(el, newX, newY, clampedDims.width, clampedDims.height, {
+            isAbsolute,
+            currentLeft: isAbsolute ? 0 : parseFloat(el.style.left) || 0,
+            currentTop: isAbsolute ? 0 : parseFloat(el.style.top) || 0,
+          })
+        : { x: newX, y: newY };
+
+      curW = clampedDims.width;
+      curH = clampedDims.height;
+      curX = clampedPos.x;
+      curY = clampedPos.y;
+
+      setWidth(curW);
+      setHeight(curH);
+      setX(curX);
+      setY(curY);
 
       if (el) {
-        el.style.width = `${newWidth}px`;
-        el.style.left = `${newX}px`;
-        el.style.top = `${newY}px`;
+        el.style.width = `${curW}px`;
+        el.style.left = `${curX}px`;
+        el.style.top = `${curY}px`;
         el.style.transform = 'none';
       }
     };
@@ -434,6 +579,7 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
         position: { x: curX, y: curY },
         updatedAt: new Date().toISOString(),
       });
+      triggerWorkspaceReflow(el);
     };
 
     window.addEventListener('pointermove', onPointerMove);
@@ -896,7 +1042,7 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
       )}
 
       {/* SELECT DATA MODAL */}
-      {isSelected && (
+      {isPrimarySelected && (
         <SelectDataModal
           isOpen={isSelectDataModalOpen}
           chart={chart}
@@ -906,7 +1052,7 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
       )}
 
       {/* CHANGE COLOR MODAL */}
-      {isSelected && (
+      {isPrimarySelected && (
         <ChangeChartColorModal
           isOpen={isColorModalOpen}
           activeSchemeId={chart.colorScheme}
@@ -919,7 +1065,7 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
       )}
 
       {/* CHART STYLE MODAL */}
-      {isSelected && (
+      {isPrimarySelected && (
         <ChartStyleModal
           isOpen={isStyleModalOpen}
           activeStyleId={chart.chartStyle}

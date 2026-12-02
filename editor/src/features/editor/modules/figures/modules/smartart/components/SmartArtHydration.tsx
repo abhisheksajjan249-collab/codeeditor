@@ -16,6 +16,19 @@ import type { SmartArtModel } from '@/features/editor/modules/figures/modules/sm
 import { useSmartArtContext } from '@/features/editor/modules/figures/modules/smartart/context';
 import { getDefaultSmartArtCaption } from '../utils';
 import { DocumentSmartArtRenderer } from './DocumentSmartArtRenderer';
+import {
+  FIGURE_DELETE_EVENT,
+  FIGURE_FOCUS_EVENT,
+  FIGURE_SELECTION_EVENT,
+  deleteFigureElements,
+  ensureFigureFocusable,
+  isFigureSelected,
+  selectFigureElement,
+} from '@/features/editor/modules/figures/utils/figureSelection';
+import {
+  clampFigureDimensions,
+  triggerWorkspaceReflow,
+} from '@/features/editor/modules/figures/utils/figurePositioning';
 
 interface SmartArtMountInfo {
   id: string;
@@ -26,9 +39,11 @@ interface SmartArtMountInfo {
 
 export const SmartArtHydration: React.FC = () => {
   const [mounts, setMounts] = useState<SmartArtMountInfo[]>([]);
-  const { setActiveSmartArt, registerSyncHandler } = useSmartArtContext();
+  const { activeSmartArtId, setActiveSmartArt, registerSyncHandler } = useSmartArtContext();
   const mountsRef = useRef<SmartArtMountInfo[]>([]);
   mountsRef.current = mounts;
+  const activeSmartArtIdRef = useRef<string | null>(activeSmartArtId);
+  activeSmartArtIdRef.current = activeSmartArtId;
 
   const scanDocumentForSmartArt = useCallback(() => {
     const foundFigureEls = Array.from(
@@ -61,6 +76,7 @@ export const SmartArtHydration: React.FC = () => {
       const rawConfig = figEl.getAttribute('data-smartart-config');
 
       if (smartArtId && mountEl && rawConfig) {
+        ensureFigureFocusable(figEl);
         try {
           const smartArt: SmartArtModel = JSON.parse(decodeURIComponent(rawConfig));
 
@@ -311,7 +327,14 @@ export const SmartArtHydration: React.FC = () => {
       }
       return newMounts;
     });
-  }, []);
+
+    if (
+      activeSmartArtIdRef.current &&
+      !newMounts.some((m) => m.id === activeSmartArtIdRef.current)
+    ) {
+      setActiveSmartArt(null);
+    }
+  }, [setActiveSmartArt]);
 
   const isInternalSyncRef = useRef(false);
 
@@ -323,25 +346,40 @@ export const SmartArtHydration: React.FC = () => {
 
       if (updated === null) {
         // Deleted
-        const editable = mount.figureEl.closest('[contenteditable="true"]');
-        mount.figureEl.remove();
-        if (editable) {
-          editable.dispatchEvent(new Event('input', { bubbles: true }));
+        if (activeSmartArtIdRef.current === smartArtId) {
+          setActiveSmartArt(null);
+        }
+        if (mount.figureEl.isConnected) {
+          deleteFigureElements([mount.figureEl]);
         }
         scanDocumentForSmartArt();
         return;
       }
 
-      mount.smartArt = updated;
-      setActiveSmartArt(updated);
+      const clampedDims = clampFigureDimensions(
+        mount.figureEl,
+        updated.width || 600,
+        updated.height || 340,
+        { minWidth: 300, minHeight: 220 }
+      );
+      const normalizedUpdated: SmartArtModel = {
+        ...updated,
+        width: clampedDims.width,
+        height: clampedDims.height,
+      };
+
+      mount.smartArt = normalizedUpdated;
+      setActiveSmartArt(normalizedUpdated);
 
       // Serialize into DOM
       isInternalSyncRef.current = true;
-      const encoded = encodeURIComponent(JSON.stringify(updated));
+      const encoded = encodeURIComponent(JSON.stringify(normalizedUpdated));
       mount.figureEl.setAttribute('data-smartart-config', encoded);
-      mount.figureEl.setAttribute('data-smartart-layout', updated.layoutId || updated.layout);
-      mount.figureEl.setAttribute('data-smartart-category', updated.category);
-      mount.figureEl.style.width = `${updated.width}px`;
+      mount.figureEl.setAttribute('data-smartart-layout', normalizedUpdated.layoutId || normalizedUpdated.layout);
+      mount.figureEl.setAttribute('data-smartart-category', normalizedUpdated.category);
+      mount.figureEl.style.width = `${normalizedUpdated.width}px`;
+      mount.figureEl.style.maxWidth = '100%';
+      mount.figureEl.style.boxSizing = 'border-box';
 
       // Alignment style
       if (updated.alignment === 'center') {
@@ -365,11 +403,19 @@ export const SmartArtHydration: React.FC = () => {
 
       // Update state for React re-render without triggering external document innerHTML rewrites
       setMounts((prev) =>
-        prev.map((m) => (m.id === smartArtId ? { ...m, smartArt: updated } : m))
+        prev.map((m) => (m.id === smartArtId ? { ...m, smartArt: normalizedUpdated } : m))
       );
+      triggerWorkspaceReflow(mount.figureEl);
     },
     [scanDocumentForSmartArt, setActiveSmartArt]
   );
+
+  useEffect(() => {
+    const firstFig = mountsRef.current[0]?.figureEl;
+    if (firstFig) {
+      triggerWorkspaceReflow(firstFig);
+    }
+  }, [mounts.length]);
 
   useEffect(() => {
     const unregister = registerSyncHandler(handleSyncFromContext);
@@ -410,28 +456,40 @@ export const SmartArtHydration: React.FC = () => {
       attributeFilter: ['data-smartart-config', 'class'],
     });
 
-    // Deselect SmartArt on outside click and notify parent document of dirty state
-    const handleGlobalClick = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        !target.closest('.editor-smartart-figure') &&
-        !target.closest('[role="dialog"]') &&
-        !target.closest('[role="toolbar"]') &&
-        !target.closest('[data-slot="dropdown-menu-content"]') &&
-        !target.closest('[data-slot="popover-content"]') &&
-        !target.closest('[role="menu"]') &&
-        !target.closest('[role="listbox"]')
-      ) {
+    const handleSelectionChange = () => {
+      const currentId = activeSmartArtIdRef.current;
+      if (!currentId) return;
+      const mount = mountsRef.current.find((m) => m.id === currentId);
+      if (!mount || !mount.figureEl.isConnected || !isFigureSelected(mount.figureEl)) {
         setActiveSmartArt(null);
       }
     };
 
-    window.addEventListener('mousedown', handleGlobalClick);
+    const handleFigureFocus = (e: Event) => {
+      const figEl = (e as CustomEvent<{ figureEl?: HTMLElement }>).detail?.figureEl;
+      if (!figEl) return;
+      const mount = mountsRef.current.find((m) => m.figureEl === figEl);
+      if (mount) {
+        if (!isFigureSelected(figEl)) {
+          selectFigureElement(figEl, { additive: false, focus: false });
+        }
+        setActiveSmartArt(mount.smartArt);
+      }
+    };
+
+    const handleDeleted = () => {
+      scanDocumentForSmartArt();
+    };
+
+    window.addEventListener(FIGURE_SELECTION_EVENT, handleSelectionChange);
+    window.addEventListener(FIGURE_FOCUS_EVENT, handleFigureFocus);
+    window.addEventListener(FIGURE_DELETE_EVENT, handleDeleted);
 
     return () => {
       observer.disconnect();
-      window.removeEventListener('mousedown', handleGlobalClick);
+      window.removeEventListener(FIGURE_SELECTION_EVENT, handleSelectionChange);
+      window.removeEventListener(FIGURE_FOCUS_EVENT, handleFigureFocus);
+      window.removeEventListener(FIGURE_DELETE_EVENT, handleDeleted);
     };
   }, [scanDocumentForSmartArt, setActiveSmartArt]);
 
@@ -441,6 +499,7 @@ export const SmartArtHydration: React.FC = () => {
         return ReactDOM.createPortal(
           <DocumentSmartArtRenderer
             smartArt={mount.smartArt}
+            figureEl={mount.figureEl}
             onUpdateSmartArt={(updated) => handleSyncFromContext(mount.id, updated)}
             onDeleteSmartArt={() => handleSyncFromContext(mount.id, null)}
           />,

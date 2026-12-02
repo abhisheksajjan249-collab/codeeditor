@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Trash2, RotateCw, Plus, Minus } from "lucide-react";
+import { Trash2, RotateCw, Plus, Minus, WrapText } from "lucide-react";
 import type { CanvasPicture, ResizeHandle } from "../types";
 import {
   MIN_PICTURE_WIDTH,
@@ -9,7 +9,32 @@ import {
   DEFAULT_PICTURE_WIDTH,
   DEFAULT_PICTURE_HEIGHT,
 } from "../constants";
-import { getWorkspaceScale } from "../utils";
+import {
+  clampFigureDimensions,
+  clampFigureOffset,
+  getPageContentMetrics,
+  getWorkspaceScale,
+  triggerWorkspaceReflow,
+} from "@/features/editor/modules/figures/utils/figurePositioning";
+import {
+  FIGURE_SELECTION_EVENT,
+  deleteFigureElements,
+  ensureFigureFocusable,
+  isFigureSelected,
+  selectFigureElement,
+} from "@/features/editor/modules/figures/utils/figureSelection";
+import {
+  DEFAULT_IMAGE_WRAP_MODE,
+  IMAGE_WRAP_MODE_LABELS,
+  applyImageWrapStylesToElement,
+  getElementPageRelativeCoords,
+  isAbsoluteLayerWrapMode,
+  isSideFloatWrapMode,
+  normalizeImageWrapMode,
+  type ImageWrapAlignment,
+  type ImageWrapMode,
+} from "@/features/editor/modules/figures/utils/imageWrap";
+import { ImageWrapPopover } from "@/features/editor/modules/figures/components/ImageWrapPopover";
 
 export type { CanvasPicture, ResizeHandle };
 
@@ -27,6 +52,19 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
   const [width, setWidth] = useState<number>(config.width || DEFAULT_PICTURE_WIDTH);
   const [height, setHeight] = useState<number>(config.height || DEFAULT_PICTURE_HEIGHT);
   const [rotate, setRotate] = useState<number>(config.rotate || 0);
+  const [wrapMode, setWrapMode] = useState<ImageWrapMode>(
+    normalizeImageWrapMode(
+      config.wrapMode || figureEl.getAttribute("data-wrap-mode"),
+      DEFAULT_IMAGE_WRAP_MODE
+    )
+  );
+  const [alignment, setAlignment] = useState<ImageWrapAlignment>(
+    config.alignment ||
+      (figureEl.getAttribute("data-wrap-align") as ImageWrapAlignment | null) ||
+      "left"
+  );
+  const [isWrapMenuOpen, setIsWrapMenuOpen] = useState<boolean>(false);
+  const wrapBtnRef = useRef<HTMLButtonElement>(null);
 
   const initialSelected =
     config.selected !== undefined
@@ -34,47 +72,100 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
       : figureEl.getAttribute("data-picture-selected") !== "false";
 
   const [isSelected, setIsSelectedState] = useState<boolean>(initialSelected);
-
-  // Sync state if config prop updates from PictureHydration scanner
-  useEffect(() => {
-    if (config.selected !== undefined) {
-      setIsSelectedState(config.selected);
-    }
-  }, [config.selected]);
-
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const setIsSelected = (val: boolean) => {
-    setIsSelectedState(val);
-    figureEl.setAttribute("data-picture-selected", String(val));
-    updateDOMConfig({ selected: val });
+  // Sync newly inserted picture selection once on mount and subscribe to unified selection events
+  useEffect(() => {
+    ensureFigureFocusable(figureEl);
+    if (initialSelected) {
+      selectFigureElement(figureEl, { additive: false, focus: false });
+    }
 
-    if (val) {
-      // Deselect all other pictures when this picture is selected
-      const allPics = document.querySelectorAll(".editor-picture-figure");
-      allPics.forEach((otherFig) => {
-        if (otherFig !== figureEl) {
-          otherFig.setAttribute("data-picture-selected", "false");
-        }
+    const syncSelection = () => {
+      const selected = isFigureSelected(figureEl);
+      setIsSelectedState(selected);
+      if (!selected) {
+        setIsWrapMenuOpen(false);
+      }
+      updateDOMConfig({ selected });
+    };
+
+    window.addEventListener(FIGURE_SELECTION_EVENT, syncSelection);
+    return () => {
+      window.removeEventListener(FIGURE_SELECTION_EVENT, syncSelection);
+    };
+  }, [figureEl]);
+
+  const stateRef = useRef({ x, y, width, height, wrapMode, alignment });
+  stateRef.current = { x, y, width, height, wrapMode, alignment };
+
+  const clampAndSyncToPage = () => {
+    const cur = stateRef.current;
+    const isAbs = isAbsoluteLayerWrapMode(cur.wrapMode);
+    const clampedDims = clampFigureDimensions(figureEl, cur.width, cur.height, {
+      minWidth: MIN_PICTURE_WIDTH,
+      minHeight: MIN_PICTURE_HEIGHT,
+      maxWidth: MAX_PICTURE_WIDTH,
+      maxHeight: MAX_PICTURE_HEIGHT,
+      preserveAspectRatio: true,
+    });
+    const clampedPos = clampFigureOffset(
+      figureEl,
+      cur.x,
+      cur.y,
+      clampedDims.width,
+      clampedDims.height,
+      {
+        isAbsolute: isAbs,
+        currentLeft: isAbs ? 0 : cur.x,
+        currentTop: isAbs ? 0 : cur.y,
+      }
+    );
+
+    if (
+      clampedDims.width !== cur.width ||
+      clampedDims.height !== cur.height ||
+      clampedPos.x !== cur.x ||
+      clampedPos.y !== cur.y
+    ) {
+      setWidth(clampedDims.width);
+      setHeight(clampedDims.height);
+      setX(clampedPos.x);
+      setY(clampedPos.y);
+      updateDOMConfig({
+        width: clampedDims.width,
+        height: clampedDims.height,
+        x: clampedPos.x,
+        y: clampedPos.y,
       });
     }
   };
 
-  // Synchronize figure element styles (dimensions, position transform, mount height)
+  // Synchronize figure element styles (dimensions, wrapping mode, alignment, offset, mount height)
   useEffect(() => {
-    figureEl.style.width = `${width}px`;
-    figureEl.style.height = `${height}px`;
-    figureEl.style.position = "relative";
-    figureEl.style.display = "inline-block";
-    figureEl.style.transform = `translate(${x}px, ${y}px)`;
+    applyImageWrapStylesToElement(figureEl, {
+      wrapMode,
+      alignment,
+      width,
+      x,
+      y,
+    });
 
     const mountEl = figureEl.querySelector(".editor-picture-mount") as HTMLElement | null;
     if (mountEl) {
       mountEl.style.width = "100%";
-      mountEl.style.height = "100%";
+      mountEl.style.height = `${height}px`;
       mountEl.style.minHeight = `${height}px`;
     }
-  }, [width, height, x, y, figureEl]);
+  }, [width, height, x, y, wrapMode, alignment, figureEl]);
+
+  // Clamp picture bounds on initial mount and whenever document pagination/layout reflows
+  useEffect(() => {
+    clampAndSyncToPage();
+    const handleReflow = () => clampAndSyncToPage();
+    window.addEventListener("editor:reflow", handleReflow);
+    return () => window.removeEventListener("editor:reflow", handleReflow);
+  }, [figureEl]);
 
   // Pointer listener on figure element to select picture when clicked
   useEffect(() => {
@@ -84,11 +175,16 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
         target &&
         (target.closest("figcaption") ||
           target.closest("button") ||
-          target.closest("input"))
+          target.closest("input") ||
+          target.closest("textarea"))
       ) {
         return;
       }
-      setIsSelected(true);
+      e.preventDefault();
+      selectFigureElement(figureEl, {
+        additive: e.shiftKey || e.ctrlKey || e.metaKey,
+        focus: true,
+      });
     };
 
     figureEl.addEventListener("pointerdown", handleFigurePointerDown);
@@ -96,58 +192,6 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
       figureEl.removeEventListener("pointerdown", handleFigurePointerDown);
     };
   }, [figureEl]);
-
-  // Click outside listener to deselect picture
-  useEffect(() => {
-    if (!isSelected) return;
-
-    const handlePointerDownOutside = (e: PointerEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (!target) return;
-
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(target) &&
-        !figureEl.contains(target)
-      ) {
-        setIsSelected(false);
-      }
-    };
-
-    window.addEventListener("pointerdown", handlePointerDownOutside);
-    return () => {
-      window.removeEventListener("pointerdown", handlePointerDownOutside);
-    };
-  }, [isSelected, figureEl]);
-
-  // Keyboard Delete & Backspace listener when picture is selected
-  useEffect(() => {
-    if (!isSelected) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const activeEl = document.activeElement as HTMLElement | null;
-      if (
-        activeEl &&
-        (activeEl.tagName === "INPUT" ||
-          activeEl.tagName === "TEXTAREA" ||
-          activeEl.isContentEditable)
-      ) {
-        return;
-      }
-
-      if (e.key === "Delete" || e.key === "Backspace") {
-        e.preventDefault();
-        e.stopPropagation();
-        figureEl.remove();
-        notifyDocumentChange();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown, true);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown, true);
-    };
-  }, [isSelected, figureEl]);
 
   const updateDOMConfig = (updates: Partial<CanvasPicture>) => {
     try {
@@ -170,17 +214,99 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
   const handleDelete = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    figureEl.remove();
-    notifyDocumentChange();
+    deleteFigureElements([figureEl]);
   };
 
   const handleSizeChange = (deltaW: number, deltaH: number) => {
-    const newW = Math.max(MIN_PICTURE_WIDTH, Math.min(MAX_PICTURE_WIDTH, width + deltaW));
-    const newH = Math.max(MIN_PICTURE_HEIGHT, Math.min(MAX_PICTURE_HEIGHT, height + deltaH));
-    setWidth(newW);
-    setHeight(newH);
-    updateDOMConfig({ width: newW, height: newH });
+    const isAbs = isAbsoluteLayerWrapMode(stateRef.current.wrapMode);
+    const clampedDims = clampFigureDimensions(figureEl, width + deltaW, height + deltaH, {
+      minWidth: MIN_PICTURE_WIDTH,
+      minHeight: MIN_PICTURE_HEIGHT,
+      maxWidth: MAX_PICTURE_WIDTH,
+      maxHeight: MAX_PICTURE_HEIGHT,
+    });
+    const clampedPos = clampFigureOffset(figureEl, x, y, clampedDims.width, clampedDims.height, {
+      isAbsolute: isAbs,
+      currentLeft: isAbs ? 0 : x,
+      currentTop: isAbs ? 0 : y,
+    });
+    setWidth(clampedDims.width);
+    setHeight(clampedDims.height);
+    setX(clampedPos.x);
+    setY(clampedPos.y);
+    updateDOMConfig({
+      width: clampedDims.width,
+      height: clampedDims.height,
+      x: clampedPos.x,
+      y: clampedPos.y,
+    });
     notifyDocumentChange();
+    triggerWorkspaceReflow(figureEl);
+  };
+
+  const handleWrapModeChange = (nextWrap: ImageWrapMode) => {
+    const wasAbs = isAbsoluteLayerWrapMode(wrapMode);
+    const willBeAbs = isAbsoluteLayerWrapMode(nextWrap);
+    let nextX = x;
+    let nextY = y;
+
+    if (!wasAbs && willBeAbs) {
+      const coords = getElementPageRelativeCoords(figureEl);
+      const clamped = clampFigureOffset(figureEl, coords.x, coords.y, width, height, {
+        isAbsolute: true,
+      });
+      nextX = clamped.x;
+      nextY = clamped.y;
+    } else if (wasAbs && !willBeAbs) {
+      nextX = 0;
+      nextY = 0;
+    } else if (nextWrap !== wrapMode) {
+      nextX = 0;
+      nextY = 0;
+    }
+
+    const nextAlign: ImageWrapAlignment =
+      nextWrap === "topBottom"
+        ? alignment
+        : alignment === "center"
+          ? "left"
+          : alignment;
+
+    setWrapMode(nextWrap);
+    setAlignment(nextAlign);
+    setX(nextX);
+    setY(nextY);
+    applyImageWrapStylesToElement(figureEl, {
+      wrapMode: nextWrap,
+      alignment: nextAlign,
+      width,
+      x: nextX,
+      y: nextY,
+    });
+    updateDOMConfig({
+      wrapMode: nextWrap,
+      alignment: nextAlign,
+      x: nextX,
+      y: nextY,
+    });
+    setIsWrapMenuOpen(false);
+    notifyDocumentChange();
+    triggerWorkspaceReflow(figureEl);
+  };
+
+  const handleAlignmentChange = (nextAlign: ImageWrapAlignment) => {
+    setAlignment(nextAlign);
+    setX(0);
+    applyImageWrapStylesToElement(figureEl, {
+      wrapMode,
+      alignment: nextAlign,
+      width,
+      x: 0,
+      y,
+    });
+    updateDOMConfig({ alignment: nextAlign, x: 0 });
+    notifyDocumentChange();
+    triggerWorkspaceReflow(figureEl);
   };
 
   // Drag & Move handler on picture body
@@ -203,9 +329,16 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
       return;
     }
 
+    const additive = e.shiftKey || e.ctrlKey || e.metaKey;
     e.preventDefault();
     e.stopPropagation();
-    setIsSelected(true);
+    const stillSelected = selectFigureElement(figureEl, {
+      additive,
+      focus: true,
+    });
+    if (additive && !stillSelected) {
+      return;
+    }
 
     const startX = e.clientX;
     const startY = e.clientY;
@@ -240,15 +373,28 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
 
       const deltaX = Math.round(deltaScreenX / scale);
       const deltaY = Math.round(deltaScreenY / scale);
+      const isAbs = isAbsoluteLayerWrapMode(stateRef.current.wrapMode);
 
-      const newX = initialX + deltaX;
-      const newY = initialY + deltaY;
+      const clampedPos = clampFigureOffset(
+        figureEl,
+        initialX + deltaX,
+        initialY + deltaY,
+        stateRef.current.width,
+        stateRef.current.height,
+        {
+          isAbsolute: isAbs,
+          currentLeft: isAbs ? 0 : stateRef.current.x,
+          currentTop: isAbs ? 0 : stateRef.current.y,
+        }
+      );
 
-      setX(newX);
-      setY(newY);
+      setX(clampedPos.x);
+      setY(clampedPos.y);
 
-      figureEl.style.transform = `translate(${newX}px, ${newY}px)`;
-      updateDOMConfig({ x: newX, y: newY });
+      figureEl.style.left = `${clampedPos.x}px`;
+      figureEl.style.top = `${clampedPos.y}px`;
+      figureEl.style.transform = "none";
+      updateDOMConfig({ x: clampedPos.x, y: clampedPos.y });
     };
 
     const onPointerUp = (upEv: PointerEvent) => {
@@ -269,6 +415,28 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
       document.body.style.userSelect = "";
 
       if (isDraggingStarted) {
+        if (isSideFloatWrapMode(stateRef.current.wrapMode)) {
+          const metrics = getPageContentMetrics(figureEl);
+          if (metrics) {
+            const pageRect = metrics.pageEl.getBoundingClientRect();
+            const figRect = figureEl.getBoundingClientRect();
+            const figCenter = figRect.left + figRect.width / 2 - pageRect.left;
+            const pageMid = pageRect.width / 2;
+            const targetAlign: ImageWrapAlignment = figCenter > pageMid ? "right" : "left";
+            if (targetAlign !== stateRef.current.alignment) {
+              setAlignment(targetAlign);
+              setX(0);
+              applyImageWrapStylesToElement(figureEl, {
+                wrapMode: stateRef.current.wrapMode,
+                alignment: targetAlign,
+                width: stateRef.current.width,
+                x: 0,
+                y: stateRef.current.y,
+              });
+              updateDOMConfig({ alignment: targetAlign, x: 0 });
+            }
+          }
+        }
         notifyDocumentChange();
       }
     };
@@ -285,7 +453,9 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
   ) => {
     e.preventDefault();
     e.stopPropagation();
-    setIsSelected(true);
+    if (!isFigureSelected(figureEl)) {
+      selectFigureElement(figureEl, { additive: false, focus: true });
+    }
 
     const startX = e.clientX;
     const startY = e.clientY;
@@ -338,20 +508,55 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
         newY = startYPos + (startH - newH);
       }
 
-      curW = newW;
-      curH = newH;
-      curX = newX;
-      curY = newY;
+      const rawDims = clampFigureDimensions(figureEl, newW, newH, {
+        minWidth: minW,
+        minHeight: minH,
+        maxWidth: MAX_PICTURE_WIDTH,
+        maxHeight: MAX_PICTURE_HEIGHT,
+      });
 
-      setWidth(newW);
-      setHeight(newH);
-      setX(newX);
-      setY(newY);
+      if (handle.includes("w")) {
+        newX = startXPos + (startW - rawDims.width);
+      }
+      if (handle.includes("n")) {
+        newY = startYPos + (startH - rawDims.height);
+      }
 
-      figureEl.style.width = `${newW}px`;
-      figureEl.style.height = `${newH}px`;
-      figureEl.style.transform = `translate(${newX}px, ${newY}px)`;
-      updateDOMConfig({ width: newW, height: newH, x: newX, y: newY });
+      const isAbs = isAbsoluteLayerWrapMode(stateRef.current.wrapMode);
+      const clampedPos = clampFigureOffset(
+        figureEl,
+        newX,
+        newY,
+        rawDims.width,
+        rawDims.height,
+        {
+          isAbsolute: isAbs,
+          currentLeft: isAbs ? 0 : stateRef.current.x,
+          currentTop: isAbs ? 0 : stateRef.current.y,
+        }
+      );
+
+      curW = rawDims.width;
+      curH = rawDims.height;
+      curX = clampedPos.x;
+      curY = clampedPos.y;
+
+      setWidth(curW);
+      setHeight(curH);
+      setX(curX);
+      setY(curY);
+
+      figureEl.style.width = `${curW}px`;
+      figureEl.style.height = "auto";
+      figureEl.style.left = `${curX}px`;
+      figureEl.style.top = `${curY}px`;
+      figureEl.style.transform = "none";
+      const mountEl = figureEl.querySelector(".editor-picture-mount") as HTMLElement | null;
+      if (mountEl) {
+        mountEl.style.height = `${curH}px`;
+        mountEl.style.minHeight = `${curH}px`;
+      }
+      updateDOMConfig({ width: curW, height: curH, x: curX, y: curY });
     };
 
     const onPointerUp = (upEv: PointerEvent) => {
@@ -372,6 +577,7 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
 
       updateDOMConfig({ width: curW, height: curH, x: curX, y: curY });
       notifyDocumentChange();
+      triggerWorkspaceReflow(figureEl);
     };
 
     window.addEventListener("pointermove", onPointerMove);
@@ -383,7 +589,9 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
   const handleRotatePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
-    setIsSelected(true);
+    if (!isFigureSelected(figureEl)) {
+      selectFigureElement(figureEl, { additive: false, focus: true });
+    }
 
     if (!containerRef.current) return;
     const rect = containerRef.current.getBoundingClientRect();
@@ -444,7 +652,6 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
     <div
       ref={containerRef}
       onPointerDown={handleDragPointerDown}
-      onClick={() => setIsSelected(true)}
       className="relative inline-flex flex-col items-center justify-center cursor-pointer select-none group"
       style={{
         width: `${width}px`,
@@ -454,7 +661,7 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
     >
       {/* SELECTION OVERLAY BOUNDING BOX WHEN SELECTED */}
       {isSelected && (
-        <div className="absolute inset-0 border-2 border-dashed border-primary pointer-events-none rounded-xs z-20" />
+        <div data-editor-ui="true" className="absolute inset-0 border-2 border-dashed border-primary pointer-events-none rounded-xs z-20" />
       )}
 
       {/* RENDER PICTURE IMAGE */}
@@ -472,8 +679,9 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
       {/* TOP ROTATION CONNECTOR & KNOB WHEN SELECTED (Stitch Screen 2 spec) */}
       {isSelected && (
         <>
-          <div className="w-0.5 h-3 bg-primary absolute -top-3 left-1/2 -translate-x-1/2 pointer-events-none z-30" />
+          <div data-editor-ui="true" className="w-0.5 h-3 bg-primary absolute -top-3 left-1/2 -translate-x-1/2 pointer-events-none z-30" />
           <div
+            data-editor-ui="true"
             onPointerDown={handleRotatePointerDown}
             className="rotate-handle absolute -top-7 left-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-primary text-primary-foreground shadow-md flex items-center justify-center cursor-grab active:cursor-grabbing z-40 hover:scale-125 transition-transform"
             title="Rotate picture"
@@ -488,48 +696,56 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
         <>
           {/* Top-Left */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "nw")}
             className="resize-handle absolute top-0 left-0 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-nwse-resize z-50 hover:scale-125 transition-transform"
             title="Resize picture (Top-Left)"
           />
           {/* Top-Middle */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "n")}
             className="resize-handle absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-ns-resize z-50 hover:scale-125 transition-transform"
             title="Resize picture height (Top-Center)"
           />
           {/* Top-Right */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "ne")}
             className="resize-handle absolute top-0 right-0 translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-nesw-resize z-50 hover:scale-125 transition-transform"
             title="Resize picture (Top-Right)"
           />
           {/* Middle-Right */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "e")}
             className="resize-handle absolute top-1/2 right-0 translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-ew-resize z-50 hover:scale-125 transition-transform"
             title="Resize picture width (Middle-Right)"
           />
           {/* Bottom-Right */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "se")}
             className="resize-handle absolute bottom-0 right-0 translate-x-1/2 translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-nwse-resize z-50 hover:scale-125 transition-transform"
             title="Resize picture (Bottom-Right)"
           />
           {/* Bottom-Middle */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "s")}
             className="resize-handle absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-ns-resize z-50 hover:scale-125 transition-transform"
             title="Resize picture height (Bottom-Center)"
           />
           {/* Bottom-Left */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "sw")}
             className="resize-handle absolute bottom-0 left-0 -translate-x-1/2 translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-nesw-resize z-50 hover:scale-125 transition-transform"
             title="Resize picture (Bottom-Left)"
           />
           {/* Middle-Left */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "w")}
             className="resize-handle absolute top-1/2 left-0 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-ew-resize z-50 hover:scale-125 transition-transform"
             title="Resize picture width (Middle-Left)"
@@ -570,6 +786,38 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
 
           <div className="w-px h-3.5 bg-secondary dark:bg-secondary-foreground" />
 
+          {/* Word-style Wrap Text options */}
+          <button
+            ref={wrapBtnRef}
+            type="button"
+            data-picture-wrap-trigger="true"
+            title={`Wrap Text: ${IMAGE_WRAP_MODE_LABELS[wrapMode]}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsWrapMenuOpen((prev) => !prev);
+            }}
+            className={`flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium transition-colors ${
+              isWrapMenuOpen
+                ? "bg-primary/15 text-primary"
+                : "text-secondary-foreground dark:text-muted-foreground hover:bg-muted"
+            }`}
+          >
+            <WrapText className="w-3.5 h-3.5" />
+            <span>{IMAGE_WRAP_MODE_LABELS[wrapMode]}</span>
+          </button>
+
+          <ImageWrapPopover
+            isOpen={isWrapMenuOpen}
+            wrapMode={wrapMode}
+            alignment={alignment}
+            anchorRef={wrapBtnRef}
+            onSelectWrap={handleWrapModeChange}
+            onSelectAlignment={handleAlignmentChange}
+            onClose={() => setIsWrapMenuOpen(false)}
+          />
+
+          <div className="w-px h-3.5 bg-secondary dark:bg-secondary-foreground" />
+
           {/* Delete Button */}
           <button
             type="button"
@@ -584,7 +832,7 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
 
       {/* Stitch Dimension Watermark in lower right corner when selected */}
       {isSelected && (
-        <div className="absolute bottom-1 right-1 bg-foreground/80 text-primary-foreground backdrop-blur-xs px-1.5 py-0.5 rounded text-9px font-mono shadow-xs pointer-events-none z-30">
+        <div data-editor-ui="true" className="absolute bottom-1 right-1 bg-foreground/80 text-primary-foreground backdrop-blur-xs px-1.5 py-0.5 rounded text-9px font-mono shadow-xs pointer-events-none z-30">
           {width} × {height} px
         </div>
       )}

@@ -23,10 +23,41 @@ import { createDefaultSmartArtModel, generateSmartArtHTML } from '@/features/edi
 import { ChooseSmartArtModal } from './ChooseSmartArtModal';
 
 export const SmartArtSection: React.FC = () => {
-  const { insertHTML } = useEditor();
+  const { insertHTML, getEditorSelection, restoreEditorSelection } = useEditor();
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const savedRangeRef = React.useRef<Range | null>(null);
+
+  const captureSelection = () => {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0) {
+      const anc = sel.getRangeAt(0).commonAncestorContainer;
+      const el = anc.nodeType === Node.ELEMENT_NODE ? (anc as HTMLElement) : anc.parentElement;
+      if (el?.closest('[data-editor-page][contenteditable="true"]')) {
+        try {
+          savedRangeRef.current = sel.getRangeAt(0).cloneRange();
+          return;
+        } catch {
+          // ignore
+        }
+      }
+    }
+    savedRangeRef.current = getEditorSelection?.() || null;
+  };
 
   const handleInsertSmartArt = (layoutId: SmartArtLayoutId) => {
+    if (savedRangeRef.current && document.contains(savedRangeRef.current.startContainer)) {
+      try {
+        const sel = window.getSelection();
+        if (sel) {
+          sel.removeAllRanges();
+          sel.addRange(savedRangeRef.current);
+        }
+      } catch {
+        restoreEditorSelection?.();
+      }
+    } else {
+      restoreEditorSelection?.();
+    }
     const model = createDefaultSmartArtModel(layoutId);
     const html = generateSmartArtHTML(model);
     insertHTML(html);
@@ -55,6 +86,7 @@ export const SmartArtSection: React.FC = () => {
           <DropdownMenu>
             <DropdownMenuTrigger render={<button
                 type="button"
+                onPointerDown={captureSelection}
                 className="flex items-center gap-1.5 rounded-lg bg-button-primary px-3 py-1.5 text-xs font-semibold text-button-primary-foreground shadow-xs transition-all hover:bg-button-primary-hover active:bg-button-primary-active focus:outline-none cursor-pointer"
               >
                 <span>Insert</span>

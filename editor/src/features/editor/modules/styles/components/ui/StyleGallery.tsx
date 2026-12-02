@@ -4,6 +4,7 @@ import { StyleCard } from "./StyleCard";
 interface Props {
   styles: StyleToken[];
   openStyle: string | null;
+  activeStyle?: string | null;
   overrides: Record<
     string,
     Partial<StyleToken>
@@ -45,6 +46,7 @@ interface Props {
 export function StyleGallery({
   styles,
   openStyle,
+  activeStyle,
   overrides,
   onApply,
   onToggle,
@@ -61,6 +63,12 @@ export function StyleGallery({
         <StyleCard
           key={style.name}
           token={style}
+          active={
+            Boolean(
+              activeStyle &&
+                activeStyle.toLowerCase() === style.name.toLowerCase(),
+            )
+          }
           open={
             openStyle === style.name
           }

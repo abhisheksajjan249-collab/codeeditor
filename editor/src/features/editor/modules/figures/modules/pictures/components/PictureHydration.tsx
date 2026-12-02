@@ -4,6 +4,22 @@ import { DocumentPictureRenderer } from "./DocumentPictureRenderer";
 import type { CanvasPicture, PictureMountInfo, PictureInsertEventDetail } from "../types";
 import { extractPictureTitle, generatePictureHTML } from "../utils";
 import { PICTURE_INSERT_EVENT } from "../constants";
+import {
+  FIGURE_DELETE_EVENT,
+  ensureFigureFocusable,
+} from "@/features/editor/modules/figures/utils/figureSelection";
+import {
+  clampFigureDimensions,
+  triggerWorkspaceReflow,
+  unwrapNestedFiguresInPage,
+} from "@/features/editor/modules/figures/utils/figurePositioning";
+import {
+  DEFAULT_IMAGE_WRAP_MODE,
+  applyImageWrapStylesToElement,
+  normalizeImageWrapMode,
+  type ImageWrapAlignment,
+  type ImageWrapMode,
+} from "@/features/editor/modules/figures/utils/imageWrap";
 
 export type { PictureMountInfo };
 
@@ -38,9 +54,12 @@ export const PictureHydration: React.FC = () => {
         !fig.hasAttribute("data-icon-figure")
     );
 
-    // Also look for un-annotated figures and standalone <img> tags inside contenteditable pages (excluding shapes/icons)
-    const editablePages = document.querySelectorAll('[contenteditable="true"]');
+    // Also look for un-annotated figures and standalone <img> tags inside document pages (excluding shapes/icons)
+    const editablePages = document.querySelectorAll(
+      '[data-editor-page][contenteditable="true"], [contenteditable="true"][data-page-id]:not([data-hf-type])'
+    );
     editablePages.forEach((page) => {
+      if (page.hasAttribute("data-hf-type") || page.closest("[data-hf-container]")) return;
       const allImgs = Array.from(page.querySelectorAll("img")) as HTMLImageElement[];
       allImgs.forEach((img) => {
         // Keep a PDF page image at the page's physical size. Picture hydration
@@ -59,21 +78,82 @@ export const PictureHydration: React.FC = () => {
 
         let fig = img.closest("figure") as HTMLElement | null;
         if (!fig) {
-          // Auto-wrap standalone <img> in figure structure for full interactive editor hydration
+          // Infer wrapping & position from existing imported <img> styles/attributes
+          const imgStyle = img.style;
+          const imgWrapAttr = img.getAttribute("data-wrap-mode");
+          const imgAlignAttr = img.getAttribute("data-wrap-align");
+          let inferredWrap: ImageWrapMode = imgWrapAttr
+            ? normalizeImageWrapMode(imgWrapAttr, DEFAULT_IMAGE_WRAP_MODE)
+            : DEFAULT_IMAGE_WRAP_MODE;
+          let inferredAlign: ImageWrapAlignment =
+            imgAlignAttr === "right" || imgAlignAttr === "center" || imgAlignAttr === "left"
+              ? imgAlignAttr
+              : "left";
+          let inferredX = 0;
+          let inferredY = 0;
+
+          if (!imgWrapAttr) {
+            if (imgStyle.position === "absolute") {
+              inferredWrap = Number(imgStyle.zIndex) === 1 ? "behind" : "inFront";
+              inferredX = parseFloat(imgStyle.left) || 0;
+              inferredY = parseFloat(imgStyle.top) || 0;
+            } else if (imgStyle.float === "left" || imgStyle.float === "right") {
+              inferredWrap = "square";
+              inferredAlign = imgStyle.float === "right" ? "right" : "left";
+            } else if (imgStyle.display === "block" && (imgStyle.margin.includes("auto") || imgStyle.clear === "both")) {
+              inferredWrap = "topBottom";
+              inferredAlign = "center";
+            } else {
+              inferredWrap = "inline";
+            }
+          } else {
+            inferredX = parseFloat(imgStyle.left) || 0;
+            inferredY = parseFloat(imgStyle.top) || 0;
+          }
+
+          const rawImgW =
+            parseFloat(imgStyle.width) ||
+            Number(img.getAttribute("width")) ||
+            (img.naturalWidth ? Math.min(img.naturalWidth, 480) : 320);
+          const rawImgH =
+            parseFloat(imgStyle.height) ||
+            Number(img.getAttribute("height")) ||
+            (img.naturalHeight && img.naturalWidth
+              ? Math.round((rawImgW * img.naturalHeight) / img.naturalWidth)
+              : Math.round(rawImgW * 0.66));
+
+          // Auto-wrap standalone <img> cleanly in figure structure while keeping inline/wrapped flow intact
           fig = document.createElement("figure");
           fig.className = "editor-figure editor-picture-figure";
           fig.setAttribute("data-picture-figure", "true");
           const picId = `figure-pic-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
           fig.id = picId;
           fig.setAttribute("data-picture-id", picId);
-          fig.setAttribute("data-picture-selected", "true");
+          fig.setAttribute("data-picture-selected", "false");
           fig.setAttribute("contenteditable", "false");
-          fig.style.margin = "14px auto";
-          fig.style.textAlign = "center";
-          fig.style.display = "inline-block";
-          fig.style.position = "relative";
-          fig.style.userSelect = "none";
-          fig.style.maxWidth = "100%";
+
+          const initCfg: CanvasPicture = {
+            id: picId,
+            src: img.src,
+            title: img.alt?.trim() || extractPictureTitle(img.src || "", img.alt?.trim()),
+            mode: "withoutTitle",
+            wrapMode: inferredWrap,
+            alignment: inferredAlign,
+            x: inferredX,
+            y: inferredY,
+            width: Math.round(rawImgW),
+            height: Math.round(rawImgH),
+            rotate: 0,
+            selected: false,
+          };
+          fig.setAttribute("data-picture-config", encodeURIComponent(JSON.stringify(initCfg)));
+          applyImageWrapStylesToElement(fig, {
+            wrapMode: inferredWrap,
+            alignment: inferredAlign,
+            width: initCfg.width || 320,
+            x: inferredX,
+            y: inferredY,
+          });
 
           const parent = img.parentNode;
           if (parent) {
@@ -85,37 +165,6 @@ export const PictureHydration: React.FC = () => {
             mount.style.display = "block";
             mount.appendChild(img);
             fig.appendChild(mount);
-
-            // Add editable figcaption for dynamic image title
-            const figcaption = document.createElement("figcaption");
-            figcaption.setAttribute("contenteditable", "true");
-            figcaption.style.marginTop = "6px";
-            figcaption.style.fontSize = "10.5pt";
-            figcaption.style.fontWeight = "600";
-            figcaption.style.color = "#475569";
-            figcaption.style.textAlign = "center";
-            figcaption.style.fontFamily = "Calibri, 'Segoe UI', Arial, sans-serif";
-            figcaption.style.outline = "none";
-            figcaption.style.borderBottom = "1px dashed transparent";
-            figcaption.style.cursor = "text";
-            figcaption.onkeydown = (e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                (e.target as HTMLElement).blur();
-              }
-            };
-            figcaption.onmousedown = (e) => e.stopPropagation();
-            figcaption.onclick = (e) => e.stopPropagation();
-            figcaption.onfocus = (e) => {
-              (e.target as HTMLElement).style.borderBottomColor = "#3b82f6";
-            };
-            figcaption.onblur = (e) => {
-              (e.target as HTMLElement).style.borderBottomColor = "transparent";
-            };
-
-            const titleText = extractPictureTitle(img.src || "", img.alt?.trim());
-            figcaption.textContent = titleText;
-            fig.appendChild(figcaption);
           }
         }
 
@@ -139,6 +188,7 @@ export const PictureHydration: React.FC = () => {
       figEl.classList.add("editor-picture-figure");
       figEl.setAttribute("data-picture-figure", "true");
       figEl.setAttribute("contenteditable", "false");
+      ensureFigureFocusable(figEl);
 
       let pictureId = figEl.getAttribute("data-picture-id") || figEl.id;
       if (!pictureId) {
@@ -170,12 +220,24 @@ export const PictureHydration: React.FC = () => {
       const rawConfig = figEl.getAttribute("data-picture-config");
       const imgEl = figEl.querySelector("img");
 
+      const rawW = figEl.offsetWidth || (imgEl?.naturalWidth ? Math.min(imgEl.naturalWidth, 600) : 360);
+      const clampedInit = clampFigureDimensions(figEl, rawW, 240, {
+        minWidth: 30,
+        minHeight: 30,
+        maxWidth: 1000,
+        maxHeight: 800,
+        preserveAspectRatio: true,
+        captionAllowance: figEl.querySelector("figcaption") ? 36 : 0,
+      });
+
       let config: CanvasPicture = {
         id: pictureId,
+        wrapMode: normalizeImageWrapMode(figEl.getAttribute("data-wrap-mode"), DEFAULT_IMAGE_WRAP_MODE),
+        alignment: (figEl.getAttribute("data-wrap-align") as ImageWrapAlignment | null) || "left",
         x: 0,
         y: 0,
-        width: figEl.offsetWidth || (imgEl?.naturalWidth ? Math.min(imgEl.naturalWidth, 600) : 360),
-        height: 240,
+        width: clampedInit.width,
+        height: clampedInit.height,
         rotate: 0,
         selected: isSel,
       };
@@ -214,6 +276,8 @@ export const PictureHydration: React.FC = () => {
       });
     });
 
+    const hadMountCountChange = mountsRef.current.length !== newMounts.length;
+
     setMounts((prev) => {
       if (
         prev.length === newMounts.length &&
@@ -222,13 +286,19 @@ export const PictureHydration: React.FC = () => {
             p.id === newMounts[i].id &&
             p.mountEl === newMounts[i].mountEl &&
             p.config.src === newMounts[i].config.src &&
-            p.config.selected === newMounts[i].config.selected
+            p.config.selected === newMounts[i].config.selected &&
+            p.config.wrapMode === newMounts[i].config.wrapMode &&
+            p.config.alignment === newMounts[i].config.alignment
         )
       ) {
         return prev;
       }
       return newMounts;
     });
+
+    if (hadMountCountChange && newMounts.length > 0) {
+      requestAnimationFrame(() => triggerWorkspaceReflow());
+    }
   }, []);
 
   useEffect(() => {
@@ -236,10 +306,13 @@ export const PictureHydration: React.FC = () => {
     const interval = setInterval(scanDocumentForPictures, 800);
     const observer = new MutationObserver(scanDocumentForPictures);
     observer.observe(document.body, { childList: true, subtree: true });
+    const handleDeleted = () => scanDocumentForPictures();
+    window.addEventListener(FIGURE_DELETE_EVENT, handleDeleted);
 
     return () => {
       clearInterval(interval);
       observer.disconnect();
+      window.removeEventListener(FIGURE_DELETE_EVENT, handleDeleted);
     };
   }, [scanDocumentForPictures]);
 
@@ -262,12 +335,70 @@ export const PictureHydration: React.FC = () => {
       });
 
       const activeEl = document.activeElement;
-      const editable = (activeEl?.closest('[contenteditable="true"]') ||
-        document.querySelector('[contenteditable="true"]')) as HTMLElement | null;
+      const bodySelector =
+        '[data-editor-page][contenteditable="true"], [contenteditable="true"][data-page-id]:not([data-hf-type])';
+      const candidateFromActive = activeEl?.closest(bodySelector) as HTMLElement | null;
+      const editable =
+        (candidateFromActive &&
+        !candidateFromActive.hasAttribute("data-hf-type") &&
+        !candidateFromActive.closest("[data-hf-container]")
+          ? candidateFromActive
+          : null) || document.querySelector<HTMLElement>(bodySelector);
 
       if (editable) {
-        editable.focus();
-        document.execCommand("insertHTML", false, html);
+        if (editable.children.length === 0 && !(editable.textContent || "").trim()) {
+          editable.innerHTML = "<p><br></p>";
+        }
+        editable.focus({ preventScroll: true });
+        const sel = window.getSelection();
+        if (sel && (sel.rangeCount === 0 || !editable.contains(sel.getRangeAt(0).startContainer))) {
+          const range = document.createRange();
+          const lastBlock = (editable.lastElementChild || editable) as HTMLElement;
+          range.selectNodeContents(lastBlock);
+          range.collapse(false);
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+        if (sel && sel.rangeCount > 0) {
+          const range = sel.getRangeAt(0);
+          range.deleteContents();
+          const parentBlock = (
+            range.startContainer.nodeType === Node.ELEMENT_NODE
+              ? (range.startContainer as HTMLElement)
+              : range.startContainer.parentElement
+          )?.closest("p, h1, h2, h3, h4, h5, h6, li, blockquote");
+          if (
+            parentBlock &&
+            parentBlock.childNodes.length === 1 &&
+            parentBlock.firstElementChild?.tagName === "BR"
+          ) {
+            parentBlock.firstElementChild.remove();
+            range.selectNodeContents(parentBlock);
+            range.collapse(true);
+          } else if (
+            range.startContainer === editable
+          ) {
+            const p = document.createElement("p");
+            editable.insertBefore(p, editable.childNodes[range.startOffset] || null);
+            range.selectNodeContents(p);
+            range.collapse(true);
+          }
+          const frag = range.createContextualFragment(html);
+          const lastInserted = frag.lastChild;
+          range.insertNode(frag);
+          if (lastInserted) {
+            const afterRange = document.createRange();
+            afterRange.setStartAfter(lastInserted);
+            afterRange.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(afterRange);
+          }
+        } else {
+          document.execCommand("insertHTML", false, html);
+        }
+        unwrapNestedFiguresInPage(editable);
+        editable.dispatchEvent(new Event("input", { bubbles: true }));
+        requestAnimationFrame(() => triggerWorkspaceReflow(editable));
       }
     };
 

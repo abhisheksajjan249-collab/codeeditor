@@ -45,21 +45,90 @@ import {
   ALL_SMARTART_LAYOUTS,
 } from '@/features/editor/modules/figures/modules/smartart/constants';
 import { useSmartArtContext } from '@/features/editor/modules/figures/modules/smartart/context';
+import {
+  FIGURE_SELECTION_EVENT,
+  isFigureSelected,
+  selectFigureElement,
+} from '@/features/editor/modules/figures/utils/figureSelection';
+import {
+  clampFigureDimensions,
+  getWorkspaceScale,
+  triggerWorkspaceReflow,
+} from '@/features/editor/modules/figures/utils/figurePositioning';
 
 interface DocumentSmartArtRendererProps {
   smartArt: SmartArtModel;
+  figureEl?: HTMLElement;
   onUpdateSmartArt: (updated: SmartArtModel) => void;
   onDeleteSmartArt: () => void;
 }
 
 export const DocumentSmartArtRenderer: React.FC<DocumentSmartArtRendererProps> = ({
   smartArt,
+  figureEl: propFigureEl,
   onUpdateSmartArt,
   onDeleteSmartArt,
 }) => {
   const { activeSmartArtId, setActiveSmartArt } = useSmartArtContext();
 
-  const isSelected = activeSmartArtId === smartArt.id;
+  const containerRef = useRef<HTMLDivElement>(null);
+  const getFigureElement = useCallback((): HTMLElement | null => {
+    return (
+      propFigureEl ||
+      (containerRef.current?.closest('.editor-smartart-figure') as HTMLElement | null) ||
+      null
+    );
+  }, [propFigureEl]);
+
+  const isPrimarySelected = activeSmartArtId === smartArt.id;
+  const [isMultiSelected, setIsMultiSelected] = useState<boolean>(() =>
+    isFigureSelected(propFigureEl || null)
+  );
+  const isSelected = isPrimarySelected || isMultiSelected;
+
+  useEffect(() => {
+    const syncSelection = () => {
+      setIsMultiSelected(isFigureSelected(getFigureElement()));
+    };
+    syncSelection();
+    window.addEventListener(FIGURE_SELECTION_EVENT, syncSelection);
+    return () => {
+      window.removeEventListener(FIGURE_SELECTION_EVENT, syncSelection);
+    };
+  }, [getFigureElement]);
+
+  useEffect(() => {
+    const clampToPage = () => {
+      const figEl = getFigureElement();
+      if (!figEl) return;
+      const targetW = smartArt.width || 600;
+      const targetH = smartArt.height || 340;
+      const clamped = clampFigureDimensions(figEl, targetW, targetH, {
+        minWidth: 300,
+        minHeight: 220,
+      });
+
+      figEl.style.width = `${clamped.width}px`;
+      figEl.style.maxWidth = '100%';
+      figEl.style.boxSizing = 'border-box';
+      if (containerRef.current) {
+        containerRef.current.style.width = `${clamped.width}px`;
+        containerRef.current.style.height = `${clamped.height}px`;
+      }
+      if (clamped.width !== targetW || clamped.height !== targetH) {
+        onUpdateSmartArt({
+          ...smartArt,
+          width: clamped.width,
+          height: clamped.height,
+        });
+      }
+    };
+
+    clampToPage();
+    window.addEventListener('editor:reflow', clampToPage);
+    return () => window.removeEventListener('editor:reflow', clampToPage);
+  }, [getFigureElement, smartArt.id, smartArt.width, smartArt.height, onUpdateSmartArt]);
+
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
 
   // Text Pane visibility (defaults to open when selected)
@@ -72,7 +141,6 @@ export const DocumentSmartArtRenderer: React.FC<DocumentSmartArtRendererProps> =
 
   // Resizing state
   const resizeStartRef = useRef<{ startX: number; startY: number; startW: number; startH: number; handle: string } | null>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
 
   // Floating contextual toolbar state & ref
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -204,11 +272,6 @@ export const DocumentSmartArtRenderer: React.FC<DocumentSmartArtRendererProps> =
     return false;
   }, []);
 
-  const isSmartArtTextEditingActive = useCallback((): boolean => {
-    const activeEl = document.activeElement;
-    return isSmartArtTextEditingTarget(activeEl);
-  }, [isSmartArtTextEditingTarget]);
-
   // Isolate keyboard events originating from SmartArt text inputs so they NEVER bubble out
   // to the parent contenteditable document or trigger figure/page deletion.
   useEffect(() => {
@@ -237,54 +300,6 @@ export const DocumentSmartArtRenderer: React.FC<DocumentSmartArtRendererProps> =
       container.removeEventListener('keyup', handleContainerKeyUp);
     };
   }, [isSmartArtTextEditingTarget]);
-
-  // Keyboard Delete & Backspace listener when SmartArt object is selected (State 1)
-  useEffect(() => {
-    if (!isSelected) return;
-
-    const handleObjectKeyDown = (e: KeyboardEvent) => {
-      // MODE B GUARD: Never delete SmartArt if an input or text editing context is active
-      if (isSmartArtTextEditingTarget(e.target) || isSmartArtTextEditingActive()) {
-        return;
-      }
-
-      // Guard if document.activeElement is any input, textarea, or contentEditable
-      const activeEl = document.activeElement as HTMLElement | null;
-      if (
-        activeEl &&
-        (activeEl.tagName === 'INPUT' ||
-          activeEl.tagName === 'TEXTAREA' ||
-          activeEl.isContentEditable ||
-          activeEl.closest('input, textarea, [contenteditable="true"]'))
-      ) {
-        return;
-      }
-
-      // Guard if event target is an input/textarea
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.isContentEditable ||
-          target.closest('input, textarea, [contenteditable="true"]'))
-      ) {
-        return;
-      }
-
-      // MODE A: Only delete the SmartArt object if no text editing element is active
-      if (e.key === 'Delete' || e.key === 'Backspace') {
-        e.preventDefault();
-        e.stopPropagation();
-        onDeleteSmartArt();
-      }
-    };
-
-    window.addEventListener('keydown', handleObjectKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleObjectKeyDown);
-    };
-  }, [isSelected, onDeleteSmartArt, isSmartArtTextEditingTarget, isSmartArtTextEditingActive]);
 
   // Handle node text edit
   const handleNodeTextChange = (nodeId: string, newText: string) => {
@@ -454,31 +469,41 @@ export const DocumentSmartArtRenderer: React.FC<DocumentSmartArtRendererProps> =
   const handleResizePointerDown = (e: React.PointerEvent, handle: string) => {
     e.preventDefault();
     e.stopPropagation();
+    const figEl = getFigureElement();
+    const scale = getWorkspaceScale(figEl || containerRef.current);
     resizeStartRef.current = {
       startX: e.clientX,
       startY: e.clientY,
       startW: smartArt.width || 600,
-      startH: smartArt.height || 360,
+      startH: smartArt.height || 340,
       handle,
     };
 
     const handlePointerMove = (moveEv: PointerEvent) => {
       if (!resizeStartRef.current) return;
       const { startX, startY, startW, startH, handle: h } = resizeStartRef.current;
-      const dx = moveEv.clientX - startX;
-      const dy = moveEv.clientY - startY;
+      const dx = Math.round((moveEv.clientX - startX) / scale);
+      const dy = Math.round((moveEv.clientY - startY) / scale);
 
       let newW = startW;
       let newH = startH;
 
-      if (h.includes('e')) newW = Math.max(340, Math.min(1100, startW + dx));
-      if (h.includes('w')) newW = Math.max(340, Math.min(1100, startW - dx));
-      if (h.includes('s')) newH = Math.max(220, Math.min(850, startH + dy));
-      if (h.includes('n')) newH = Math.max(220, Math.min(850, startH - dy));
+      if (h.includes('e')) newW = Math.max(300, startW + dx);
+      if (h.includes('w')) newW = Math.max(300, startW - dx);
+      if (h.includes('s')) newH = Math.max(220, startH + dy);
+      if (h.includes('n')) newH = Math.max(220, startH - dy);
 
+      const clamped = clampFigureDimensions(figEl || containerRef.current, newW, newH, {
+        minWidth: 300,
+        minHeight: 220,
+      });
+
+      if (figEl) {
+        figEl.style.width = `${clamped.width}px`;
+      }
       if (containerRef.current) {
-        containerRef.current.style.width = `${newW}px`;
-        containerRef.current.style.height = `${newH}px`;
+        containerRef.current.style.width = `${clamped.width}px`;
+        containerRef.current.style.height = `${clamped.height}px`;
         updateToolbarPosition();
       }
     };
@@ -488,13 +513,18 @@ export const DocumentSmartArtRenderer: React.FC<DocumentSmartArtRendererProps> =
       window.removeEventListener('pointerup', handlePointerUp);
 
       if (resizeStartRef.current && containerRef.current) {
-        const finalW = parseInt(containerRef.current.style.width, 10) || smartArt.width;
-        const finalH = parseInt(containerRef.current.style.height, 10) || smartArt.height;
+        const rawW = parseInt(containerRef.current.style.width, 10) || smartArt.width || 600;
+        const rawH = parseInt(containerRef.current.style.height, 10) || smartArt.height || 340;
+        const clamped = clampFigureDimensions(figEl || containerRef.current, rawW, rawH, {
+          minWidth: 300,
+          minHeight: 220,
+        });
         onUpdateSmartArt({
           ...smartArt,
-          width: finalW,
-          height: finalH,
+          width: clamped.width,
+          height: clamped.height,
         });
+        triggerWorkspaceReflow(figEl);
       }
       resizeStartRef.current = null;
     };
@@ -2242,9 +2272,50 @@ export const DocumentSmartArtRenderer: React.FC<DocumentSmartArtRendererProps> =
     <>
       <div
         ref={containerRef}
+      onPointerDown={(e) => {
+        const target = e.target as HTMLElement | null;
+        if (isSmartArtTextEditingTarget(target) || target?.closest('button')) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        const fig = getFigureElement();
+        const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+        if (additive && fig) {
+          const stillSelected = selectFigureElement(fig, {
+            additive: true,
+            focus: true,
+          });
+          if (stillSelected) {
+            setActiveSmartArt(smartArt);
+          } else if (activeSmartArtId === smartArt.id) {
+            setActiveSmartArt(null);
+          }
+          return;
+        }
+        if (fig) {
+          selectFigureElement(fig, { additive: false, focus: true });
+        }
+        setActiveSmartArt(smartArt);
+      }}
+      onFocusCapture={(e) => {
+        if (isSmartArtTextEditingTarget(e.target)) {
+          const fig = getFigureElement();
+          if (fig) {
+            selectFigureElement(fig, { additive: false, focus: false });
+          }
+          setActiveSmartArt(smartArt);
+        }
+      }}
       onClick={(e) => {
         e.stopPropagation();
-        setActiveSmartArt(smartArt);
+        if (isSmartArtTextEditingTarget(e.target)) {
+          const fig = getFigureElement();
+          if (fig) {
+            selectFigureElement(fig, { additive: false, focus: false });
+          }
+          setActiveSmartArt(smartArt);
+        }
       }}
       onContextMenu={handleContextMenu}
       onKeyDown={(e) => {
@@ -2263,8 +2334,10 @@ export const DocumentSmartArtRenderer: React.FC<DocumentSmartArtRendererProps> =
           : 'hover:ring-1 hover:ring-secondary'
       }`}
       style={{
-        width: `${smartArt.width || 640}px`,
-        height: `${smartArt.height || 360}px`,
+        width: `${smartArt.width || 600}px`,
+        maxWidth: '100%',
+        boxSizing: 'border-box',
+        height: `${smartArt.height || 340}px`,
         backgroundColor: smartArt.backgroundColor || '#ffffff',
       }}
     >
@@ -2273,7 +2346,7 @@ export const DocumentSmartArtRenderer: React.FC<DocumentSmartArtRendererProps> =
       {/* --------------------------------------------------------
           SMARTART TEXT PANE (Word-style Side Panel)
          -------------------------------------------------------- */}
-      {isSelected && showTextPane && (
+      {isPrimarySelected && showTextPane && (
         <div
           className="w-56 shrink-0 h-full border-r border-secondary dark:border-muted bg-muted dark:bg-[#0c1622] rounded-l-xl p-3 flex flex-col justify-between z-20 shadow-xs"
           onClick={(e) => e.stopPropagation()}
@@ -2431,7 +2504,7 @@ export const DocumentSmartArtRenderer: React.FC<DocumentSmartArtRendererProps> =
           CONTEXTUAL FLOATING ACTION TOOLBAR (Visible when selected)
           Rendered via React Portal into document.body above the SmartArt
          -------------------------------------------------------- */}
-      {isSelected && toolbarPos && createPortal(
+      {isPrimarySelected && toolbarPos && createPortal(
         <div
           ref={toolbarRef}
           role="toolbar"

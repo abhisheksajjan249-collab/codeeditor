@@ -2,6 +2,19 @@ import React, { useState, useEffect, useRef } from "react";
 import { Trash2, Type } from "lucide-react";
 import ShapeIcon from "./ShapeIcon";
 import type { CanvasShape } from "../types/shape";
+import {
+  clampFigureDimensions,
+  clampFigureOffset,
+  getWorkspaceScale,
+  triggerWorkspaceReflow,
+} from "@/features/editor/modules/figures/utils/figurePositioning";
+import {
+  FIGURE_SELECTION_EVENT,
+  deleteFigureElements,
+  ensureFigureFocusable,
+  isFigureSelected,
+  selectFigureElement,
+} from "@/features/editor/modules/figures/utils/figureSelection";
 
 interface DocumentShapeRendererProps {
   config: CanvasShape;
@@ -63,62 +76,37 @@ export default function DocumentShapeRenderer({
     }
   }, [config.width, config.height, config.x, config.y]);
 
-  // On mount, if initialSelected is true, notify other shapes to deselect
+  // On mount, if initialSelected is true, select via unified selection manager;
+  // subscribe to unified selection events so single & multi-select stay synchronized.
   useEffect(() => {
+    ensureFigureFocusable(figureEl);
     if (initialSelected) {
-      window.dispatchEvent(new CustomEvent("editor-shape-select", { detail: config.id }));
+      selectFigureElement(figureEl, { additive: false, focus: false });
     }
-  }, []);
 
-  const setIsSelected = (val: boolean) => {
-    setIsSelectedState(val);
-    figureEl.setAttribute("data-shape-selected", String(val));
-    updateDOMConfig({ selected: val });
-
-    if (val) {
-      window.dispatchEvent(new CustomEvent("editor-shape-select", { detail: config.id }));
-      // Deselect all other shapes when this shape is selected
-      const allShapes = document.querySelectorAll(".editor-shape-figure");
-      allShapes.forEach((otherFig) => {
-        if (otherFig !== figureEl) {
-          otherFig.setAttribute("data-shape-selected", "false");
-        }
-      });
-    }
-  };
-
-  // Listen for other shapes being selected to deselect this one
-  useEffect(() => {
-    const handleOtherSelect = (e: Event) => {
-      const custom = e as CustomEvent<string>;
-      if (custom.detail !== config.id) {
-        setIsSelectedState(false);
-        figureEl.setAttribute("data-shape-selected", "false");
-        updateDOMConfig({ selected: false });
-      }
+    const syncSelection = () => {
+      const selected = isFigureSelected(figureEl);
+      setIsSelectedState(selected);
+      updateDOMConfig({ selected });
     };
-    window.addEventListener("editor-shape-select", handleOtherSelect);
+
+    window.addEventListener(FIGURE_SELECTION_EVENT, syncSelection);
     return () => {
-      window.removeEventListener("editor-shape-select", handleOtherSelect);
+      window.removeEventListener(FIGURE_SELECTION_EVENT, syncSelection);
     };
-  }, [config.id]);
+  }, [figureEl]);
 
   const handleDelete = (e?: React.MouseEvent) => {
     if (e) {
       e.preventDefault();
       e.stopPropagation();
     }
-    setIsSelected(false);
     setContextMenuPos(null);
 
     if (onDelete) {
       onDelete();
     } else {
-      const pageContainer = figureEl.closest('[contenteditable="true"]') as HTMLElement | null;
-      figureEl.remove();
-      if (pageContainer) {
-        pageContainer.dispatchEvent(new Event("input", { bubbles: true }));
-      }
+      deleteFigureElements([figureEl]);
     }
   };
 
@@ -133,7 +121,9 @@ export default function DocumentShapeRenderer({
     const handleContextMenu = (e: MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      setIsSelected(true);
+      if (!isFigureSelected(figureEl)) {
+        selectFigureElement(figureEl, { additive: false, focus: true });
+      }
       setContextMenuPos({ x: e.clientX, y: e.clientY });
     };
 
@@ -165,34 +155,6 @@ export default function DocumentShapeRenderer({
     };
   }, [contextMenuPos]);
 
-  // Keyboard Delete & Backspace listener when shape is selected
-  useEffect(() => {
-    if (!isSelected || isEditingText) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const activeEl = document.activeElement as HTMLElement | null;
-      if (
-        activeEl &&
-        (activeEl.tagName === "INPUT" ||
-          activeEl.tagName === "TEXTAREA" ||
-          activeEl.isContentEditable)
-      ) {
-        return;
-      }
-
-      if (e.key === "Delete" || e.key === "Backspace") {
-        e.preventDefault();
-        e.stopPropagation();
-        handleDelete();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown, true);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown, true);
-    };
-  }, [isSelected, isEditingText, figureEl, onDelete]);
-
   useEffect(() => {
     if (isEditingText && textInputRef.current) {
       textInputRef.current.focus();
@@ -200,21 +162,69 @@ export default function DocumentShapeRenderer({
     }
   }, [isEditingText]);
 
+  const clampAndSyncToPage = () => {
+    const cur = stateRef.current;
+    const clampedDims = clampFigureDimensions(figureEl, cur.width, cur.height, {
+      minWidth: 20,
+      minHeight: 20,
+      preserveAspectRatio: true,
+    });
+    const clampedPos = clampFigureOffset(
+      figureEl,
+      cur.x,
+      cur.y,
+      clampedDims.width,
+      clampedDims.height
+    );
+
+    if (
+      clampedDims.width !== cur.width ||
+      clampedDims.height !== cur.height ||
+      clampedPos.x !== cur.x ||
+      clampedPos.y !== cur.y
+    ) {
+      stateRef.current.width = clampedDims.width;
+      stateRef.current.height = clampedDims.height;
+      stateRef.current.x = clampedPos.x;
+      stateRef.current.y = clampedPos.y;
+      setWidth(clampedDims.width);
+      setHeight(clampedDims.height);
+      setX(clampedPos.x);
+      setY(clampedPos.y);
+      updateDOMConfig({
+        width: clampedDims.width,
+        height: clampedDims.height,
+        x: clampedPos.x,
+        y: clampedPos.y,
+      });
+    }
+  };
+
   // Synchronize figure element styles (position, transform, dimensions)
   useEffect(() => {
     figureEl.style.width = `${width}px`;
-    figureEl.style.height = `${height}px`;
+    figureEl.style.maxWidth = "100%";
+    figureEl.style.height = "auto";
     figureEl.style.position = "relative";
-    figureEl.style.display = "inline-block";
+    figureEl.style.display = "block";
+    figureEl.style.boxSizing = "border-box";
     figureEl.style.transform = `translate(${x}px, ${y}px)`;
 
     const mountEl = figureEl.querySelector(".editor-shape-mount") as HTMLElement | null;
     if (mountEl) {
       mountEl.style.width = "100%";
-      mountEl.style.height = "100%";
+      mountEl.style.height = `${height}px`;
       mountEl.style.minHeight = `${height}px`;
     }
   }, [width, height, x, y, figureEl]);
+
+  // Clamp shape bounds on initial mount and whenever document pagination/layout reflows
+  useEffect(() => {
+    clampAndSyncToPage();
+    const handleReflow = () => clampAndSyncToPage();
+    window.addEventListener("editor:reflow", handleReflow);
+    return () => window.removeEventListener("editor:reflow", handleReflow);
+  }, [figureEl]);
 
   // Pointer listener on figure element to select shape when clicked
   useEffect(() => {
@@ -224,11 +234,16 @@ export default function DocumentShapeRenderer({
         target &&
         (target.closest("figcaption") ||
           target.closest("button") ||
-          target.closest("input"))
+          target.closest("input") ||
+          target.closest("textarea"))
       ) {
         return;
       }
-      setIsSelected(true);
+      e.preventDefault();
+      selectFigureElement(figureEl, {
+        additive: e.shiftKey || e.ctrlKey || e.metaKey,
+        focus: true,
+      });
     };
 
     figureEl.addEventListener("pointerdown", handleFigurePointerDown);
@@ -236,29 +251,6 @@ export default function DocumentShapeRenderer({
       figureEl.removeEventListener("pointerdown", handleFigurePointerDown);
     };
   }, [figureEl]);
-
-  // Click outside listener to deselect shape (use capture to catch all outside clicks)
-  useEffect(() => {
-    if (!isSelected) return;
-
-    const handlePointerDownOutside = (e: PointerEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (!target) return;
-
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(target) &&
-        !figureEl.contains(target)
-      ) {
-        setIsSelected(false);
-      }
-    };
-
-    window.addEventListener("pointerdown", handlePointerDownOutside, true);
-    return () => {
-      window.removeEventListener("pointerdown", handlePointerDownOutside, true);
-    };
-  }, [isSelected, figureEl]);
 
   const updateDOMConfig = (updates: Partial<CanvasShape>) => {
     try {
@@ -276,18 +268,6 @@ export default function DocumentShapeRenderer({
     if (pageContainer) {
       pageContainer.dispatchEvent(new Event("input", { bubbles: true }));
     }
-  };
-
-  // Helper to get workspace zoom/scale factor dynamically
-  const getWorkspaceScale = (): number => {
-    const pageSection = figureEl.closest("section[data-page-id]") as HTMLElement | null;
-    if (!pageSection) return 1;
-    const rect = pageSection.getBoundingClientRect();
-    const offsetWidth = pageSection.offsetWidth;
-    if (offsetWidth > 0 && rect.width > 0) {
-      return rect.width / offsetWidth;
-    }
-    return 1;
   };
 
   // Pointer drag & move handler on shape body
@@ -309,15 +289,22 @@ export default function DocumentShapeRenderer({
       return;
     }
 
+    const additive = e.shiftKey || e.ctrlKey || e.metaKey;
     e.preventDefault();
     e.stopPropagation();
-    setIsSelected(true);
+    const stillSelected = selectFigureElement(figureEl, {
+      additive,
+      focus: true,
+    });
+    if (additive && !stillSelected) {
+      return;
+    }
 
     const startX = e.clientX;
     const startY = e.clientY;
     const initialX = stateRef.current.x;
     const initialY = stateRef.current.y;
-    const scale = getWorkspaceScale();
+    const scale = getWorkspaceScale(figureEl);
 
     let isDraggingStarted = false;
 
@@ -347,16 +334,21 @@ export default function DocumentShapeRenderer({
       const deltaX = Math.round(deltaScreenX / scale);
       const deltaY = Math.round(deltaScreenY / scale);
 
-      const newX = initialX + deltaX;
-      const newY = initialY + deltaY;
+      const clampedPos = clampFigureOffset(
+        figureEl,
+        initialX + deltaX,
+        initialY + deltaY,
+        stateRef.current.width,
+        stateRef.current.height
+      );
 
-      stateRef.current.x = newX;
-      stateRef.current.y = newY;
-      setX(newX);
-      setY(newY);
+      stateRef.current.x = clampedPos.x;
+      stateRef.current.y = clampedPos.y;
+      setX(clampedPos.x);
+      setY(clampedPos.y);
 
-      figureEl.style.transform = `translate(${newX}px, ${newY}px)`;
-      updateDOMConfig({ x: newX, y: newY });
+      figureEl.style.transform = `translate(${clampedPos.x}px, ${clampedPos.y}px)`;
+      updateDOMConfig({ x: clampedPos.x, y: clampedPos.y });
     };
 
     const onPointerUp = (upEv: PointerEvent) => {
@@ -393,7 +385,9 @@ export default function DocumentShapeRenderer({
   ) => {
     e.preventDefault();
     e.stopPropagation();
-    setIsSelected(true);
+    if (!isFigureSelected(figureEl)) {
+      selectFigureElement(figureEl, { additive: false, focus: true });
+    }
 
     const startX = e.clientX;
     const startY = e.clientY;
@@ -401,7 +395,7 @@ export default function DocumentShapeRenderer({
     const startH = stateRef.current.height;
     const startXPos = stateRef.current.x;
     const startYPos = stateRef.current.y;
-    const scale = getWorkspaceScale();
+    const scale = getWorkspaceScale(figureEl);
 
     const minW = 20;
     const minH = 20;
@@ -446,29 +440,54 @@ export default function DocumentShapeRenderer({
         newY = startYPos + (startH - newH);
       }
 
-      curW = newW;
-      curH = newH;
-      curX = newX;
-      curY = newY;
+      const clampedDims = clampFigureDimensions(figureEl, newW, newH, {
+        minWidth: minW,
+        minHeight: minH,
+      });
 
-      stateRef.current.width = newW;
-      stateRef.current.height = newH;
-      stateRef.current.x = newX;
-      stateRef.current.y = newY;
+      if (handle.includes("w")) {
+        newX = startXPos + (startW - clampedDims.width);
+      }
+      if (handle.includes("n")) {
+        newY = startYPos + (startH - clampedDims.height);
+      }
 
-      setWidth(newW);
-      setHeight(newH);
-      setX(newX);
-      setY(newY);
+      const clampedPos = clampFigureOffset(
+        figureEl,
+        newX,
+        newY,
+        clampedDims.width,
+        clampedDims.height
+      );
+
+      curW = clampedDims.width;
+      curH = clampedDims.height;
+      curX = clampedPos.x;
+      curY = clampedPos.y;
+
+      stateRef.current.width = curW;
+      stateRef.current.height = curH;
+      stateRef.current.x = curX;
+      stateRef.current.y = curY;
+
+      setWidth(curW);
+      setHeight(curH);
+      setX(curX);
+      setY(curY);
 
       if (containerRef.current) {
-        containerRef.current.style.width = `${newW}px`;
-        containerRef.current.style.height = `${newH}px`;
+        containerRef.current.style.width = `${curW}px`;
+        containerRef.current.style.height = `${curH}px`;
       }
-      figureEl.style.width = `${newW}px`;
-      figureEl.style.height = `${newH}px`;
-      figureEl.style.transform = `translate(${newX}px, ${newY}px)`;
-      updateDOMConfig({ width: newW, height: newH, x: newX, y: newY });
+      figureEl.style.width = `${curW}px`;
+      figureEl.style.height = "auto";
+      figureEl.style.transform = `translate(${curX}px, ${curY}px)`;
+      const mountEl = figureEl.querySelector(".editor-shape-mount") as HTMLElement | null;
+      if (mountEl) {
+        mountEl.style.height = `${curH}px`;
+        mountEl.style.minHeight = `${curH}px`;
+      }
+      updateDOMConfig({ width: curW, height: curH, x: curX, y: curY });
     };
 
     const onPointerUp = (upEv: PointerEvent) => {
@@ -494,6 +513,7 @@ export default function DocumentShapeRenderer({
 
       updateDOMConfig({ width: curW, height: curH, x: curX, y: curY });
       notifyDocumentChange();
+      triggerWorkspaceReflow(figureEl);
     };
 
     window.addEventListener("pointermove", onPointerMove);
@@ -505,7 +525,6 @@ export default function DocumentShapeRenderer({
     <div
       ref={containerRef}
       onPointerDown={handleDragPointerDown}
-      onClick={() => setIsSelected(true)}
       className="relative inline-flex flex-col items-center justify-center cursor-grab active:cursor-grabbing select-none group"
       style={{
         width: `${width}px`,
@@ -539,6 +558,11 @@ export default function DocumentShapeRenderer({
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === "Escape") {
                 setIsEditingText(false);
+                try {
+                  figureEl.focus({ preventScroll: true });
+                } catch {
+                  // ignore
+                }
               }
               e.stopPropagation();
             }}

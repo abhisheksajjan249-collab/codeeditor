@@ -2,6 +2,12 @@ import React, { useEffect, useState, useCallback, useRef } from "react";
 import ReactDOM from "react-dom";
 import DocumentShapeRenderer from "./DocumentShapeRenderer";
 import type { CanvasShape } from "../types/shape";
+import {
+  FIGURE_DELETE_EVENT,
+  deleteFigureElements,
+  ensureFigureFocusable,
+} from "@/features/editor/modules/figures/utils/figureSelection";
+import { triggerWorkspaceReflow } from "@/features/editor/modules/figures/utils/figurePositioning";
 
 interface ShapeMountInfo {
   id: string;
@@ -32,6 +38,7 @@ export const ShapeHydration: React.FC = () => {
       const shapeType = figEl.getAttribute("data-shape-type") || "rectangle";
 
       if (shapeId && mountEl) {
+        ensureFigureFocusable(figEl);
         const shapeSelectedAttr = figEl.getAttribute("data-shape-selected");
         const isSel = shapeSelectedAttr !== "false";
 
@@ -98,19 +105,25 @@ export const ShapeHydration: React.FC = () => {
     const interval = setInterval(scanDocumentForShapes, 1000);
     const observer = new MutationObserver(scanDocumentForShapes);
     observer.observe(document.body, { childList: true, subtree: true });
+    const handleDeleted = () => scanDocumentForShapes();
+    window.addEventListener(FIGURE_DELETE_EVENT, handleDeleted);
 
     return () => {
       clearInterval(interval);
       observer.disconnect();
+      window.removeEventListener(FIGURE_DELETE_EVENT, handleDeleted);
     };
   }, [scanDocumentForShapes]);
 
-  const handleDeleteShape = useCallback((shapeId: string, figEl: HTMLElement) => {
-    const pageContainer = figEl.closest('[contenteditable="true"]') as HTMLElement | null;
-    figEl.remove();
-    if (pageContainer) {
-      pageContainer.dispatchEvent(new Event("input", { bubbles: true }));
+  useEffect(() => {
+    const firstFig = mountsRef.current[0]?.figureEl;
+    if (firstFig) {
+      triggerWorkspaceReflow(firstFig);
     }
+  }, [mounts.length]);
+
+  const handleDeleteShape = useCallback((shapeId: string, figEl: HTMLElement) => {
+    deleteFigureElements([figEl]);
     setMounts((prev) => prev.filter((m) => m.id !== shapeId));
   }, []);
 

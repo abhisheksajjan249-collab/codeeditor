@@ -16,6 +16,7 @@ import {
 } from '@/shared/components/ui/dropdown-menu';
 import RibbonDivider from '../controls/RibbonDivider';
 import { useChartContext } from '@/features/editor/modules/figures/modules/chart';
+import { clampFigureDimensions } from '@/features/editor/modules/figures/utils/figurePositioning';
 
 export default function ChartFormatTab() {
   const { activeChart, updateActiveChart, deleteActiveChart } = useChartContext();
@@ -29,13 +30,21 @@ export default function ChartFormatTab() {
   }
 
   const handleWidthChange = (delta: number) => {
-    const newWidth = Math.max(300, Math.min(800, activeChart.width + delta));
-    updateActiveChart({ width: newWidth });
+    const figEl = document.querySelector(`[data-chart-id="${activeChart.id}"]`) as HTMLElement | null;
+    const clamped = clampFigureDimensions(figEl, activeChart.width + delta, activeChart.height, {
+      minWidth: 240,
+      minHeight: 160,
+    });
+    updateActiveChart({ width: clamped.width });
   };
 
   const handleHeightChange = (delta: number) => {
-    const newHeight = Math.max(200, Math.min(600, activeChart.height + delta));
-    updateActiveChart({ height: newHeight });
+    const figEl = document.querySelector(`[data-chart-id="${activeChart.id}"]`) as HTMLElement | null;
+    const clamped = clampFigureDimensions(figEl, activeChart.width, activeChart.height + delta, {
+      minWidth: 240,
+      minHeight: 160,
+    });
+    updateActiveChart({ height: clamped.height });
   };
 
   return (

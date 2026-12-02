@@ -1,6 +1,19 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Icon } from "@iconify/react";
 import { Trash2, RotateCw } from "lucide-react";
+import {
+  clampFigureDimensions,
+  clampFigureOffset,
+  getWorkspaceScale,
+  triggerWorkspaceReflow,
+} from "@/features/editor/modules/figures/utils/figurePositioning";
+import {
+  FIGURE_SELECTION_EVENT,
+  deleteFigureElements,
+  ensureFigureFocusable,
+  isFigureSelected,
+  selectFigureElement,
+} from "@/features/editor/modules/figures/utils/figureSelection";
 
 export interface IconConfig {
   id: string;
@@ -34,10 +47,22 @@ export default function DocumentIconRenderer({
   const [height, setHeight] = useState<number>(config.height || config.width || 64);
   const [rotate, setRotate] = useState<number>(config.rotate || 0);
   const color = "#000000";
-  const [isSelected, setIsSelected] = useState(false);
+  const [isSelected, setIsSelected] = useState<boolean>(() => isFigureSelected(figureEl));
   const [contextMenuPos, setContextMenuPos] = useState<{ x: number; y: number } | null>(null);
 
   const containerRef = useRef<HTMLDivElement>(null);
+
+  // Sync with unified figure selection state
+  useEffect(() => {
+    ensureFigureFocusable(figureEl);
+    const syncSelection = () => {
+      setIsSelected(isFigureSelected(figureEl));
+    };
+    window.addEventListener(FIGURE_SELECTION_EVENT, syncSelection);
+    return () => {
+      window.removeEventListener(FIGURE_SELECTION_EVENT, syncSelection);
+    };
+  }, [figureEl]);
 
   // Ensure DOM config has color set to black
   useEffect(() => {
@@ -46,14 +71,69 @@ export default function DocumentIconRenderer({
     }
   }, [config.color]);
 
+  const stateRef = useRef({ x, y, width, height });
+  stateRef.current = { x, y, width, height };
+
+  const clampAndSyncToPage = () => {
+    const cur = stateRef.current;
+    const clampedDims = clampFigureDimensions(figureEl, cur.width, cur.height, {
+      minWidth: 24,
+      minHeight: 24,
+      maxWidth: 600,
+      maxHeight: 600,
+      preserveAspectRatio: true,
+    });
+    const clampedPos = clampFigureOffset(
+      figureEl,
+      cur.x,
+      cur.y,
+      clampedDims.width,
+      clampedDims.height
+    );
+
+    if (
+      clampedDims.width !== cur.width ||
+      clampedDims.height !== cur.height ||
+      clampedPos.x !== cur.x ||
+      clampedPos.y !== cur.y
+    ) {
+      setWidth(clampedDims.width);
+      setHeight(clampedDims.height);
+      setX(clampedPos.x);
+      setY(clampedPos.y);
+      updateDOMConfig({
+        width: clampedDims.width,
+        height: clampedDims.height,
+        x: clampedPos.x,
+        y: clampedPos.y,
+      });
+    }
+  };
+
   // Synchronize figure element styles (position, transform, dimensions)
   useEffect(() => {
     figureEl.style.width = `${width}px`;
-    figureEl.style.height = `${height}px`;
+    figureEl.style.maxWidth = "100%";
+    figureEl.style.height = "auto";
     figureEl.style.position = "relative";
-    figureEl.style.display = "inline-block";
+    figureEl.style.display = "block";
+    figureEl.style.boxSizing = "border-box";
     figureEl.style.transform = `translate(${x}px, ${y}px)`;
+
+    const mountEl = figureEl.querySelector(".editor-icon-mount") as HTMLElement | null;
+    if (mountEl) {
+      mountEl.style.width = "100%";
+      mountEl.style.height = `${height}px`;
+    }
   }, [width, height, x, y, figureEl]);
+
+  // Clamp icon bounds on initial mount and whenever document pagination/layout reflows
+  useEffect(() => {
+    clampAndSyncToPage();
+    const handleReflow = () => clampAndSyncToPage();
+    window.addEventListener("editor:reflow", handleReflow);
+    return () => window.removeEventListener("editor:reflow", handleReflow);
+  }, [figureEl]);
 
   // Pointer listener on figure element to select icon when clicked
   useEffect(() => {
@@ -63,11 +143,16 @@ export default function DocumentIconRenderer({
         target &&
         (target.closest("figcaption") ||
           target.closest("button") ||
-          target.closest("input"))
+          target.closest("input") ||
+          target.closest("textarea"))
       ) {
         return;
       }
-      setIsSelected(true);
+      e.preventDefault();
+      selectFigureElement(figureEl, {
+        additive: e.shiftKey || e.ctrlKey || e.metaKey,
+        focus: true,
+      });
     };
 
     figureEl.addEventListener("pointerdown", handleFigurePointerDown);
@@ -75,29 +160,6 @@ export default function DocumentIconRenderer({
       figureEl.removeEventListener("pointerdown", handleFigurePointerDown);
     };
   }, [figureEl]);
-
-  // Click outside listener to deselect icon
-  useEffect(() => {
-    if (!isSelected) return;
-
-    const handlePointerDownOutside = (e: PointerEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (!target) return;
-
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(target) &&
-        !figureEl.contains(target)
-      ) {
-        setIsSelected(false);
-      }
-    };
-
-    window.addEventListener("pointerdown", handlePointerDownOutside);
-    return () => {
-      window.removeEventListener("pointerdown", handlePointerDownOutside);
-    };
-  }, [isSelected, figureEl]);
 
   const updateDOMConfig = (updates: Partial<IconConfig>) => {
     try {
@@ -117,24 +179,14 @@ export default function DocumentIconRenderer({
     }
   };
 
-  // Helper to get workspace zoom/scale factor dynamically
-  const getWorkspaceScale = (): number => {
-    const pageSection = figureEl.closest("section[data-page-id]") as HTMLElement | null;
-    if (!pageSection) return 1;
-    const rect = pageSection.getBoundingClientRect();
-    const offsetWidth = pageSection.offsetWidth;
-    if (offsetWidth > 0 && rect.width > 0) {
-      return rect.width / offsetWidth;
-    }
-    return 1;
-  };
-
   // Right-click context menu listener on figure element
   useEffect(() => {
     const handleContextMenu = (e: MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      setIsSelected(true);
+      if (!isFigureSelected(figureEl)) {
+        selectFigureElement(figureEl, { additive: false, focus: true });
+      }
       setContextMenuPos({ x: e.clientX, y: e.clientY });
     };
 
@@ -166,62 +218,42 @@ export default function DocumentIconRenderer({
     };
   }, [contextMenuPos]);
 
-  // Keyboard Delete & Backspace listener when icon is selected
-  useEffect(() => {
-    if (!isSelected) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const activeEl = document.activeElement as HTMLElement | null;
-      if (
-        activeEl &&
-        (activeEl.tagName === "INPUT" ||
-          activeEl.tagName === "TEXTAREA" ||
-          activeEl.isContentEditable)
-      ) {
-        return;
-      }
-
-      if (e.key === "Delete" || e.key === "Backspace") {
-        e.preventDefault();
-        e.stopPropagation();
-        handleDelete();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown, true);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown, true);
-    };
-  }, [isSelected, figureEl, onDelete]);
-
   const handleDelete = (e?: React.MouseEvent) => {
     if (e) {
       e.preventDefault();
       e.stopPropagation();
     }
-    setIsSelected(false);
     setContextMenuPos(null);
 
     if (onDelete) {
       onDelete();
     } else {
-      const pageContainer = figureEl.closest('[contenteditable="true"]') as HTMLElement | null;
-      figureEl.remove();
-      if (pageContainer) {
-        pageContainer.dispatchEvent(new Event("input", { bubbles: true }));
-      }
+      deleteFigureElements([figureEl]);
     }
   };
 
   const handleSizeChange = (delta: number) => {
-    const newW = Math.max(24, Math.min(600, width + delta));
-    const newH = Math.max(24, Math.min(600, height + delta));
-    setWidth(newW);
-    setHeight(newH);
-    figureEl.style.width = `${newW}px`;
-    figureEl.style.height = `${newH}px`;
-    updateDOMConfig({ width: newW, height: newH });
+    const clampedDims = clampFigureDimensions(figureEl, width + delta, height + delta, {
+      minWidth: 24,
+      minHeight: 24,
+      maxWidth: 600,
+      maxHeight: 600,
+    });
+    const clampedPos = clampFigureOffset(figureEl, x, y, clampedDims.width, clampedDims.height);
+    setWidth(clampedDims.width);
+    setHeight(clampedDims.height);
+    setX(clampedPos.x);
+    setY(clampedPos.y);
+    figureEl.style.width = `${clampedDims.width}px`;
+    figureEl.style.height = "auto";
+    updateDOMConfig({
+      width: clampedDims.width,
+      height: clampedDims.height,
+      x: clampedPos.x,
+      y: clampedPos.y,
+    });
     notifyDocumentChange();
+    triggerWorkspaceReflow(figureEl);
   };
 
   // Pointer drag & move handler on icon body
@@ -244,15 +276,22 @@ export default function DocumentIconRenderer({
       return;
     }
 
+    const additive = e.shiftKey || e.ctrlKey || e.metaKey;
     e.preventDefault();
     e.stopPropagation();
-    setIsSelected(true);
+    const stillSelected = selectFigureElement(figureEl, {
+      additive,
+      focus: true,
+    });
+    if (additive && !stillSelected) {
+      return;
+    }
 
     const startX = e.clientX;
     const startY = e.clientY;
     const initialX = x;
     const initialY = y;
-    const scale = getWorkspaceScale();
+    const scale = getWorkspaceScale(figureEl);
 
     let isDraggingStarted = false;
 
@@ -282,14 +321,19 @@ export default function DocumentIconRenderer({
       const deltaX = Math.round(deltaScreenX / scale);
       const deltaY = Math.round(deltaScreenY / scale);
 
-      const newX = initialX + deltaX;
-      const newY = initialY + deltaY;
+      const clampedPos = clampFigureOffset(
+        figureEl,
+        initialX + deltaX,
+        initialY + deltaY,
+        stateRef.current.width,
+        stateRef.current.height
+      );
 
-      setX(newX);
-      setY(newY);
+      setX(clampedPos.x);
+      setY(clampedPos.y);
 
-      figureEl.style.transform = `translate(${newX}px, ${newY}px)`;
-      updateDOMConfig({ x: newX, y: newY });
+      figureEl.style.transform = `translate(${clampedPos.x}px, ${clampedPos.y}px)`;
+      updateDOMConfig({ x: clampedPos.x, y: clampedPos.y });
     };
 
     const onPointerUp = (upEv: PointerEvent) => {
@@ -326,7 +370,9 @@ export default function DocumentIconRenderer({
   ) => {
     e.preventDefault();
     e.stopPropagation();
-    setIsSelected(true);
+    if (!isFigureSelected(figureEl)) {
+      selectFigureElement(figureEl, { additive: false, focus: true });
+    }
 
     const startX = e.clientX;
     const startY = e.clientY;
@@ -334,7 +380,7 @@ export default function DocumentIconRenderer({
     const startH = height;
     const startXPos = x;
     const startYPos = y;
-    const scale = getWorkspaceScale();
+    const scale = getWorkspaceScale(figureEl);
 
     const minW = 24;
     const minH = 24;
@@ -379,20 +425,46 @@ export default function DocumentIconRenderer({
         newY = startYPos + (startH - newH);
       }
 
-      curW = newW;
-      curH = newH;
-      curX = newX;
-      curY = newY;
+      const clampedDims = clampFigureDimensions(figureEl, newW, newH, {
+        minWidth: minW,
+        minHeight: minH,
+        maxWidth: 600,
+        maxHeight: 600,
+      });
 
-      setWidth(newW);
-      setHeight(newH);
-      setX(newX);
-      setY(newY);
+      if (handle.includes("w")) {
+        newX = startXPos + (startW - clampedDims.width);
+      }
+      if (handle.includes("n")) {
+        newY = startYPos + (startH - clampedDims.height);
+      }
 
-      figureEl.style.width = `${newW}px`;
-      figureEl.style.height = `${newH}px`;
-      figureEl.style.transform = `translate(${newX}px, ${newY}px)`;
-      updateDOMConfig({ width: newW, height: newH, x: newX, y: newY });
+      const clampedPos = clampFigureOffset(
+        figureEl,
+        newX,
+        newY,
+        clampedDims.width,
+        clampedDims.height
+      );
+
+      curW = clampedDims.width;
+      curH = clampedDims.height;
+      curX = clampedPos.x;
+      curY = clampedPos.y;
+
+      setWidth(curW);
+      setHeight(curH);
+      setX(curX);
+      setY(curY);
+
+      figureEl.style.width = `${curW}px`;
+      figureEl.style.height = "auto";
+      figureEl.style.transform = `translate(${curX}px, ${curY}px)`;
+      const mountEl = figureEl.querySelector(".editor-icon-mount") as HTMLElement | null;
+      if (mountEl) {
+        mountEl.style.height = `${curH}px`;
+      }
+      updateDOMConfig({ width: curW, height: curH, x: curX, y: curY });
     };
 
     const onPointerUp = (upEv: PointerEvent) => {
@@ -413,6 +485,7 @@ export default function DocumentIconRenderer({
 
       updateDOMConfig({ width: curW, height: curH, x: curX, y: curY });
       notifyDocumentChange();
+      triggerWorkspaceReflow(figureEl);
     };
 
     window.addEventListener("pointermove", onPointerMove);
@@ -424,7 +497,9 @@ export default function DocumentIconRenderer({
   const handleRotatePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
-    setIsSelected(true);
+    if (!isFigureSelected(figureEl)) {
+      selectFigureElement(figureEl, { additive: false, focus: true });
+    }
 
     if (!containerRef.current) return;
     const rect = containerRef.current.getBoundingClientRect();
@@ -485,7 +560,6 @@ export default function DocumentIconRenderer({
     <div
       ref={containerRef}
       onPointerDown={handleDragPointerDown}
-      onClick={() => setIsSelected(true)}
       className="relative inline-flex flex-col items-center justify-center cursor-pointer select-none group"
       style={{
         width: `${width}px`,
