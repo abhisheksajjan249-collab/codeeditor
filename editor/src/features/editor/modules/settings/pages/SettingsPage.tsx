@@ -173,12 +173,10 @@ function SettingsPageContent() {
                 </div>
               )}
 
-              <h2 className="mt-2 text-base font-bold text-foreground dark:text-primary-foreground">
+              <h2 className="mt-2 text-base font-bold text-foreground dark:text-white">
                 {userFullName}
               </h2>
-              <p className="text-xs text-muted-foreground dark:text-muted-foreground">
-                {userDesignation}
-              </p>
+
             </div>
 
             <div className="my-4 border-t border-muted dark:border-muted" />
@@ -188,9 +186,9 @@ function SettingsPageContent() {
 
 
               <div className="flex items-center justify-between">
-                <span className="text-muted-foreground dark:text-muted-foreground">Email</span>
+                <span className="text-muted-foreground dark:text-white">Email</span>
                 <span
-                  className="font-semibold text-foreground dark:text-muted truncate max-w-50"
+                  className="font-semibold text-foreground dark:text-white max-w-50"
                   title={userEmail}
                 >
                   {userEmail}
@@ -200,8 +198,8 @@ function SettingsPageContent() {
 
 
               <div className="flex items-center justify-between">
-                <span className="text-muted-foreground dark:text-muted-foreground">Role</span>
-                <span className="inline-flex items-center rounded-full bg-[#e0f2fe] px-2.5 py-0.5 text-11px font-semibold text-brand dark:bg-navy-950/80 dark:text-navy-300">
+                <span className="text-muted-foreground dark:text-white">Role</span>
+                <span className="inline-flex items-center rounded-full bg-[#e0f2fe] px-2.5 py-0.5 text-11px font-semibold text-brand dark:bg-navy-950/80 dark:text-white">
                   {userRole}
                 </span>
               </div>
@@ -218,9 +216,11 @@ function SettingsPageContent() {
                 onClick={handleLogout}
                 title="Logout"
                 aria-label="Logout"
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-destructive/20 bg-destructive/60 text-destructive hover:bg-destructive/10 hover:border-destructive/30 dark:border-destructive/50 dark:bg-destructive/30 dark:text-destructive dark:hover:bg-destructive/60 transition-colors shrink-0"
+                className="flex h-9 w-69 items-center justify-center rounded-xl border border-destructive/20 bg-destructive/60 text-destructive hover:bg-destructive/10 hover:border-destructive/30 dark:border-destructive/50 dark:bg-destructive/30 dark:text-destructive dark:hover:bg-destructive/60 transition-colors shrink-0"
               >
+
                 <LogOut className="h-4 w-4" />
+                <span className="text-xs font-semibold   text-foreground dark:text-white">Logout</span>
               </button>
             </div>
           </div>
@@ -235,7 +235,7 @@ function SettingsPageContent() {
             <div className="flex items-center justify-between pb-3 border-b border-muted dark:border-muted">
               <div className="flex items-center gap-2">
                 <Settings className="h-3.5 w-3.5 text-secondary-foreground dark:text-muted-foreground" />
-                <h3 className="text-xs font-bold uppercase tracking-wider text-foreground dark:text-primary-foreground">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-foreground dark:text-white">
                   User Preferences & Appearance
                 </h3>
               </div>

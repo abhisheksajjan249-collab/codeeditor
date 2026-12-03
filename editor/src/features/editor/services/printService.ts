@@ -16,6 +16,8 @@ export const printService = {
     const printRoot = document.createElement("div");
     printRoot.id = "print-root";
     printRoot.className = "print-area";
+    // Keep printRoot hidden on screen until @media print overrides display to block !important
+    printRoot.style.display = "none";
     const pageRules: string[] = [];
 
     pageElements.forEach((page, index) => {
@@ -63,6 +65,24 @@ export const printService = {
       clone.querySelectorAll("[contenteditable]").forEach((element) => {
         element.removeAttribute("contenteditable");
         element.removeAttribute("suppresscontenteditablewarning");
+      });
+
+      // Ensure text and overlays remain readable on white print paper even when Dark Mode is active
+      clone.querySelectorAll<HTMLElement>("[data-editor-page]").forEach((editableEl) => {
+        editableEl.classList.remove("dark:text-white");
+        editableEl.style.color = "#000000";
+      });
+      clone.querySelectorAll<HTMLElement>('[data-watermark="text"] span').forEach((wmSpan) => {
+        const inlineColor = wmSpan.style.color.trim().toLowerCase();
+        if (
+          !inlineColor ||
+          inlineColor === "#e2e8f0" ||
+          inlineColor === "rgb(226, 232, 240)" ||
+          inlineColor === "#ffffff" ||
+          inlineColor === "rgb(255, 255, 255)"
+        ) {
+          wmSpan.style.color = "#64748b";
+        }
       });
 
       // Remove header/footer editing guides, outlines, and backgrounds from the print clone
@@ -297,39 +317,88 @@ export const printService = {
       printRoot.appendChild(clone);
     });
 
+    const printContrastCss = `
+      @media print {
+        #print-root,
+        #print-root .print-page,
+        #print-root [data-editor-page] {
+          color: #000000 !important;
+        }
+        #print-root [data-editor-page] :is(p, div, span, li, h1, h2, h3, h4, h5, h6, blockquote, td, th, strong, em, u, s, sub, sup):not([style*="color"]):not(.editor-heading-number) {
+          color: inherit !important;
+        }
+        #print-root [data-hf-container] {
+          color: #334155 !important;
+        }
+        #print-root [data-hf-container] :not([style*="color"]) {
+          color: inherit !important;
+        }
+        #print-root .editor-heading-number {
+          color: #0f172a !important;
+        }
+      }
+    `;
+
     const pageStyle = document.createElement("style");
     pageStyle.dataset.printPageRules = "true";
-    pageStyle.textContent = pageRules.join("\n");
+    pageStyle.textContent = `${pageRules.join("\n")}\n${printContrastCss}`;
     printRoot.appendChild(pageStyle);
     document.body.appendChild(printRoot);
     document.body.classList.add("printing-active");
 
     let cleaned = false;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    const printMediaQuery = window.matchMedia?.("print");
+    const handlePrintMediaChange = (e: MediaQueryListEvent) => {
+      if (!e.matches) cleanup();
+    };
     const cleanup = () => {
       if (cleaned) return;
       cleaned = true;
+      if (fallbackTimer !== null) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
       printRoot.remove();
       document.body.classList.remove("printing-active");
       window.removeEventListener("afterprint", cleanup);
+      printMediaQuery?.removeEventListener?.("change", handlePrintMediaChange);
     };
     window.addEventListener("afterprint", cleanup);
+    printMediaQuery?.addEventListener?.("change", handlePrintMediaChange);
 
     try {
-      await document.fonts?.ready;
-      await Promise.all(Array.from(printRoot.querySelectorAll("img")).map(async (image) => {
-        if (!image.complete) {
-          await new Promise<void>((resolve) => {
-            image.addEventListener("load", () => resolve(), { once: true });
-            image.addEventListener("error", () => resolve(), { once: true });
-          });
-        }
-        try { await image.decode(); } catch { /* retain broken image placeholder */ }
-      }));
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      if (document.fonts?.ready) {
+        await Promise.race([
+          document.fonts.ready,
+          new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+        ]).catch(() => undefined);
+      }
+      await Promise.all(
+        Array.from(printRoot.querySelectorAll("img")).map(async (image) => {
+          if (!image.complete) {
+            await Promise.race([
+              new Promise<void>((resolve) => {
+                image.addEventListener("load", () => resolve(), { once: true });
+                image.addEventListener("error", () => resolve(), { once: true });
+              }),
+              new Promise<void>((resolve) => setTimeout(resolve, 2000)),
+            ]);
+          }
+          try {
+            await image.decode();
+          } catch {
+            /* retain broken image placeholder */
+          }
+        })
+      );
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      );
       window.print();
     } finally {
-      // afterprint is not fired by every browser or print destination.
-      setTimeout(cleanup, 2000);
+      // Generous safety fallback only if neither afterprint nor print media change fires
+      fallbackTimer = setTimeout(cleanup, 60000);
     }
   },
 };

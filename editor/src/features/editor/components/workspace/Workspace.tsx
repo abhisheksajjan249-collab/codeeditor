@@ -852,6 +852,37 @@ function restoreSelection(container: HTMLElement, saved: SavedSelection | null):
   }
 }
 
+function isDarkColorValue(color: string | null | undefined): boolean {
+  if (!color) return false;
+  const trimmed = color.trim().toLowerCase();
+  if (!trimmed || trimmed === "transparent") return false;
+
+  const hexMatch = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(trimmed);
+  if (hexMatch) {
+    const raw = hexMatch[1];
+    const full =
+      raw.length === 3
+        ? raw[0] + raw[0] + raw[1] + raw[1] + raw[2] + raw[2]
+        : raw.slice(0, 6);
+    const r = parseInt(full.slice(0, 2), 16);
+    const g = parseInt(full.slice(2, 4), 16);
+    const b = parseInt(full.slice(4, 6), 16);
+    return 0.299 * r + 0.587 * g + 0.114 * b < 140;
+  }
+
+  const rgbMatch = /^rgba?\(\s*(\d+(?:\.\d+)?)\s*[,\s]\s*(\d+(?:\.\d+)?)\s*[,\s]\s*(\d+(?:\.\d+)?)(?:\s*[,/]\s*(\d+(?:\.\d+)?))?\s*\)$/i.exec(trimmed);
+  if (rgbMatch) {
+    const alpha = rgbMatch[4] !== undefined ? Number(rgbMatch[4]) : 1;
+    if (alpha === 0) return false;
+    const r = Number(rgbMatch[1]);
+    const g = Number(rgbMatch[2]);
+    const b = Number(rgbMatch[3]);
+    return 0.299 * r + 0.587 * g + 0.114 * b < 140;
+  }
+
+  return false;
+}
+
 interface DocumentPageProps {
   pageId: string;
   pageIndex: number;
@@ -911,9 +942,39 @@ function DocumentPage({
   zoom,
   viewMode,
 }: DocumentPageProps) {
+  const pageSectionRef = useRef<HTMLElement | null>(null);
   const localEditorRef = useRef<HTMLDivElement | null>(null);
   const lastHtmlRef = useRef<string | null>(null);
   const consecutiveEnterRef = useRef<boolean>(false);
+  const [isDocumentSurfaceDark, setIsDocumentSurfaceDark] = useState<boolean>(() =>
+    isDarkColorValue(section?.pageColor || "#ffffff")
+  );
+
+  useEffect(() => {
+    const checkSurfaceContrast = () => {
+      const configuredBg = section?.pageColor || "#ffffff";
+      const computedBg = pageSectionRef.current
+        ? window.getComputedStyle(pageSectionRef.current).backgroundColor
+        : configuredBg;
+      const effectiveBg =
+        computedBg && computedBg !== "transparent" && computedBg !== "rgba(0, 0, 0, 0)"
+          ? computedBg
+          : configuredBg;
+      setIsDocumentSurfaceDark(isDarkColorValue(effectiveBg));
+    };
+
+    checkSurfaceContrast();
+
+    if (typeof MutationObserver === "undefined") return;
+    const observer = new MutationObserver(() => {
+      checkSurfaceContrast();
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "data-theme"],
+    });
+    return () => observer.disconnect();
+  }, [section?.pageColor]);
 
   const { activeChartId, isSpreadsheetOpen } = useChartContext();
   const isEditingChartOnThisPage = Boolean(
@@ -2297,6 +2358,7 @@ function DocumentPage({
       }}
     >
       <section
+        ref={pageSectionRef}
         data-page-id={pageId}
         onMouseDown={handlePageMouseDown}
         onPaste={handlePagePaste}
@@ -2443,11 +2505,12 @@ function DocumentPage({
         {/* WATERMARK OVERLAY */}
         {!isDraft && section?.watermark?.text && (
           <div
+            data-watermark="text"
             className="pointer-events-none absolute inset-0 z-0 flex items-center justify-center select-none overflow-hidden"
             style={{ opacity: section.watermark.opacity ?? 0.12 }}
           >
             <span
-              className="font-bold uppercase tracking-wider text-foreground dark:text-muted"
+              className="font-bold uppercase tracking-wider"
               style={{
                 fontSize:
                   section.watermark.fontSize === "auto" || !section.watermark.fontSize
@@ -2462,7 +2525,9 @@ function DocumentPage({
                     ? section.watermark.rotation
                     : -35
                   }deg)`,
-                color: section.watermark.color || "currentColor",
+                color:
+                  section.watermark.color ||
+                  (isDocumentSurfaceDark ? "#e2e8f0" : "#64748b"),
               }}
             >
               {section.watermark.text}
@@ -2471,6 +2536,7 @@ function DocumentPage({
         )}
         {!isDraft && section?.watermark?.image && (
           <div
+            data-watermark="image"
             className="pointer-events-none absolute inset-0 z-0 flex items-center justify-center select-none overflow-hidden p-12"
             style={{ opacity: section.watermark.opacity ?? 0.15 }}
           >
