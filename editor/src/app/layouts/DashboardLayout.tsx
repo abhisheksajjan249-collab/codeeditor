@@ -28,14 +28,14 @@ import { useUsersStore } from "@/shared/stores/usersStore"
 
 interface AdminProfileSecurityProps {
   user:
-    | {
-        id: string
-        name?: string
-        email?: string
-        role?: string
-      }
-    | null
-    | undefined
+  | {
+    id: string
+    name?: string
+    email?: string
+    role?: string
+  }
+  | null
+  | undefined
 
   onClose: () => void
 }
@@ -139,9 +139,9 @@ function AdminProfileSecurity({ user, onClose }: AdminProfileSecurityProps) {
 
       setError(
         error.response?.data?.message ||
-          error.response?.data?.detail ||
-          error.message ||
-          "Failed to change password."
+        error.response?.data?.detail ||
+        error.message ||
+        "Failed to change password."
       )
     } finally {
       setIsChangingPassword(false)
@@ -199,11 +199,10 @@ function AdminProfileSecurity({ user, onClose }: AdminProfileSecurityProps) {
               setSuccess(false)
             }}
 
-            className={`rounded-full px-4 py-2 text-xs font-semibold transition ${
-              activeTab === "profile"
+            className={`rounded-full px-4 py-2 text-xs font-semibold transition ${activeTab === "profile"
                 ? "bg-button-primary text-button-primary-foreground shadow-sm"
                 : "border border-secondary bg-card text-secondary-foreground hover:bg-muted"
-            }`}
+              }`}
           >
             Profile Overview
           </button>
@@ -381,10 +380,58 @@ function AdminProfileSecurity({ user, onClose }: AdminProfileSecurityProps) {
   )
 }
 
+const GOOGLE_AVATAR_COLORS = [
+  "#1A73E8", // Google Blue
+  "#0F9D58", // Google Green
+  "#D93025", // Google Red
+  "#8E24AA", // Purple
+  "#00897B", // Teal
+  "#3949AB", // Indigo
+  "#E65100", // Deep Orange
+  "#039BE5", // Light Blue
+] as const
+
+function getUserInitials(name?: string, email?: string): string {
+  const trimmedName = (name || "").trim()
+  if (trimmedName) {
+    const parts = trimmedName.split(/\s+/).filter(Boolean)
+    if (parts.length >= 2) {
+      return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+    }
+    if (parts.length === 1 && parts[0].length > 0) {
+      return parts[0][0].toUpperCase()
+    }
+  }
+
+  const trimmedEmail = (email || "").trim()
+  if (trimmedEmail) {
+    const match = trimmedEmail.match(/[A-Za-z0-9]/)
+    if (match) {
+      return match[0].toUpperCase()
+    }
+  }
+
+  return "A"
+}
+
+function getAvatarColor(seed?: string): string {
+  const key = (seed || "").trim()
+  if (!key) return GOOGLE_AVATAR_COLORS[0]
+  let hash = 0
+  for (let i = 0; i < key.length; i++) {
+    hash = (hash * 31 + key.charCodeAt(i)) >>> 0
+  }
+  return GOOGLE_AVATAR_COLORS[hash % GOOGLE_AVATAR_COLORS.length]
+}
+
 export const DashboardLayout: React.FC = () => {
   const { user, logout } = useAuth()
   const location = useLocation()
   const [theme, setTheme] = useTheme()
+
+  const userFullName = (user?.name || "").trim() || (user?.email || "").trim() || "Admin"
+  const userInitials = getUserInitials(user?.name, user?.email)
+  const avatarBgColor = getAvatarColor(user?.id || user?.email || user?.name)
 
   const [sidebarExpanded, setSidebarExpanded] = useState(() => {
     return localStorage.getItem("sidebarExpanded") === "true"
@@ -414,20 +461,17 @@ export const DashboardLayout: React.FC = () => {
     <div className="flex h-screen overflow-hidden bg-[#EEF7FF] font-sans text-[#172033] dark:bg-[#0B1426] dark:text-white">
       {/* SIDEBAR */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex h-screen flex-col justify-between overflow-hidden border-r border-[#DCE7F2] bg-[#D3E3FC] transition-all duration-300 dark:border-[#294564] dark:bg-[#0D213D] ${
-          sidebarExpanded ? "w-[188px]" : "w-16"
-        } ${
-          mobileMenuOpen
+        className={`fixed inset-y-0 left-0 z-40 flex h-screen flex-col justify-between overflow-hidden border-r border-[#DCE7F2] bg-[#D3E3FC] transition-all duration-300 dark:border-[#294564] dark:bg-[#0D213D] ${sidebarExpanded ? "w-[188px]" : "w-16"
+          } ${mobileMenuOpen
             ? "w-[188px] translate-x-0"
             : "-translate-x-full lg:translate-x-0"
-        }`}
+          }`}
       >
         <div>
           {/* Logo & Title */}
           <div
-            className={`flex h-14 shrink-0 items-center border-b border-[#DCE7F2] dark:border-[#294564] ${
-              isExpanded ? "justify-between px-3.5" : "justify-center"
-            }`}
+            className={`flex h-14 shrink-0 items-center border-b border-[#DCE7F2] dark:border-[#294564] ${isExpanded ? "justify-between px-3.5" : "justify-center"
+              }`}
           >
             <div className="flex items-center gap-2">
               <img
@@ -461,13 +505,11 @@ export const DashboardLayout: React.FC = () => {
                   key={item.path}
                   to={item.path}
                   onClick={() => setMobileMenuOpen(false)}
-                  className={`flex w-full items-center rounded-xl text-xs font-bold transition-all ${
-                    isExpanded ? "px-3 py-2" : "justify-center py-2"
-                  } ${
-                    isActive
+                  className={`flex w-full items-center rounded-xl text-xs font-bold transition-all ${isExpanded ? "px-3 py-2" : "justify-center py-2"
+                    } ${isActive
                       ? "bg-white text-[#324480] shadow-xs dark:bg-[#132742] dark:text-[#38BDF8]"
                       : "text-[#64748B] hover:bg-white/60 hover:text-[#172033] dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
-                  }`}
+                    }`}
                 >
                   <div className="flex items-center gap-2.5">
                     <Icon className="h-4 w-4 shrink-0" />
@@ -483,14 +525,18 @@ export const DashboardLayout: React.FC = () => {
         <div className="shrink-0 space-y-2 border-t border-[#DCE7F2] p-3 dark:border-[#294564]">
           <button
             type="button"
+            title={userFullName}
+            aria-label={userFullName}
             onClick={() => setShowAdminProfile(true)}
-            className={`w-full cursor-pointer rounded-xl text-left transition-colors hover:bg-white/40 dark:hover:bg-white/10 ${
-              isExpanded ? "p-1.5" : "flex justify-center p-1"
-            }`}
+            className={`group w-full cursor-pointer rounded-xl text-left transition-colors hover:bg-white/50 dark:hover:bg-white/10 ${isExpanded ? "p-1.5" : "flex justify-center p-1"
+              }`}
           >
             <div className="flex items-center gap-2.5">
-              <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#DCE7F2] bg-white text-xs font-bold text-[#172033] shadow-xs dark:border-[#294564] dark:bg-[#132742] dark:text-white">
-                {/* {user?.name ? user.name[0].toUpperCase() : "S"} */}
+              <div
+                style={{ backgroundColor: avatarBgColor }}
+                className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/80 text-xs font-bold tracking-tight text-white shadow-xs transition-colors group-hover:border-white dark:border-[#1E3A5F] dark:group-hover:border-[#38BDF8]"
+              >
+                <span className="select-none leading-none">{userInitials}</span>
                 <span className="absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full border border-white bg-[#10B981] dark:border-[#132742]" />
               </div>
 
@@ -517,9 +563,8 @@ export const DashboardLayout: React.FC = () => {
 
       {/* MAIN CONTAINER */}
       <div
-        className={`flex h-screen min-h-0 flex-1 flex-col overflow-hidden transition-all duration-300 ${
-          sidebarExpanded ? "lg:pl-[188px]" : "lg:pl-16"
-        }`}
+        className={`flex h-screen min-h-0 flex-1 flex-col overflow-hidden transition-all duration-300 ${sidebarExpanded ? "lg:pl-[188px]" : "lg:pl-16"
+          }`}
       >
         {/* TOP HEADER */}
         <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between border-b border-[#DCE7F2] bg-[#D3E3FC] px-4 md:px-6 dark:border-[#294564] dark:bg-[#0D213D]">

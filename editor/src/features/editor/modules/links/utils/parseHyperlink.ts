@@ -63,7 +63,7 @@ export const createHyperlinkHtml = (params: {
   const idAttr = id ? ` id="${escapeHtml(id)}"` : '';
   const typeAttr = type !== 'external' ? ` data-link-type="${type}"` : '';
 
-  return `<a href="${escapeHtml(url)}"${idAttr}${targetAttr}${titleAttr}${typeAttr} class="paraxel-editor-link text-blue-600 underline hover:text-blue-800 font-medium cursor-pointer">${escapeHtml(
+  return `<a href="${escapeHtml(url)}"${idAttr}${targetAttr}${titleAttr}${typeAttr} class="editor-link text-blue-600 underline hover:text-blue-800 font-medium cursor-pointer">${escapeHtml(
     displayText || url
   )}</a>`;
 };

@@ -148,9 +148,7 @@ function SettingsPageContent() {
                       alt={userFullName}
                       className="h-full w-full object-cover rounded-full"
                     />
-                    <div className="absolute inset-0 flex items-center justify-center bg-foreground/40 opacity-0 group-hover:opacity-100 transition-opacity rounded-full">
-                      <Eye className="h-5 w-5 text-primary-foreground" />
-                    </div>
+
                   </>
                 ) : (
                   <div className="flex flex-col items-center justify-center font-bold text-xl text-primary-foreground select-none">
@@ -159,19 +157,7 @@ function SettingsPageContent() {
                 )}
               </div>
 
-              {/* Action Link below Avatar (View only if photo exists) */}
-              {settings.avatarUrl && (
-                <div className="mt-2 flex items-center justify-center gap-2 text-11px">
-                  <button
-                    type="button"
-                    onClick={() => setIsViewPhotoModalOpen(true)}
-                    className="font-semibold text-brand hover:underline flex items-center gap-1 cursor-pointer"
-                  >
-                    <Eye className="h-3 w-3" />
-                    <span>View Photo</span>
-                  </button>
-                </div>
-              )}
+
 
               <h2 className="mt-2 text-base font-bold text-foreground dark:text-white">
                 {userFullName}

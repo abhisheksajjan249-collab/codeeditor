@@ -62,7 +62,7 @@ export class HyperlinkService {
         const anchor = document.createElement('a');
         anchor.href = targetUrl;
         anchor.innerText = displayText;
-        anchor.className = 'paraxel-editor-link text-blue-600 underline hover:text-blue-800 font-medium cursor-pointer';
+        anchor.className = 'editor-link text-blue-600 underline hover:text-blue-800 font-medium cursor-pointer';
         if (payload.openInNewTab !== false) {
           anchor.target = '_blank';
           anchor.rel = 'noopener noreferrer';
