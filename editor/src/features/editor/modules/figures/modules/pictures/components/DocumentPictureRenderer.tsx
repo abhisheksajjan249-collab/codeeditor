@@ -10,11 +10,19 @@ import {
   DEFAULT_PICTURE_HEIGHT,
 } from "../constants";
 import {
+  FIGURE_REPOSITIONED_EVENT,
+  autoScrollWorkspaceDuringDrag,
+  beginCrossPageFigureDrag,
   clampFigureDimensions,
   clampFigureOffset,
+  endCrossPageFigureDrag,
   getPageContentMetrics,
   getWorkspaceScale,
+  getWorkspaceScrollTop,
+  requestMoveFigureToPage,
+  resolveCrossPageDragTarget,
   triggerWorkspaceReflow,
+  updateCrossPageDropPreview,
 } from "@/features/editor/modules/figures/utils/figurePositioning";
 import {
   FIGURE_SELECTION_EVENT,
@@ -100,6 +108,7 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
   stateRef.current = { x, y, width, height, wrapMode, alignment };
 
   const clampAndSyncToPage = () => {
+    if (figureEl.hasAttribute("data-dragging-figure")) return;
     const cur = stateRef.current;
     const isAbs = isAbsoluteLayerWrapMode(cur.wrapMode);
     const clampedDims = clampFigureDimensions(figureEl, cur.width, cur.height, {
@@ -159,12 +168,37 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
     }
   }, [width, height, x, y, wrapMode, alignment, figureEl]);
 
-  // Clamp picture bounds on initial mount and whenever document pagination/layout reflows
+  // Clamp picture bounds on initial mount, reflow, and cross-page reposition sync
   useEffect(() => {
     clampAndSyncToPage();
     const handleReflow = () => clampAndSyncToPage();
+    const handleRepositioned = (ev: Event) => {
+      const detail = (ev as CustomEvent<{
+        figureEl?: HTMLElement;
+        x?: number;
+        y?: number;
+        alignment?: ImageWrapAlignment;
+      }>).detail;
+      if (!detail || detail.figureEl !== figureEl) return;
+      if (typeof detail.x === "number") {
+        setX(detail.x);
+        stateRef.current.x = detail.x;
+      }
+      if (typeof detail.y === "number") {
+        setY(detail.y);
+        stateRef.current.y = detail.y;
+      }
+      if (detail.alignment) {
+        setAlignment(detail.alignment);
+        stateRef.current.alignment = detail.alignment;
+      }
+    };
     window.addEventListener("editor:reflow", handleReflow);
-    return () => window.removeEventListener("editor:reflow", handleReflow);
+    window.addEventListener(FIGURE_REPOSITIONED_EVENT, handleRepositioned);
+    return () => {
+      window.removeEventListener("editor:reflow", handleReflow);
+      window.removeEventListener(FIGURE_REPOSITIONED_EVENT, handleRepositioned);
+    };
   }, [figureEl]);
 
   // Pointer listener on figure element to select picture when clicked
@@ -342,11 +376,15 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
 
     const startX = e.clientX;
     const startY = e.clientY;
+    const startScrollTop = getWorkspaceScrollTop(figureEl);
     const initialX = x;
     const initialY = y;
     const scale = getWorkspaceScale(figureEl);
 
     let isDraggingStarted = false;
+    let prevSectionZIndex = "";
+    let curX = initialX;
+    let curY = initialY;
 
     const targetEl = e.currentTarget;
     const pointerId = e.pointerId;
@@ -361,18 +399,21 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
       moveEv.preventDefault();
 
       const deltaScreenX = moveEv.clientX - startX;
-      const deltaScreenY = moveEv.clientY - startY;
 
-      if (!isDraggingStarted && Math.hypot(deltaScreenX, deltaScreenY) > 2) {
+      if (!isDraggingStarted && Math.hypot(deltaScreenX, moveEv.clientY - startY) > 2) {
         isDraggingStarted = true;
+        prevSectionZIndex = beginCrossPageFigureDrag(figureEl);
         document.body.style.cursor = "move";
         document.body.style.userSelect = "none";
       }
 
       if (!isDraggingStarted) return;
 
+      autoScrollWorkspaceDuringDrag(moveEv.clientY, figureEl);
+
+      const totalDeltaScreenY = moveEv.clientY - startY + (getWorkspaceScrollTop(figureEl) - startScrollTop);
       const deltaX = Math.round(deltaScreenX / scale);
-      const deltaY = Math.round(deltaScreenY / scale);
+      const deltaY = Math.round(totalDeltaScreenY / scale);
       const isAbs = isAbsoluteLayerWrapMode(stateRef.current.wrapMode);
 
       const clampedPos = clampFigureOffset(
@@ -383,11 +424,14 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
         stateRef.current.height,
         {
           isAbsolute: isAbs,
-          currentLeft: isAbs ? 0 : stateRef.current.x,
-          currentTop: isAbs ? 0 : stateRef.current.y,
+          currentLeft: isAbs ? 0 : parseFloat(figureEl.style.left) || 0,
+          currentTop: isAbs ? 0 : parseFloat(figureEl.style.top) || 0,
+          allowCrossPageY: true,
         }
       );
 
+      curX = clampedPos.x;
+      curY = clampedPos.y;
       setX(clampedPos.x);
       setY(clampedPos.y);
 
@@ -395,6 +439,9 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
       figureEl.style.top = `${clampedPos.y}px`;
       figureEl.style.transform = "none";
       updateDOMConfig({ x: clampedPos.x, y: clampedPos.y });
+
+      const dragTarget = resolveCrossPageDragTarget(figureEl, moveEv.clientY);
+      updateCrossPageDropPreview(dragTarget, figureEl);
     };
 
     const onPointerUp = (upEv: PointerEvent) => {
@@ -415,6 +462,44 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
       document.body.style.userSelect = "";
 
       if (isDraggingStarted) {
+        const dragTarget = resolveCrossPageDragTarget(figureEl, upEv.clientY);
+        endCrossPageFigureDrag(figureEl, prevSectionZIndex);
+        const sourcePageEl = figureEl.closest<HTMLElement>(
+          '[data-editor-page][contenteditable="true"], [contenteditable="true"][data-page-id]:not([data-hf-type])'
+        );
+
+        if (dragTarget && dragTarget.kind !== "same" && sourcePageEl) {
+          requestMoveFigureToPage({
+            figureEl,
+            sourcePageEl,
+            target: dragTarget,
+            width: stateRef.current.width,
+            height: stateRef.current.height,
+            wrapMode: stateRef.current.wrapMode,
+            alignment: stateRef.current.alignment,
+          });
+          return;
+        }
+
+        const isAbs = isAbsoluteLayerWrapMode(stateRef.current.wrapMode);
+        const samePagePos = clampFigureOffset(
+          figureEl,
+          curX,
+          curY,
+          stateRef.current.width,
+          stateRef.current.height,
+          {
+            isAbsolute: isAbs,
+            currentLeft: isAbs ? 0 : parseFloat(figureEl.style.left) || 0,
+            currentTop: isAbs ? 0 : parseFloat(figureEl.style.top) || 0,
+          }
+        );
+        setX(samePagePos.x);
+        setY(samePagePos.y);
+        figureEl.style.left = `${samePagePos.x}px`;
+        figureEl.style.top = `${samePagePos.y}px`;
+        updateDOMConfig({ x: samePagePos.x, y: samePagePos.y });
+
         if (isSideFloatWrapMode(stateRef.current.wrapMode)) {
           const metrics = getPageContentMetrics(figureEl);
           if (metrics) {
@@ -431,13 +516,16 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
                 alignment: targetAlign,
                 width: stateRef.current.width,
                 x: 0,
-                y: stateRef.current.y,
+                y: samePagePos.y,
               });
               updateDOMConfig({ alignment: targetAlign, x: 0 });
             }
           }
         }
         notifyDocumentChange();
+        triggerWorkspaceReflow(figureEl);
+      } else {
+        endCrossPageFigureDrag(figureEl, prevSectionZIndex);
       }
     };
 

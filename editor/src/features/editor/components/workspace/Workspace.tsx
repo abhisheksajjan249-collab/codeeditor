@@ -43,6 +43,13 @@ import { ShapeHydration } from "@/features/editor/modules/figures/modules/shapes
 import { ChartHydration, useChartContext } from "@/features/editor/modules/figures/modules/chart";
 import { SmartArtHydration } from "@/features/editor/modules/figures/modules/smartart";
 import { useFigureKeyboardDeletion } from "@/features/editor/modules/figures/hooks";
+import {
+  FIGURE_MOVE_PAGE_EVENT,
+  placeFigureInTargetPage,
+  type CrossPageFigureMoveRequest,
+} from "@/features/editor/modules/figures/utils/figurePositioning";
+import { FIGURE_SELECTOR } from "@/features/editor/modules/figures/utils/figureSelection";
+import { isAbsoluteLayerWrapMode, normalizeImageWrapMode } from "@/features/editor/modules/figures/utils/imageWrap";
 import { useTrackChanges } from "../../modules/trackChanges";
 import DocumentRuler from "./DocumentRuler";
 import { useSettings } from "../../modules/settings/hooks";
@@ -87,6 +94,82 @@ export default function Workspace() {
   useFigureKeyboardDeletion({
     enabled: isEditable && viewMode !== "read" && !isHeaderFooterActive,
   });
+
+  const pendingCrossPageFigureMoveRef = useRef<{
+    request: CrossPageFigureMoveRequest;
+    targetPageId: string;
+  } | null>(null);
+  const [pendingCrossPageMoveId, setPendingCrossPageMoveId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handleMoveFigureToPage = (ev: Event) => {
+      const detail = (ev as CustomEvent<CrossPageFigureMoveRequest>).detail;
+      if (!detail || !detail.figureEl || !detail.sourcePageEl || !detail.target) return;
+
+      if (detail.target.kind === "existing") {
+        placeFigureInTargetPage({
+          figureEl: detail.figureEl,
+          sourcePageEl: detail.sourcePageEl,
+          targetPageEl: detail.target.pageEl,
+          dropScreenRect: detail.target.dropScreenRect,
+          width: detail.width,
+          height: detail.height,
+          wrapMode: detail.wrapMode,
+          alignment: detail.alignment,
+          usesTransform: detail.usesTransform,
+        });
+        setActivePage(detail.target.pageId);
+        detail.target.sectionEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        return;
+      }
+
+      if (detail.target.kind === "new-page") {
+        const newPageId = addPage(detail.target.lastPageId, "<p><br></p>");
+        pendingCrossPageFigureMoveRef.current = {
+          request: detail,
+          targetPageId: newPageId,
+        };
+        setPendingCrossPageMoveId(newPageId);
+      }
+    };
+
+    window.addEventListener(FIGURE_MOVE_PAGE_EVENT, handleMoveFigureToPage);
+    return () => {
+      window.removeEventListener(FIGURE_MOVE_PAGE_EVENT, handleMoveFigureToPage);
+    };
+  }, [addPage, setActivePage]);
+
+  useEffect(() => {
+    if (!pendingCrossPageMoveId) return;
+    const pending = pendingCrossPageFigureMoveRef.current;
+    if (!pending || pending.targetPageId !== pendingCrossPageMoveId) return;
+
+    const targetSection = document.querySelector<HTMLElement>(
+      `section[data-page-id="${pendingCrossPageMoveId}"]`
+    );
+    const targetPageEl = targetSection?.querySelector<HTMLElement>(
+      '[data-editor-page][contenteditable="true"], [contenteditable="true"][data-page-id]:not([data-hf-type])'
+    );
+    if (!targetSection || !targetPageEl) return;
+
+    pendingCrossPageFigureMoveRef.current = null;
+    setPendingCrossPageMoveId(null);
+
+    placeFigureInTargetPage({
+      figureEl: pending.request.figureEl,
+      sourcePageEl: pending.request.sourcePageEl,
+      targetPageEl,
+      dropScreenRect: pending.request.target.dropScreenRect,
+      isNewPage: true,
+      width: pending.request.width,
+      height: pending.request.height,
+      wrapMode: pending.request.wrapMode,
+      alignment: pending.request.alignment,
+      usesTransform: pending.request.usesTransform,
+    });
+    setActivePage(pendingCrossPageMoveId);
+    targetSection.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [pendingCrossPageMoveId, model.pages, setActivePage]);
 
   const [activeTable, setActiveTable] = useState<HTMLTableElement | null>(null);
   const [tableContextMenu, setTableContextMenu] = useState<TableContextMenuState>({
@@ -466,6 +549,92 @@ export default function Workspace() {
       )}
     </main>
   );
+}
+
+function isPinnedAbsoluteFigure(fig: HTMLElement): boolean {
+  if (fig.hasAttribute("data-dragging-figure")) return true;
+  if (fig.classList.contains("editor-picture-figure") || fig.hasAttribute("data-picture-figure")) {
+    const mode = normalizeImageWrapMode(fig.getAttribute("data-wrap-mode"));
+    return isAbsoluteLayerWrapMode(mode);
+  }
+  if (fig.classList.contains("editor-chart-figure")) {
+    try {
+      const raw = fig.getAttribute("data-chart-config");
+      if (raw) {
+        const cfg = JSON.parse(decodeURIComponent(raw));
+        return cfg?.wrapMode !== "inline" && cfg?.positionMode === "fixPosition";
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return false;
+}
+
+function elementHasOverflowingFlowFigure(root: HTMLElement, maxBottom: number): boolean {
+  const figs = root.matches(FIGURE_SELECTOR)
+    ? [root]
+    : Array.from(root.querySelectorAll<HTMLElement>(FIGURE_SELECTOR));
+  return figs.some((fig) => {
+    if (isPinnedAbsoluteFigure(fig)) return false;
+    return fig.getBoundingClientRect().bottom > maxBottom + 2;
+  });
+}
+
+function normalizeOverflowingFiguresInTemp(tempDiv: HTMLElement): void {
+  tempDiv.querySelectorAll<HTMLElement>(FIGURE_SELECTOR).forEach((fig) => {
+    if (isPinnedAbsoluteFigure(fig)) return;
+    const topPx = parseFloat(fig.style.top || "0");
+    if (Number.isFinite(topPx) && topPx > 48) {
+      fig.style.top = "0px";
+      const attr = fig.classList.contains("editor-picture-figure") || fig.hasAttribute("data-picture-figure")
+        ? "data-picture-config"
+        : fig.classList.contains("editor-chart-figure")
+          ? "data-chart-config"
+          : null;
+      if (attr) {
+        try {
+          const raw = fig.getAttribute(attr);
+          if (raw) {
+            const cfg = JSON.parse(decodeURIComponent(raw));
+            if (attr === "data-chart-config" && cfg.position) {
+              cfg.position = { ...cfg.position, y: 0 };
+            } else {
+              cfg.y = 0;
+            }
+            fig.setAttribute(attr, encodeURIComponent(JSON.stringify(cfg)));
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }
+    const transform = fig.style.transform || "";
+    const trMatch = transform.match(/translate\(\s*([^,]+)\s*,\s*([^)]+)\s*\)/i);
+    if (trMatch) {
+      const ty = parseFloat(trMatch[2]);
+      if (Number.isFinite(ty) && ty > 48) {
+        fig.style.transform = `translate(${trMatch[1].trim()}, 0px)`;
+        const attr = fig.classList.contains("editor-icon-figure")
+          ? "data-icon-config"
+          : fig.classList.contains("editor-shape-figure")
+            ? "data-shape-config"
+            : null;
+        if (attr) {
+          try {
+            const raw = fig.getAttribute(attr);
+            if (raw) {
+              const cfg = JSON.parse(decodeURIComponent(raw));
+              cfg.y = 0;
+              fig.setAttribute(attr, encodeURIComponent(JSON.stringify(cfg)));
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+  });
 }
 
 // --------------------------------------------------------------------------
@@ -1492,8 +1661,13 @@ function DocumentPage({
       splitIdx = breakIdx + 1;
     } else {
       // Normal Height-based Overflow Check:
-      // Only paginate if container content genuinely exceeds its usable height
-      if (container.scrollHeight <= contentHeight + 2 && container.offsetHeight <= contentHeight + 2) {
+      // Paginate if container height exceeds usable space OR a non-pinned figure extends past bottom boundary
+      const hasFlowFigOverflow = elementHasOverflowingFlowFigure(container, maxBottom);
+      if (
+        !hasFlowFigOverflow &&
+        container.scrollHeight <= contentHeight + 2 &&
+        container.offsetHeight <= contentHeight + 2
+      ) {
         return;
       }
 
@@ -1525,7 +1699,11 @@ function DocumentPage({
           }
         } else {
           // Single column layout
-          if (childRect.bottom > maxBottom || (children[i].offsetTop + children[i].offsetHeight > contentHeight - bodyPaddingBottom)) {
+          if (
+            childRect.bottom > maxBottom ||
+            children[i].offsetTop + children[i].offsetHeight > contentHeight - bodyPaddingBottom ||
+            elementHasOverflowingFlowFigure(children[i], maxBottom)
+          ) {
             splitIdx = i;
             break;
           }
@@ -1577,6 +1755,7 @@ function DocumentPage({
     // Build HTML for overflowing content
     const tempDiv = document.createElement("div");
     overflowNodes.forEach((node) => tempDiv.appendChild(node.cloneNode(true)));
+    normalizeOverflowingFiguresInTemp(tempDiv);
     const overflowHtml = cleanChartMountsForHtml(tempDiv.innerHTML.trim());
 
     // Remove overflowing content from current page
@@ -1670,10 +1849,19 @@ function DocumentPage({
       if (bIdx !== -1 && bIdx < children.length - 1) {
         checkAndPaginateOverflow();
       }
-    } else if (element.scrollHeight > contentHeight + 4 || element.offsetHeight > contentHeight + 4) {
-      checkAndPaginateOverflow();
+    } else {
+      const elRect = element.getBoundingClientRect();
+      const scale = zoom / 100;
+      const maxBottom = elRect.top + contentHeight * scale - Math.max(16, bodyPaddingBottom) * scale;
+      if (
+        element.scrollHeight > contentHeight + 4 ||
+        element.offsetHeight > contentHeight + 4 ||
+        (elRect.height > 0 && elementHasOverflowingFlowFigure(element, maxBottom))
+      ) {
+        checkAndPaginateOverflow();
+      }
     }
-  }, [html, checkAndPaginateOverflow, contentHeight]);
+  }, [html, checkAndPaginateOverflow, contentHeight, bodyPaddingBottom, zoom]);
 
   // ------------------------------------------------------------------------
   // KeyDown: Enter, Ctrl+Enter, and Backspace Handlers

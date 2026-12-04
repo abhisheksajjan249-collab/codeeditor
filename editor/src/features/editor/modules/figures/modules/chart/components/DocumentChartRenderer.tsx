@@ -25,10 +25,18 @@ import type { ChartModel } from '@/features/editor/modules/figures/modules/chart
 import { COLOR_SCHEMES } from '@/features/editor/modules/figures/modules/chart/constants';
 import { applyChartFigureStyles } from '@/features/editor/modules/figures/modules/chart/utils';
 import {
+  FIGURE_REPOSITIONED_EVENT,
+  autoScrollWorkspaceDuringDrag,
+  beginCrossPageFigureDrag,
   clampFigureDimensions,
   clampFigureOffset,
+  endCrossPageFigureDrag,
   getWorkspaceScale,
+  getWorkspaceScrollTop,
+  requestMoveFigureToPage,
+  resolveCrossPageDragTarget,
   triggerWorkspaceReflow,
+  updateCrossPageDropPreview,
 } from '@/features/editor/modules/figures/utils/figurePositioning';
 import { useChartContext } from '@/features/editor/modules/figures/modules/chart/context';
 import { ChartSpreadsheetEditor } from './ChartSpreadsheetEditor';
@@ -128,7 +136,7 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
   // Synchronize figure element styles (position, transform, dimensions, layout mode)
   useEffect(() => {
     const el = getFigureElement();
-    if (!el) return;
+    if (!el || el.hasAttribute('data-dragging-figure')) return;
     applyChartFigureStyles(el, {
       ...chart,
       width,
@@ -144,7 +152,7 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
   useEffect(() => {
     const clampToPage = () => {
       const el = getFigureElement();
-      if (!el) return;
+      if (!el || el.hasAttribute('data-dragging-figure')) return;
       const cur = stateRef.current;
       const isAbsolute = chart.wrapMode !== 'inline' && chart.positionMode === 'fixPosition';
       const clampedDims = clampFigureDimensions(el, cur.width, cur.height, {
@@ -177,9 +185,30 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
       }
     };
 
+    const handleRepositioned = (ev: Event) => {
+      const el = getFigureElement();
+      const detail = (ev as CustomEvent<{ figureEl?: HTMLElement; x?: number; y?: number }>).detail;
+      if (!el || !detail || detail.figureEl !== el) return;
+      const nextX = typeof detail.x === 'number' ? detail.x : stateRef.current.x;
+      const nextY = typeof detail.y === 'number' ? detail.y : stateRef.current.y;
+      setX(nextX);
+      setY(nextY);
+      stateRef.current.x = nextX;
+      stateRef.current.y = nextY;
+      onUpdateChart({
+        ...chart,
+        position: { x: nextX, y: nextY },
+        updatedAt: new Date().toISOString(),
+      });
+    };
+
     clampToPage();
     window.addEventListener('editor:reflow', clampToPage);
-    return () => window.removeEventListener('editor:reflow', clampToPage);
+    window.addEventListener(FIGURE_REPOSITIONED_EVENT, handleRepositioned);
+    return () => {
+      window.removeEventListener('editor:reflow', clampToPage);
+      window.removeEventListener(FIGURE_REPOSITIONED_EVENT, handleRepositioned);
+    };
   }, [propFigureEl, chart.wrapMode, chart.positionMode]);
 
   const isPrimarySelected = activeChartId === chart.id;
@@ -361,12 +390,14 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
 
     const startX = e.clientX;
     const startY = e.clientY;
+    const el = getFigureElement();
+    const startScrollTop = getWorkspaceScrollTop(el);
     const initialX = chart.position?.x ?? x ?? 0;
     const initialY = chart.position?.y ?? y ?? 0;
-    const el = getFigureElement();
     const scale = el ? getWorkspaceScale(el) : 1;
 
     let isDraggingStarted = false;
+    let prevSectionZIndex = '';
     let curX = initialX;
     let curY = initialY;
 
@@ -383,16 +414,22 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
       moveEv.preventDefault();
 
       const deltaScreenX = moveEv.clientX - startX;
-      const deltaScreenY = moveEv.clientY - startY;
+      const rawDeltaY = moveEv.clientY - startY;
 
-      if (!isDraggingStarted && Math.hypot(deltaScreenX, deltaScreenY) > 3) {
+      if (!isDraggingStarted && Math.hypot(deltaScreenX, rawDeltaY) > 3) {
         isDraggingStarted = true;
+        if (el) {
+          prevSectionZIndex = beginCrossPageFigureDrag(el);
+        }
         document.body.style.cursor = 'move';
         document.body.style.userSelect = 'none';
       }
 
       if (!isDraggingStarted) return;
 
+      autoScrollWorkspaceDuringDrag(moveEv.clientY, el);
+
+      const deltaScreenY = rawDeltaY + (getWorkspaceScrollTop(el) - startScrollTop);
       const deltaX = Math.round(deltaScreenX / scale);
       const deltaY = Math.round(deltaScreenY / scale);
       const isAbsolute = chart.wrapMode !== 'inline' && chart.positionMode === 'fixPosition';
@@ -408,6 +445,7 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
             isAbsolute,
             currentLeft: isAbsolute ? 0 : parseFloat(el.style.left) || 0,
             currentTop: isAbsolute ? 0 : parseFloat(el.style.top) || 0,
+            allowCrossPageY: true,
           }
         );
         curX = clampedPos.x;
@@ -415,6 +453,9 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
         el.style.left = `${curX}px`;
         el.style.top = `${curY}px`;
         el.style.transform = 'none';
+
+        const dragTarget = resolveCrossPageDragTarget(el, moveEv.clientY);
+        updateCrossPageDropPreview(dragTarget, el);
       } else {
         curX = initialX + deltaX;
         curY = initialY + deltaY;
@@ -441,7 +482,49 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
       document.body.style.cursor = '';
       document.body.style.userSelect = '';
 
-      if (!isDraggingStarted) return;
+      if (!isDraggingStarted) {
+        if (el) endCrossPageFigureDrag(el, prevSectionZIndex);
+        return;
+      }
+
+      if (el) {
+        const dragTarget = resolveCrossPageDragTarget(el, upEv.clientY);
+        endCrossPageFigureDrag(el, prevSectionZIndex);
+        const sourcePageEl = el.closest<HTMLElement>(
+          '[data-editor-page][contenteditable="true"], [contenteditable="true"][data-page-id]:not([data-hf-type])'
+        );
+
+        if (dragTarget && dragTarget.kind !== 'same' && sourcePageEl) {
+          requestMoveFigureToPage({
+            figureEl: el,
+            sourcePageEl,
+            target: dragTarget,
+            width,
+            height,
+          });
+          return;
+        }
+
+        const isAbsolute = chart.wrapMode !== 'inline' && chart.positionMode === 'fixPosition';
+        const samePagePos = clampFigureOffset(
+          el,
+          curX,
+          curY,
+          width,
+          height,
+          {
+            isAbsolute,
+            currentLeft: isAbsolute ? 0 : parseFloat(el.style.left) || 0,
+            currentTop: isAbsolute ? 0 : parseFloat(el.style.top) || 0,
+          }
+        );
+        curX = samePagePos.x;
+        curY = samePagePos.y;
+        el.style.left = `${curX}px`;
+        el.style.top = `${curY}px`;
+        setX(curX);
+        setY(curY);
+      }
 
       onUpdateChart({
         ...chart,
