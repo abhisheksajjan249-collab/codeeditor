@@ -19,7 +19,6 @@ import {
   CornerDownLeft,
   Sparkles,
   X,
-  Trash2,
   AlertTriangle,
   ExternalLink,
   AlertCircle,
@@ -43,13 +42,14 @@ export default function DocumentPage() {
     model,
     savedDocuments,
     loadDocument,
-    deleteDocument,
+    closeDocument,
+    hasUnsavedChanges,
     createNewDocument,
-    insertUploadedDocument,
   } = useDocumentModel();
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [docToDelete, setDocToDelete] = useState<DocListItem | null>(null);
+  const [docToClose, setDocToClose] = useState<DocListItem | null>(null);
+  const [closeError, setCloseError] = useState<string | null>(null);
   const [showLimitAlert, setShowLimitAlert] = useState(false);
 
   // Accordion state
@@ -173,10 +173,53 @@ export default function DocumentPage() {
     }, 60);
   };
 
-  const handleDeleteDoc = (e: React.MouseEvent, doc: DocListItem) => {
+  const handleCloseDoc = (e: React.MouseEvent, doc: DocListItem) => {
     e.stopPropagation();
-    setDocToDelete(doc);
+    if (!hasUnsavedChanges(doc.id)) {
+      closeDocument(doc.id, { saveChanges: false });
+      return;
+    }
+    setCloseError(null);
+    setDocToClose(doc);
   };
+
+  const handleSaveAndClose = () => {
+    if (!docToClose) return;
+    const closed = closeDocument(docToClose.id, { saveChanges: true });
+    if (closed) {
+      setDocToClose(null);
+      setCloseError(null);
+    } else {
+      setCloseError("Unable to save changes. Please try again.");
+    }
+  };
+
+  const handleDontSaveAndClose = () => {
+    if (!docToClose) return;
+    const closed = closeDocument(docToClose.id, { saveChanges: false });
+    if (closed) {
+      setDocToClose(null);
+      setCloseError(null);
+    }
+  };
+
+  const handleCancelClose = () => {
+    setDocToClose(null);
+    setCloseError(null);
+  };
+
+  useEffect(() => {
+    if (!docToClose) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setDocToClose(null);
+        setCloseError(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [docToClose]);
 
   // Find & Replace State with Microsoft Word-Style Navigation & Replace
   const [navTab, setNavTab] = useState<"find" | "replace">("replace");
@@ -616,11 +659,12 @@ export default function DocumentPage() {
                       </div>
                     </div>
 
-                    {/* Delete Button */}
+                    {/* Close Button */}
                     <button
                       type="button"
-                      onClick={(e) => handleDeleteDoc(e, doc)}
-                      title="Delete Document"
+                      onClick={(e) => handleCloseDoc(e, doc)}
+                      title="Close Document"
+                      aria-label="Close Document"
                       className="ml-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted/60 text-muted-foreground hover:bg-destructive/10 hover:text-destructive dark:bg-muted/40 dark:text-muted-foreground dark:hover:text-white dark:hover:text-destructive transition-colors"
                     >
                       <X className="h-4 w-4" />
@@ -956,55 +1000,64 @@ export default function DocumentPage() {
       </div>
 
       {/* ============================================================
-          DELETE PERMISSION / CONFIRMATION MODAL
+          CLOSE DOCUMENT CONFIRMATION MODAL (SAVE / DON'T SAVE / CANCEL)
       ============================================================ */}
-      {docToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/50 p-4 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-md rounded-2xl border border-destructive/20 bg-white p-5 shadow-2xl dark:border-destructive/60 dark:bg-[#0c1929]">
+      {docToClose && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="close-doc-dialog-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/50 p-4 backdrop-blur-xs animate-in fade-in"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-secondary bg-white p-5 shadow-2xl dark:border-muted dark:bg-[#0c1929]">
             <div className="flex items-center gap-3 mb-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-destructive/10 text-destructive dark:bg-destructive/60 dark:text-destructive">
-                <Trash2 className="h-5 w-5" />
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-warning-500/15 text-warning-600 dark:bg-warning-500/20 dark:text-warning-400">
+                <AlertTriangle className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-foreground dark:text-white">
-                  Delete Document
+                <h3
+                  id="close-doc-dialog-title"
+                  className="text-sm font-bold text-foreground dark:text-white"
+                >
+                  Save changes to "{docToClose.title}"?
                 </h3>
-                <p className="text-xs text-muted-foreground dark:text-white">
-                  Permission confirmation
+                <p className="text-xs text-muted-foreground dark:text-slate-300">
+                  Unsaved changes confirmation
                 </p>
               </div>
             </div>
 
             <div className="mb-4 rounded-xl border border-gray-200 bg-gray-50 p-3.5 text-xs leading-relaxed text-black dark:border-gray-700 dark:bg-gray-800 dark:text-white">
-              <div className="flex items-start gap-2">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-warning-600 dark:text-warning-400 mt-0.5" />
-                <span>
-                  Are you sure you want to delete <strong>"{docToDelete.title}"</strong>? This will permanently remove this document.
-                </span>
-              </div>
-
+              <span>
+                Do you want to save your changes to <strong>"{docToClose.title}"</strong> before closing? If you choose Don't Save, your unsaved changes will be discarded.
+              </span>
+              {closeError && (
+                <p className="mt-2 font-semibold text-destructive">{closeError}</p>
+              )}
             </div>
 
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setDocToDelete(null)}
-                className="flex items-center gap-1.5 rounded-xl bg-brand px-4 py-2 text-xs font-semibold text-white hover:bg-brand-deep transition-colors shadow-sm dark:text-white"
+                onClick={handleSaveAndClose}
+                className="flex items-center gap-1.5 rounded-xl bg-brand px-4 py-2 text-xs font-semibold text-white hover:bg-brand-deep transition-colors shadow-sm"
+              >
+                Save
+              </button>
+              <button
+                type="button"
+                onClick={handleDontSaveAndClose}
+                className="flex items-center gap-1.5 rounded-xl border border-secondary bg-white px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted transition-colors dark:border-muted dark:bg-[#132742] dark:text-white dark:hover:bg-[#1C3659]"
+              >
+                Don't Save
+              </button>
+              <button
+                type="button"
+                onClick={handleCancelClose}
+                className="flex items-center gap-1.5 rounded-xl border border-secondary bg-white px-4 py-2 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition-colors dark:border-muted dark:bg-[#132742] dark:text-slate-300 dark:hover:bg-[#1C3659] dark:hover:text-white"
               >
                 Cancel
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  deleteDocument(docToDelete.id);
-                  setDocToDelete(null);
-                }}
-                className="flex items-center gap-1.5 rounded-xl bg-destructive px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-destructive transition-colors shadow-sm dark:text-white"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>Delete</span>
-              </button>
-
             </div>
           </div>
         </div>

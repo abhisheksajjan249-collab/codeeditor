@@ -32,6 +32,8 @@ import React, {
   createContext,
   useCallback,
   useContext,
+  useEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -602,8 +604,62 @@ function persistSavedDocuments(docs: DocumentModel[]): void {
   }
 }
 
+function stripTransientMountsForCompare(html: string): string {
+  if (
+    !html ||
+    (!html.includes("editor-chart-mount") &&
+      !html.includes("editor-smartart-mount") &&
+      !html.includes("editor-picture-mount") &&
+      !html.includes("editor-icon-mount") &&
+      !html.includes("editor-shape-mount"))
+  ) {
+    return html;
+  }
+  if (typeof DOMParser === "undefined") return html;
+  try {
+    const parser = new DOMParser();
+    const parsed = parser.parseFromString(`<body>${html}</body>`, "text/html");
+    const mounts = parsed.querySelectorAll(
+      ".editor-chart-mount, .editor-smartart-mount, .editor-picture-mount, .editor-icon-mount, .editor-shape-mount"
+    );
+    if (mounts.length === 0) return html;
+    mounts.forEach((m) => {
+      m.innerHTML = "";
+    });
+    return parsed.body.innerHTML;
+  } catch {
+    return html;
+  }
+}
+
+function normalizePageHtmlForCompare(html: string): string {
+  const cleaned = stripTransientMountsForCompare(html || "")
+    .replace(/<br\s*\/?>/gi, "<br>")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned || cleaned === "<p></p>" || cleaned === "<p><br></p>") {
+    return "";
+  }
+  return cleaned;
+}
+
+function getDocContentFingerprint(doc: DocumentModel): string {
+  const normalizedPagesHtml: Record<string, string> = {};
+  (doc.pages || []).forEach((p) => {
+    normalizedPagesHtml[p.id] = normalizePageHtmlForCompare(doc.pageHtml?.[p.id] || "");
+  });
+  return JSON.stringify({
+    title: doc.title || "Untitled Document",
+    pages: doc.pages || [],
+    sections: doc.sections || [],
+    pageHtml: normalizedPagesHtml,
+    styleOverrides: doc.styleOverrides || {},
+    watermarkConfig: doc.watermarkConfig || null,
+    pageColor: doc.pageColor || null,
+  });
+}
+
 function persistDocumentStorage(activeDoc: DocumentModel, savedDocs: DocumentModel[]): void {
-  clearOldSnapshots();
   persistActiveDocument(activeDoc);
   persistSavedDocuments(savedDocs);
 }
@@ -680,6 +736,13 @@ interface DocumentContextType {
   deleteDocument: (
     documentId: string
   ) => void;
+  closeDocument: (
+    documentId: string,
+    options?: { saveChanges?: boolean }
+  ) => boolean;
+  hasUnsavedChanges: (
+    documentId?: string
+  ) => boolean;
   createNewDocument: (title?: string) => void;
   insertDocument: (title?: string) => void;
   insertUploadedDocument: (
@@ -726,6 +789,30 @@ export function DocumentModelProvider({
   }, []);
   const [history, setHistory] = useState<HistoryEntry[]>(getInitialHistory);
   const [savedDocuments, setSavedDocuments] = useState<DocumentModel[]>(getStoredSavedDocuments);
+  const modelRef = useRef<DocumentModel>(model);
+  const savedDocumentsRef = useRef<DocumentModel[]>(savedDocuments);
+  const cleanFingerprintsRef = useRef<Record<string, string>>({});
+  const initializedFingerprintsRef = useRef(false);
+
+  useEffect(() => {
+    modelRef.current = model;
+  }, [model]);
+
+  useEffect(() => {
+    savedDocumentsRef.current = savedDocuments;
+  }, [savedDocuments]);
+
+  useEffect(() => {
+    if (initializedFingerprintsRef.current) return;
+    initializedFingerprintsRef.current = true;
+    const initList = [modelRef.current, ...savedDocumentsRef.current];
+    for (const doc of initList) {
+      if (!doc?.id || cleanFingerprintsRef.current[doc.id] !== undefined) continue;
+      if (doc.savedAt) {
+        cleanFingerprintsRef.current[doc.id] = getDocContentFingerprint(doc);
+      }
+    }
+  }, []);
 
   /* ============================================================
      Style Overrides
@@ -1257,6 +1344,7 @@ export function DocumentModelProvider({
         try {
           // 1. Snapshot
           storeOptionalDocumentSnapshot(saved);
+          cleanFingerprintsRef.current[saved.id] = getDocContentFingerprint(saved);
 
           // 2. Update saved documents list without duplicates
           const existingSaved = getStoredSavedDocuments();
@@ -1327,6 +1415,7 @@ export function DocumentModelProvider({
 
         try {
           storeOptionalDocumentSnapshot(saved);
+          cleanFingerprintsRef.current[saved.id] = getDocContentFingerprint(saved);
 
           const existingSaved = getStoredSavedDocuments();
           const docIndex = existingSaved.findIndex((d) => d.id === currentModel.id);
@@ -1414,6 +1503,9 @@ export function DocumentModelProvider({
 
         if (target) {
           const normalizedTarget = normalizeDoc(target);
+          if (cleanFingerprintsRef.current[normalizedTarget.id] === undefined && normalizedTarget.savedAt) {
+            cleanFingerprintsRef.current[normalizedTarget.id] = getDocContentFingerprint(normalizedTarget);
+          }
           persistDocumentStorage(normalizedTarget, nextSaved);
           setSavedDocuments(nextSaved);
           setActivePage(normalizedTarget.pages[0]?.id ?? null);
@@ -1648,6 +1740,7 @@ export function DocumentModelProvider({
 
       // Safely persist active document and saved documents list without failing upload on storage quota limits
       persistDocumentStorage(freshDoc, nextSaved);
+      cleanFingerprintsRef.current[freshDoc.id] = getDocContentFingerprint(freshDoc);
 
       setModel(freshDoc);
       setSavedDocuments(nextSaved);
@@ -1669,12 +1762,159 @@ export function DocumentModelProvider({
   );
 
   /* ============================================================
+     Unsaved Changes Check & Close Document
+  ============================================================ */
+
+  const hasUnsavedChanges = useCallback(
+    (documentId?: string): boolean => {
+      const currentModel = modelRef.current;
+      const targetId = documentId || currentModel.id;
+      let targetDoc: DocumentModel | undefined;
+
+      if (targetId === currentModel.id) {
+        targetDoc = syncActiveDomToDoc(currentModel);
+      } else {
+        targetDoc = savedDocumentsRef.current.find((d) => d.id === targetId);
+        if (!targetDoc) {
+          targetDoc = getStoredSavedDocuments().find((d) => d.id === targetId);
+        }
+      }
+
+      if (!targetDoc) return false;
+
+      if (!targetDoc.savedAt) {
+        return true;
+      }
+
+      const cleanFingerprint = cleanFingerprintsRef.current[targetDoc.id];
+      if (cleanFingerprint !== undefined) {
+        return getDocContentFingerprint(targetDoc) !== cleanFingerprint;
+      }
+
+      return false;
+    },
+    []
+  );
+
+  const closeDocument = useCallback(
+    (documentId: string, options?: { saveChanges?: boolean }): boolean => {
+      const currentModel = modelRef.current;
+      const syncedCurrent = syncActiveDomToDoc(currentModel);
+      const storedList = getStoredSavedDocuments();
+      const baseList = storedList.length > 0 ? storedList : [...savedDocumentsRef.current];
+
+      const workingList = [...baseList];
+      const activeIdx = workingList.findIndex((d) => d.id === syncedCurrent.id);
+      if (activeIdx >= 0) {
+        workingList[activeIdx] = syncedCurrent;
+      } else {
+        workingList.unshift(syncedCurrent);
+      }
+
+      const targetDoc =
+        documentId === syncedCurrent.id
+          ? syncedCurrent
+          : workingList.find((d) => d.id === documentId);
+
+      if (!targetDoc) return false;
+
+      if (options?.saveChanges) {
+        const now = Date.now();
+        const titleToSave =
+          targetDoc.title && targetDoc.title.trim() !== ""
+            ? targetDoc.title.trim()
+            : "Untitled Document";
+
+        const savedDoc: DocumentModel = {
+          ...targetDoc,
+          title: titleToSave,
+          savedAt: now,
+          metadata: {
+            ...(targetDoc.metadata || {}),
+            title: titleToSave,
+            author: targetDoc.metadata?.author || "User",
+            createdDate: targetDoc.metadata?.createdDate || now,
+            modifiedDate: now,
+          },
+        };
+
+        try {
+          const serialized = JSON.stringify(savedDoc);
+          const snapshotKey = `editor_snapshot.${savedDoc.id}.${savedDoc.savedAt}`;
+          try {
+            localStorage.setItem(snapshotKey, serialized);
+          } catch {
+            for (let i = localStorage.length - 1; i >= 0; i--) {
+              const k = localStorage.key(i);
+              if (k && k.startsWith(`editor_snapshot.${savedDoc.id}.`)) {
+                localStorage.removeItem(k);
+              }
+            }
+            localStorage.setItem(snapshotKey, serialized);
+          }
+
+          const historyItems = getInitialHistory().filter((h) => h.id !== savedDoc.id);
+          historyItems.unshift({
+            id: savedDoc.id,
+            title: savedDoc.title,
+            savedAt: savedDoc.savedAt!,
+          });
+          const latestHistory = historyItems.slice(0, 50);
+          localStorage.setItem(HISTORY_KEY, JSON.stringify(latestHistory));
+          setHistory(latestHistory);
+          cleanFingerprintsRef.current[savedDoc.id] = getDocContentFingerprint(savedDoc);
+        } catch {
+          return false;
+        }
+      }
+
+      const nextOpen = workingList.filter((d) => d.id !== documentId);
+      delete cleanFingerprintsRef.current[documentId];
+
+      if (syncedCurrent.id === documentId) {
+        if (nextOpen.length > 0) {
+          const nextDoc = normalizeDoc(nextOpen[0]);
+          persistActiveDocument(nextDoc);
+          persistSavedDocuments(nextOpen);
+          modelRef.current = nextDoc;
+          savedDocumentsRef.current = nextOpen;
+          setSavedDocuments(nextOpen);
+          setActivePage(nextDoc.pages[0]?.id ?? null);
+          setModel(nextDoc);
+        } else {
+          const fresh = createEmptyDocument();
+          persistActiveDocument(fresh);
+          persistSavedDocuments([fresh]);
+          modelRef.current = fresh;
+          savedDocumentsRef.current = [fresh];
+          setSavedDocuments([fresh]);
+          setActivePage(fresh.pages[0]?.id ?? null);
+          setModel(fresh);
+        }
+      } else {
+        persistActiveDocument(syncedCurrent);
+        persistSavedDocuments(nextOpen);
+        savedDocumentsRef.current = nextOpen;
+        setSavedDocuments(nextOpen);
+        if (syncedCurrent !== currentModel) {
+          modelRef.current = syncedCurrent;
+          setModel(syncedCurrent);
+        }
+      }
+
+      return true;
+    },
+    []
+  );
+
+  /* ============================================================
      Delete Document
   ============================================================ */
 
   const deleteDocument = useCallback(
     (documentId: string) => {
       try {
+        delete cleanFingerprintsRef.current[documentId];
         const savedList = getStoredSavedDocuments();
         const nextSaved = savedList.filter((d) => d.id !== documentId);
         persistSavedDocuments(nextSaved);
@@ -1707,6 +1947,7 @@ export function DocumentModelProvider({
               return nextDoc;
             } else {
               const fresh = createEmptyDocument();
+              cleanFingerprintsRef.current[fresh.id] = getDocContentFingerprint(fresh);
               setActivePage(fresh.pages[0]?.id ?? null);
               persistDocumentStorage(fresh, [fresh]);
               setSavedDocuments([fresh]);
@@ -1965,6 +2206,8 @@ export function DocumentModelProvider({
         restore,
         loadDocument,
         deleteDocument,
+        closeDocument,
+        hasUnsavedChanges,
         createNewDocument,
         insertDocument: createNewDocument,
         insertUploadedDocument,
