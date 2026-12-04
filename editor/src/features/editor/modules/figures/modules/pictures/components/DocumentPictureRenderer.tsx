@@ -585,10 +585,21 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
     window.addEventListener("pointercancel", onPointerUp);
   };
 
-  // Rotation handle pointer handler
-  const handleRotatePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+  const suppressRotateClickRef = useRef<boolean>(false);
+
+  const applyRotation = (nextDeg: number) => {
+    const normalized = ((nextDeg % 360) + 360) % 360;
+    setRotate(normalized);
+    updateDOMConfig({ rotate: normalized });
+    notifyDocumentChange();
+  };
+
+  // Rotation button handler: click rotates +90 deg, drag rotates smoothly 360 deg
+  const handleRotatePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
+    setIsWrapMenuOpen(false);
     if (!isFigureSelected(figureEl)) {
       selectFigureElement(figureEl, { additive: false, focus: true });
     }
@@ -597,6 +608,10 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
     const rect = containerRef.current.getBoundingClientRect();
     const centerX = rect.left + rect.width / 2;
     const centerY = rect.top + rect.height / 2;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startAngle = Math.atan2(startY - centerY, startX - centerX);
+    const initialRotate = rotate;
 
     const targetEl = e.currentTarget;
     const pointerId = e.pointerId;
@@ -608,15 +623,21 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
     }
 
     document.body.style.userSelect = "none";
-    document.body.style.cursor = "grabbing";
 
-    let curRotate = rotate;
+    let curRotate = initialRotate;
+    let didDrag = false;
 
     const onPointerMove = (moveEv: PointerEvent) => {
       moveEv.preventDefault();
-      const radians = Math.atan2(moveEv.clientY - centerY, moveEv.clientX - centerX);
-      let deg = Math.round(radians * (180 / Math.PI) + 90);
-      if (deg < 0) deg += 360;
+      if (!didDrag && Math.hypot(moveEv.clientX - startX, moveEv.clientY - startY) > 3) {
+        didDrag = true;
+        document.body.style.cursor = "grabbing";
+      }
+      if (!didDrag) return;
+
+      const currentAngle = Math.atan2(moveEv.clientY - centerY, moveEv.clientX - centerX);
+      const deltaDeg = Math.round((currentAngle - startAngle) * (180 / Math.PI));
+      const deg = ((initialRotate + deltaDeg) % 360 + 360) % 360;
       curRotate = deg;
       setRotate(deg);
       updateDOMConfig({ rotate: deg });
@@ -639,13 +660,33 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
       document.body.style.userSelect = "";
       document.body.style.cursor = "";
 
-      updateDOMConfig({ rotate: curRotate });
-      notifyDocumentChange();
+      suppressRotateClickRef.current = true;
+      setTimeout(() => {
+        suppressRotateClickRef.current = false;
+      }, 0);
+
+      if (didDrag) {
+        updateDOMConfig({ rotate: curRotate });
+        notifyDocumentChange();
+      } else if (upEv.type === "pointerup") {
+        applyRotation(initialRotate + 90);
+      }
     };
 
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
     window.addEventListener("pointercancel", onPointerUp);
+  };
+
+  const handleRotateClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (suppressRotateClickRef.current) {
+      suppressRotateClickRef.current = false;
+      return;
+    }
+    setIsWrapMenuOpen(false);
+    applyRotation(rotate + 90);
   };
 
   return (
@@ -656,102 +697,94 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
       style={{
         width: `${width}px`,
         height: `${height}px`,
-        transform: rotate ? `rotate(${rotate}deg)` : undefined,
       }}
     >
-      {/* SELECTION OVERLAY BOUNDING BOX WHEN SELECTED */}
-      {isSelected && (
-        <div data-editor-ui="true" className="absolute inset-0 border-2 border-dashed border-primary pointer-events-none rounded-xs z-20" />
-      )}
+      {/* Rotated visual layer (image + selection box + corner/edge resize handles) */}
+      <div
+        className="relative w-full h-full flex items-center justify-center"
+        style={{
+          transform: rotate ? `rotate(${rotate}deg)` : undefined,
+        }}
+      >
+        {/* SELECTION OVERLAY BOUNDING BOX WHEN SELECTED */}
+        {isSelected && (
+          <div data-editor-ui="true" className="absolute inset-0 border-2 border-dashed border-primary pointer-events-none rounded-xs z-20" />
+        )}
 
-      {/* RENDER PICTURE IMAGE */}
-      {config.src && (
-        <div className="w-full h-full flex items-center justify-center relative overflow-hidden rounded-xs pointer-events-none">
-          <img
-            src={config.src}
-            alt={config.title || "Picture"}
-            className="w-full h-full object-contain pointer-events-none select-none"
-            draggable={false}
-          />
-        </div>
-      )}
-
-      {/* TOP ROTATION CONNECTOR & KNOB WHEN SELECTED (Stitch Screen 2 spec) */}
-      {isSelected && (
-        <>
-          <div data-editor-ui="true" className="w-0.5 h-3 bg-primary absolute -top-3 left-1/2 -translate-x-1/2 pointer-events-none z-30" />
-          <div
-            data-editor-ui="true"
-            onPointerDown={handleRotatePointerDown}
-            className="rotate-handle absolute -top-7 left-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-primary text-primary-foreground shadow-md flex items-center justify-center cursor-grab active:cursor-grabbing z-40 hover:scale-125 transition-transform"
-            title="Rotate picture"
-          >
-            <RotateCw className="w-2.5 h-2.5" />
+        {/* RENDER PICTURE IMAGE */}
+        {config.src && (
+          <div className="w-full h-full flex items-center justify-center relative overflow-hidden rounded-xs pointer-events-none">
+            <img
+              src={config.src}
+              alt={config.title || "Picture"}
+              className="w-full h-full object-contain pointer-events-none select-none"
+              draggable={false}
+            />
           </div>
-        </>
-      )}
+        )}
 
-      {/* 8 INTERACTIVE RESIZE HANDLES WHEN SELECTED (Stitch Screen 2 spec: circular, blue fill with white border) */}
-      {isSelected && (
-        <>
-          {/* Top-Left */}
-          <div
-            data-editor-ui="true"
-            onPointerDown={(e) => handleResizePointerDown(e, "nw")}
-            className="resize-handle absolute top-0 left-0 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-nwse-resize z-50 hover:scale-125 transition-transform"
-            title="Resize picture (Top-Left)"
-          />
-          {/* Top-Middle */}
-          <div
-            data-editor-ui="true"
-            onPointerDown={(e) => handleResizePointerDown(e, "n")}
-            className="resize-handle absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-ns-resize z-50 hover:scale-125 transition-transform"
-            title="Resize picture height (Top-Center)"
-          />
-          {/* Top-Right */}
-          <div
-            data-editor-ui="true"
-            onPointerDown={(e) => handleResizePointerDown(e, "ne")}
-            className="resize-handle absolute top-0 right-0 translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-nesw-resize z-50 hover:scale-125 transition-transform"
-            title="Resize picture (Top-Right)"
-          />
-          {/* Middle-Right */}
-          <div
-            data-editor-ui="true"
-            onPointerDown={(e) => handleResizePointerDown(e, "e")}
-            className="resize-handle absolute top-1/2 right-0 translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-ew-resize z-50 hover:scale-125 transition-transform"
-            title="Resize picture width (Middle-Right)"
-          />
-          {/* Bottom-Right */}
-          <div
-            data-editor-ui="true"
-            onPointerDown={(e) => handleResizePointerDown(e, "se")}
-            className="resize-handle absolute bottom-0 right-0 translate-x-1/2 translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-nwse-resize z-50 hover:scale-125 transition-transform"
-            title="Resize picture (Bottom-Right)"
-          />
-          {/* Bottom-Middle */}
-          <div
-            data-editor-ui="true"
-            onPointerDown={(e) => handleResizePointerDown(e, "s")}
-            className="resize-handle absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-ns-resize z-50 hover:scale-125 transition-transform"
-            title="Resize picture height (Bottom-Center)"
-          />
-          {/* Bottom-Left */}
-          <div
-            data-editor-ui="true"
-            onPointerDown={(e) => handleResizePointerDown(e, "sw")}
-            className="resize-handle absolute bottom-0 left-0 -translate-x-1/2 translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-nesw-resize z-50 hover:scale-125 transition-transform"
-            title="Resize picture (Bottom-Left)"
-          />
-          {/* Middle-Left */}
-          <div
-            data-editor-ui="true"
-            onPointerDown={(e) => handleResizePointerDown(e, "w")}
-            className="resize-handle absolute top-1/2 left-0 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-ew-resize z-50 hover:scale-125 transition-transform"
-            title="Resize picture width (Middle-Left)"
-          />
-        </>
-      )}
+        {/* 8 INTERACTIVE RESIZE HANDLES WHEN SELECTED (Stitch Screen 2 spec: circular, blue fill with white border) */}
+        {isSelected && (
+          <>
+            {/* Top-Left */}
+            <div
+              data-editor-ui="true"
+              onPointerDown={(e) => handleResizePointerDown(e, "nw")}
+              className="resize-handle absolute top-0 left-0 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-nwse-resize z-50 hover:scale-125 transition-transform"
+              title="Resize picture (Top-Left)"
+            />
+            {/* Top-Middle */}
+            <div
+              data-editor-ui="true"
+              onPointerDown={(e) => handleResizePointerDown(e, "n")}
+              className="resize-handle absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-ns-resize z-50 hover:scale-125 transition-transform"
+              title="Resize picture height (Top-Center)"
+            />
+            {/* Top-Right */}
+            <div
+              data-editor-ui="true"
+              onPointerDown={(e) => handleResizePointerDown(e, "ne")}
+              className="resize-handle absolute top-0 right-0 translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-nesw-resize z-50 hover:scale-125 transition-transform"
+              title="Resize picture (Top-Right)"
+            />
+            {/* Middle-Right */}
+            <div
+              data-editor-ui="true"
+              onPointerDown={(e) => handleResizePointerDown(e, "e")}
+              className="resize-handle absolute top-1/2 right-0 translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-ew-resize z-50 hover:scale-125 transition-transform"
+              title="Resize picture width (Middle-Right)"
+            />
+            {/* Bottom-Right */}
+            <div
+              data-editor-ui="true"
+              onPointerDown={(e) => handleResizePointerDown(e, "se")}
+              className="resize-handle absolute bottom-0 right-0 translate-x-1/2 translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-nwse-resize z-50 hover:scale-125 transition-transform"
+              title="Resize picture (Bottom-Right)"
+            />
+            {/* Bottom-Middle */}
+            <div
+              data-editor-ui="true"
+              onPointerDown={(e) => handleResizePointerDown(e, "s")}
+              className="resize-handle absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-ns-resize z-50 hover:scale-125 transition-transform"
+              title="Resize picture height (Bottom-Center)"
+            />
+            {/* Bottom-Left */}
+            <div
+              data-editor-ui="true"
+              onPointerDown={(e) => handleResizePointerDown(e, "sw")}
+              className="resize-handle absolute bottom-0 left-0 -translate-x-1/2 translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-nesw-resize z-50 hover:scale-125 transition-transform"
+              title="Resize picture (Bottom-Left)"
+            />
+            {/* Middle-Left */}
+            <div
+              data-editor-ui="true"
+              onPointerDown={(e) => handleResizePointerDown(e, "w")}
+              className="resize-handle absolute top-1/2 left-0 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-primary border border-white shadow-xs cursor-ew-resize z-50 hover:scale-125 transition-transform"
+              title="Resize picture width (Middle-Left)"
+            />
+          </>
+        )}
+      </div>
 
       {/* Floating Toolbar Controls when selected (Stitch Level 2 Elevation) */}
       {isSelected && (
@@ -817,6 +850,17 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
           />
 
           <div className="w-px h-3.5 bg-secondary dark:bg-secondary-foreground" />
+
+          {/* Rotate Button (beside Delete) */}
+          <button
+            type="button"
+            title="Rotate picture (click +90° or drag)"
+            onPointerDown={handleRotatePointerDown}
+            onClick={handleRotateClick}
+            className="rotate-handle p-1 rounded text-secondary-foreground dark:text-muted-foreground hover:bg-muted dark:hover:bg-secondary-foreground/20 hover:text-primary transition-colors cursor-pointer active:cursor-grabbing"
+          >
+            <RotateCw className="w-3.5 h-3.5" />
+          </button>
 
           {/* Delete Button */}
           <button

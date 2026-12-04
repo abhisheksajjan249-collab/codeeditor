@@ -39,6 +39,7 @@ import RibbonButton from "../controls/RibbonButton";
 import RibbonDivider from "../controls/RibbonDivider";
 
 import { useDocumentModel } from "../../../store/documentModel";
+import { useEditor } from "../../../context/EditorContext";
 import { useHeaderFooter } from "@/features/editor/modules/document/context/HeaderFooterContext";
 
 
@@ -51,7 +52,17 @@ export default function InsertTab() {
     removePage,
     updateSection,
   } = useDocumentModel();
-  const { enterHeaderFooterMode } = useHeaderFooter();
+  const {
+    isEditable,
+    setIsEditable,
+    pendingPermissionFile,
+    setPendingPermissionFile,
+  } = useEditor();
+  const {
+    isHeaderFooterActive,
+    exitHeaderFooterMode,
+    enterHeaderFooterMode,
+  } = useHeaderFooter();
 
   // Format modal dialog state
   const [formatModalOpen, setFormatModalOpen] = useState(false);
@@ -159,6 +170,17 @@ export default function InsertTab() {
   // ------------------------------------------------------------------------
   // Other Insert Handlers
   // ------------------------------------------------------------------------
+  const handleAddPage = () => {
+    if (pendingPermissionFile || !isEditable) {
+      setIsEditable(true);
+      setPendingPermissionFile(null);
+    }
+    if (isHeaderFooterActive) {
+      exitHeaderFooterMode();
+    }
+    addPage(activePage ?? undefined, undefined, { focus: true });
+  };
+
   const handleDeletePage = () => {
     if (!activePage || model.pages.length <= 1) return;
 
@@ -180,7 +202,7 @@ export default function InsertTab() {
           ------------------------------------------------------------------ */}
       <RibbonButton
         icon={<FilePlus className="h-4 w-4 text-purple-600 dark:text-purple-400" />}
-        onClick={() => addPage()}
+        onClick={handleAddPage}
       >
         Add Page
       </RibbonButton>

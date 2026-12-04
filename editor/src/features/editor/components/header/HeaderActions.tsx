@@ -60,7 +60,7 @@ import {
 import { Input } from "@/shared/components/ui/input";
 import { Label } from "@/shared/components/ui/label";
 
-import { useDocumentModel, type DocumentModel } from "../../store/documentModel";
+import { useDocumentModel, MAX_DOCUMENTS, type DocumentModel } from "../../store/documentModel";
 import { useEditor } from "../../context/EditorContext";
 
 export default function HeaderActions() {
@@ -103,6 +103,14 @@ export default function HeaderActions() {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const uploadSequenceRef = useRef(0);
+  const confirmingUploadRef = useRef(false);
+  const existingDocCountRef = useRef(0);
+
+  const uniqueDocIds = new Set(savedDocuments.map((d) => d.id));
+  if (model?.id) {
+    uniqueDocIds.add(model.id);
+  }
+  existingDocCountRef.current = uniqueDocIds.size;
 
   const handleUploadClick = () => {
     if (fileInputRef.current) {
@@ -181,6 +189,19 @@ export default function HeaderActions() {
       const docTitle =
         title || file.name.replace(/\.[^/.]+$/, "");
 
+      if (existingDocCountRef.current >= MAX_DOCUMENTS) {
+        confirmingUploadRef.current = false;
+        setPendingUpload({
+          title: docTitle,
+          pagesToImport,
+          fileName: file.name,
+          pageLayout,
+          pageLayouts,
+        });
+        setShowLimitAlert(true);
+        return;
+      }
+
       executeUpload(
         docTitle,
         pagesToImport,
@@ -205,19 +226,22 @@ export default function HeaderActions() {
   };
 
   const handleConfirmUpload = () => {
-    setShowLimitAlert(false);
-    if (!pendingUpload) return;
+    if (confirmingUploadRef.current || !pendingUpload) return;
+    confirmingUploadRef.current = true;
     const { title, pagesToImport, pageLayout, pageLayouts } = pendingUpload;
+    setShowLimitAlert(false);
     setPendingUpload(null);
     try {
       executeUpload(title, pagesToImport, pageLayout, pageLayouts);
     } catch (err) {
+      confirmingUploadRef.current = false;
       console.error("Error saving imported document:", err);
       setUploadError(err instanceof Error ? err.message : "The document could not be saved.");
     }
   };
 
   const handleCancelUpload = () => {
+    confirmingUploadRef.current = false;
     setShowLimitAlert(false);
     setPendingUpload(null);
   };
@@ -745,7 +769,7 @@ export default function HeaderActions() {
                 <AlertCircle className="h-5 w-5" />
               </div>
               <div>
-                <h3 id="upload-error-dialog-title" className="text-sm font-bold text-foreground dark:text-white">
+                <h3 id="upload-limit-dialog-title" className="text-sm font-bold text-foreground dark:text-white">
                   Document Limit Reached
                 </h3>
                 <p className="text-xs text-muted-foreground">
@@ -755,8 +779,7 @@ export default function HeaderActions() {
             </div>
 
             <div className="mb-4 rounded-xl border border-gray-200 bg-gray-50 p-3.5 text-xs leading-relaxed text-black dark:border-gray-700 dark:bg-gray-800 dark:text-white">
-              <p>You have reached the maximum limit of 10 documents. To insert a new document, the oldest document will be removed. If you want to keep any existing document, please save it in the File Manager before continuing.
-              </p>
+              <p>You have reached the maximum limit of 10 documents to insert a new document the oldest document will be removed if you want to keep any existing document please save it in the file manager before continuing</p>
             </div>
 
             <div className="flex justify-end gap-2">

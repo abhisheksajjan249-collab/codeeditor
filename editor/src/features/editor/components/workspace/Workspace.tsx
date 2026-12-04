@@ -630,7 +630,13 @@ function isCursorAtStart(container: HTMLElement): boolean {
 
   let node: Node | null = range.startContainer;
   while (node && node !== container) {
-    if (node.previousSibling) return false;
+    let prev = node.previousSibling;
+    while (prev) {
+      if (prev.nodeType !== Node.TEXT_NODE || (prev.textContent && prev.textContent.trim() !== "")) {
+        return false;
+      }
+      prev = prev.previousSibling;
+    }
     node = node.parentNode;
   }
   return true;
@@ -1033,7 +1039,12 @@ function DocumentPage({
     ? pageHeight
     : Math.max(100, pageHeight - headerHeight - footerHeight);
 
-  const { model: docModel, updateSection: docUpdateSection } = useDocumentModel();
+  const {
+    model: docModel,
+    updateSection: docUpdateSection,
+    pendingFocusPageId,
+    clearPendingFocusPageId,
+  } = useDocumentModel();
   const {
     isHeaderFooterActive,
     activeHFType,
@@ -1379,6 +1390,63 @@ function DocumentPage({
     }
   }, [active, pageId, editable]);
 
+  // Focus, place caret at beginning, and scroll when a page is explicitly added via Insert -> Add Page
+  useEffect(() => {
+    if (pendingFocusPageId !== pageId) return;
+    if (!editable || isHeaderFooterActive) return;
+
+    const el = localEditorRef.current;
+    if (!el || !el.isContentEditable) return;
+
+    onSetActiveTable(null);
+
+    if (editorRef) {
+      (editorRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+    }
+
+    if (!el.firstElementChild) {
+      el.innerHTML = "<p><br></p>";
+      lastHtmlRef.current = el.innerHTML;
+    }
+
+    const sectionEl = pageSectionRef.current;
+    (sectionEl || el).scrollIntoView({ behavior: "smooth", block: "center" });
+
+    el.focus({ preventScroll: true });
+
+    try {
+      const sel = window.getSelection();
+      if (sel) {
+        const range = document.createRange();
+        let target: Node = el.firstElementChild || el.firstChild || el;
+        while (target.firstChild && target.nodeType !== Node.TEXT_NODE) {
+          target = target.firstChild;
+        }
+        if (target.nodeType === Node.TEXT_NODE) {
+          range.setStart(target, 0);
+          range.collapse(true);
+        } else {
+          range.selectNodeContents(target);
+          range.collapse(true);
+        }
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+    } catch {
+      // ignore
+    }
+
+    clearPendingFocusPageId();
+  }, [
+    pendingFocusPageId,
+    pageId,
+    editable,
+    isHeaderFooterActive,
+    editorRef,
+    onSetActiveTable,
+    clearPendingFocusPageId,
+  ]);
+
   // ------------------------------------------------------------------------
   // True Content-Overflow Pagination Engine
   // Checks if the actual content inside this page exceeds its usable writing area.
@@ -1604,20 +1672,8 @@ function DocumentPage({
       }
     } else if (element.scrollHeight > contentHeight + 4 || element.offsetHeight > contentHeight + 4) {
       checkAndPaginateOverflow();
-    } else {
-      // Underflow check: if this page has plenty of room and next page is completely empty, remove next page
-      const currentIdx = allPages.findIndex((p) => p.id === pageId);
-      const nextPage = allPages[currentIdx + 1];
-      if (nextPage && !element.querySelector(".page-break, [data-page-break='true']")) {
-        const nextHtml = pageHtmlMap[nextPage.id] || "";
-        const tempDiv = document.createElement("div");
-        tempDiv.innerHTML = nextHtml;
-        if (tempDiv.textContent?.trim() === "" && !tempDiv.querySelector("table, img, video, iframe")) {
-          onRemovePage(nextPage.id);
-        }
-      }
     }
-  }, [html, checkAndPaginateOverflow, allPages, onRemovePage, pageHtmlMap, pageId, contentHeight]);
+  }, [html, checkAndPaginateOverflow, contentHeight]);
 
   // ------------------------------------------------------------------------
   // KeyDown: Enter, Ctrl+Enter, and Backspace Handlers
@@ -2776,6 +2832,7 @@ function DocumentPage({
           style={{
             position: "relative",
             isolation: "isolate",
+            zIndex: isHeaderFooterActive ? 0 : 12,
             minHeight: `${contentHeight}px`,
             height: isEditingChartOnThisPage ? "auto" : "auto",
             maxHeight: isEditingChartOnThisPage ? undefined : undefined,

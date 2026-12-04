@@ -178,8 +178,14 @@ export interface HistoryEntry {
    Helpers
 ============================================================ */
 
+let uidSeq = 0;
+
 const uid = () =>
-  Date.now().toString(36) + "_" + Math.random().toString(36).substring(2, 8);
+  Date.now().toString(36) +
+  "_" +
+  (++uidSeq).toString(36) +
+  "_" +
+  Math.random().toString(36).substring(2, 6);
 
 const STORAGE_KEY = "editor_document_v2";
 const SAVED_DOCS_KEY = "editor_saved_documents_v2";
@@ -629,8 +635,11 @@ interface DocumentContextType {
   ) => void;
   addPage: (
     afterPageId?: string,
-    initialHtml?: string
+    initialHtml?: string,
+    options?: { focus?: boolean }
   ) => string;
+  pendingFocusPageId: string | null;
+  clearPendingFocusPageId: () => void;
   removePage: (
     pageId: string
   ) => void;
@@ -711,6 +720,10 @@ export function DocumentModelProvider({
   const [activePage, setActivePage] = useState<string | null>(
     () => model.pages[0]?.id ?? null
   );
+  const [pendingFocusPageId, setPendingFocusPageId] = useState<string | null>(null);
+  const clearPendingFocusPageId = useCallback(() => {
+    setPendingFocusPageId(null);
+  }, []);
   const [history, setHistory] = useState<HistoryEntry[]>(getInitialHistory);
   const [savedDocuments, setSavedDocuments] = useState<DocumentModel[]>(getStoredSavedDocuments);
 
@@ -803,7 +816,7 @@ export function DocumentModelProvider({
   ============================================================ */
 
   const addPage = useCallback(
-    (afterPageId?: string, initialHtml?: string) => {
+    (afterPageId?: string, initialHtml?: string, options?: { focus?: boolean }) => {
       const newPageId = "page_" + uid();
 
       setModel((prev) => {
@@ -839,6 +852,9 @@ export function DocumentModelProvider({
       });
 
       setActivePage(newPageId);
+      if (options?.focus) {
+        setPendingFocusPageId(newPageId);
+      }
       return newPageId;
     },
     []
@@ -1935,6 +1951,8 @@ export function DocumentModelProvider({
         updateStyleOverride,
         revertStyleOverride,
         addPage,
+        pendingFocusPageId,
+        clearPendingFocusPageId,
         removePage,
         addSection,
         updateSection,
