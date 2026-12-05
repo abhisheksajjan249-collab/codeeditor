@@ -52,8 +52,12 @@ export const axiosInstance = axios.create({
 
   baseURL: (
     import.meta.env?.VITE_API_URL ||
+<<<<<<< HEAD
     env.apiUrl ||
     "https://coeditorai.onrender.com"
+=======
+    env.apiUrl
+>>>>>>> e25f60d086a4dac87afa6454fa7e269bfcc999a5
   ).replace(/\/+$/, ""),
 
   timeout: 15000,

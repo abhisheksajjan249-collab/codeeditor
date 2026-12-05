@@ -12,7 +12,15 @@ import { env } from '@/app/config/env';
 import { getAuthHeaders } from '@/shared/api/axios';
 import type { DocumentDTO, CreateDocumentPayload, UpdateDocumentPayload } from '../types';
 
+<<<<<<< HEAD
 const API_BASE_URL = `${env.apiUrl}/api/v1/documents`;
+=======
+const API_ORIGIN = (
+  import.meta.env?.VITE_API_URL ||
+  'https://coeditorai.onrender.com'
+).replace(/\/+$/, '');
+const API_BASE_URL = `${API_ORIGIN}/api/v1/documents`;
+>>>>>>> e25f60d086a4dac87afa6454fa7e269bfcc999a5
 
 export const documentApi = {
   async fetchDocuments(): Promise<DocumentDTO[]> {
