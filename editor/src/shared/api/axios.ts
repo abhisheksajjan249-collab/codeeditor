@@ -50,7 +50,10 @@ export const axiosInstance = axios.create({
  // becomes: http://localhost:8000/api/users
 
 
-  baseURL: env.apiUrl || "http://localhost:8088",
+  baseURL: (
+    import.meta.env?.VITE_API_URL ||
+    env.apiUrl
+  ).replace(/\/+$/, ""),
 
   timeout: 15000,
 

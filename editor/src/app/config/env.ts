@@ -3,9 +3,10 @@
 export const env = {
   // Backend API base URL.
   // Set VITE_API_URL in .env when backend is connected.
-  apiUrl:
+  apiUrl: (
     import.meta.env?.VITE_API_URL ||
-    "http://localhost:8088",
+    "https://coeditorai.onrender.com"
+  ).replace(/\/+$/, ""),
 
   // Google Fonts API key.
   googleFontsApiKey:

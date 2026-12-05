@@ -10,7 +10,11 @@
 
 import type { LinkDTO, CreateLinkPayload, UpdateLinkPayload } from '../types';
 
-const API_BASE_URL = '/api/v1/links';
+const API_ORIGIN = (
+  import.meta.env?.VITE_API_URL ||
+  'https://coeditorai.onrender.com'
+).replace(/\/+$/, '');
+const API_BASE_URL = `${API_ORIGIN}/api/v1/links`;
 
 export const linksApi = {
   async fetchLinks(documentId?: string): Promise<LinkDTO[]> {

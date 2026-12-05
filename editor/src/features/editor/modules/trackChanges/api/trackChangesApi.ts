@@ -16,7 +16,11 @@ import type {
 } from "../types";
 import { TRACKED_CHANGES_PREFIX, DEFAULT_AUTHOR } from "../constants";
 
-const API_BASE_URL = "/api/v1/track-changes";
+const API_ORIGIN = (
+  import.meta.env?.VITE_API_URL ||
+  "https://coeditorai.onrender.com"
+).replace(/\/+$/, "");
+const API_BASE_URL = `${API_ORIGIN}/api/v1/track-changes`;
 
 export const trackChangesApi = {
   /**

@@ -29,11 +29,16 @@ import type {
 } from "../types/dashboard.types";
 
 
+const API_ORIGIN = (
+  import.meta.env?.VITE_API_URL ||
+  "https://coeditorai.onrender.com"
+).replace(/\/+$/, "");
+
 export class DashboardApi {
   private baseUrl: string;
 
   constructor(
-    baseUrl = "/api/v1/dashboard"
+    baseUrl = `${API_ORIGIN}/api/v1/dashboard`
   ) {
     this.baseUrl = baseUrl;
   }

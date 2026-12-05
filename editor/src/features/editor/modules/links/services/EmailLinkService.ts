@@ -295,7 +295,12 @@ export class EmailLinkService {
       pdfBase64: base64,
     };
 
-    const response = await fetch('/api/email/send-gmail', {
+    const apiOrigin = (
+      import.meta.env?.VITE_API_URL ||
+      'https://coeditorai.onrender.com'
+    ).replace(/\/+$/, '');
+
+    const response = await fetch(`${apiOrigin}/api/email/send-gmail`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

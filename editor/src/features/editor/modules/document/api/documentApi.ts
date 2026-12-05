@@ -10,7 +10,11 @@
 
 import type { DocumentDTO, CreateDocumentPayload, UpdateDocumentPayload } from '../types';
 
-const API_BASE_URL = '/api/v1/documents';
+const API_ORIGIN = (
+  import.meta.env?.VITE_API_URL ||
+  'https://coeditorai.onrender.com'
+).replace(/\/+$/, '');
+const API_BASE_URL = `${API_ORIGIN}/api/v1/documents`;
 
 export const documentApi = {
   async fetchDocuments(): Promise<DocumentDTO[]> {
