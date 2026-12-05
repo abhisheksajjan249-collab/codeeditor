@@ -24,6 +24,8 @@ This file is the **API communication layer**. It does not contain dashboard UI, 
 
 
 
+import { env } from "@/app/config/env";
+import { getAuthHeaders } from "@/shared/api/axios";
 import type {
   RawApiDashboardData,
 } from "../types/dashboard.types";
@@ -33,7 +35,7 @@ export class DashboardApi {
   private baseUrl: string;
 
   constructor(
-    baseUrl = "/api/v1/dashboard"
+    baseUrl = `${env.apiUrl}/api/v1/dashboard`
   ) {
     this.baseUrl = baseUrl;
   }
@@ -46,9 +48,9 @@ export class DashboardApi {
 
     const response = await fetch(url, {
       method: "GET",
-      headers: {
+      headers: getAuthHeaders({
         "Content-Type": "application/json",
-      },
+      }),
     });
 
 

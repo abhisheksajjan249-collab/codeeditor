@@ -8,14 +8,18 @@
  * --------------------------------------------------------
  */
 
+import { env } from '@/app/config/env';
+import { getAuthHeaders } from '@/shared/api/axios';
 import type { DocumentDTO, CreateDocumentPayload, UpdateDocumentPayload } from '../types';
 
-const API_BASE_URL = '/api/v1/documents';
+const API_BASE_URL = `${env.apiUrl}/api/v1/documents`;
 
 export const documentApi = {
   async fetchDocuments(): Promise<DocumentDTO[]> {
     try {
-      const response = await fetch(API_BASE_URL);
+      const response = await fetch(API_BASE_URL, {
+        headers: getAuthHeaders(),
+      });
       if (!response.ok) return [];
       return await response.json();
     } catch {
@@ -25,7 +29,9 @@ export const documentApi = {
 
   async fetchDocumentById(id: string): Promise<DocumentDTO | null> {
     try {
-      const response = await fetch(`${API_BASE_URL}/${id}`);
+      const response = await fetch(`${API_BASE_URL}/${id}`, {
+        headers: getAuthHeaders(),
+      });
       if (!response.ok) return null;
       return await response.json();
     } catch {
@@ -37,7 +43,7 @@ export const documentApi = {
     try {
       const response = await fetch(API_BASE_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(payload),
       });
       if (!response.ok) throw new Error(`Failed to create document`);
@@ -62,7 +68,7 @@ export const documentApi = {
     try {
       const response = await fetch(`${API_BASE_URL}/${id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(payload),
       });
       if (!response.ok) throw new Error(`Failed to update document`);
@@ -85,7 +91,10 @@ export const documentApi = {
 
   async deleteDocument(id: string): Promise<void> {
     try {
-      await fetch(`${API_BASE_URL}/${id}`, { method: 'DELETE' });
+      await fetch(`${API_BASE_URL}/${id}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+      });
     } catch {
       // noop
     }

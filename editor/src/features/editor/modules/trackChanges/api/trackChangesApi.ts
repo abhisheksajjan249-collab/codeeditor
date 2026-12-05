@@ -8,6 +8,8 @@
  * --------------------------------------------------------
  */
 
+import { env } from "@/app/config/env";
+import { getAuthHeaders } from "@/shared/api/axios";
 import type {
   TrackedChange,
   TrackedChangeDTO,
@@ -16,7 +18,7 @@ import type {
 } from "../types";
 import { TRACKED_CHANGES_PREFIX, DEFAULT_AUTHOR } from "../constants";
 
-const API_BASE_URL = "/api/v1/track-changes";
+const API_BASE_URL = `${env.apiUrl}/api/v1/track-changes`;
 
 export const trackChangesApi = {
   /**
@@ -24,7 +26,9 @@ export const trackChangesApi = {
    */
   async fetchTrackedChanges(docId: string): Promise<TrackedChangeDTO[]> {
     try {
-      const response = await fetch(`${API_BASE_URL}?docId=${encodeURIComponent(docId)}`);
+      const response = await fetch(`${API_BASE_URL}?docId=${encodeURIComponent(docId)}`, {
+        headers: getAuthHeaders(),
+      });
       if (!response.ok) throw new Error("API request failed");
       return await response.json();
     } catch {
@@ -74,7 +78,7 @@ export const trackChangesApi = {
     try {
       const response = await fetch(API_BASE_URL, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ ...payload, docId }),
       });
       if (!response.ok) throw new Error("Remote save failed");
@@ -95,7 +99,7 @@ export const trackChangesApi = {
     try {
       const response = await fetch(`${API_BASE_URL}/${changeId}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ ...payload, docId }),
       });
       if (!response.ok) throw new Error("Remote update failed");
@@ -110,7 +114,10 @@ export const trackChangesApi = {
    */
   async deleteTrackedChange(changeId: string): Promise<void> {
     try {
-      await fetch(`${API_BASE_URL}/${changeId}`, { method: "DELETE" });
+      await fetch(`${API_BASE_URL}/${changeId}`, {
+        method: "DELETE",
+        headers: getAuthHeaders(),
+      });
     } catch {
       // noop
     }

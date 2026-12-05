@@ -50,7 +50,11 @@ export const axiosInstance = axios.create({
  // becomes: http://localhost:8000/api/users
 
 
-  baseURL: env.apiUrl || "http://localhost:8088",
+  baseURL: (
+    import.meta.env?.VITE_API_URL ||
+    env.apiUrl ||
+    "https://coeditorai.onrender.com"
+  ).replace(/\/+$/, ""),
 
   timeout: 15000,
 
@@ -70,3 +74,19 @@ axiosInstance.interceptors.request.use(
   },
   (error) => Promise.reject(error)
 );
+
+/**
+ * Builds headers for direct fetch() API requests, attaching JWT Bearer auth
+ * when a token is stored in localStorage.
+ */
+export function getAuthHeaders(
+  extraHeaders: Record<string, string> = {}
+): Record<string, string> {
+  const headers: Record<string, string> = { ...extraHeaders };
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  if (token && !headers.Authorization) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}

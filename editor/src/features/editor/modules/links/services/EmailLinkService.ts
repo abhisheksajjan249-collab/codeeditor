@@ -9,6 +9,8 @@
  * --------------------------------------------------------
  */
 
+import { env } from '@/app/config/env';
+import { getAuthHeaders } from '@/shared/api/axios';
 import type { EmailLinkData } from '../types';
 import { buildMailtoUri } from '../utils/emailParser';
 import { createHyperlinkHtml } from '../utils/parseHyperlink';
@@ -295,9 +297,9 @@ export class EmailLinkService {
       pdfBase64: base64,
     };
 
-    const response = await fetch('/api/email/send-gmail', {
+    const response = await fetch(`${env.apiUrl}/api/email/send-gmail`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload),
     });
 

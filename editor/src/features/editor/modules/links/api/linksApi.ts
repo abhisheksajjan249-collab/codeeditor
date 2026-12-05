@@ -8,15 +8,19 @@
  * --------------------------------------------------------
  */
 
+import { env } from '@/app/config/env';
+import { getAuthHeaders } from '@/shared/api/axios';
 import type { LinkDTO, CreateLinkPayload, UpdateLinkPayload } from '../types';
 
-const API_BASE_URL = '/api/v1/links';
+const API_BASE_URL = `${env.apiUrl}/api/v1/links`;
 
 export const linksApi = {
   async fetchLinks(documentId?: string): Promise<LinkDTO[]> {
     try {
       const url = documentId ? `${API_BASE_URL}?documentId=${encodeURIComponent(documentId)}` : API_BASE_URL;
-      const response = await fetch(url);
+      const response = await fetch(url, {
+        headers: getAuthHeaders(),
+      });
       if (!response.ok) return [];
       return await response.json();
     } catch {
@@ -28,7 +32,7 @@ export const linksApi = {
     try {
       const response = await fetch(API_BASE_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(payload),
       });
       if (!response.ok) throw new Error('Failed to create link');
@@ -52,7 +56,7 @@ export const linksApi = {
     try {
       const response = await fetch(`${API_BASE_URL}/${id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(payload),
       });
       if (!response.ok) throw new Error('Failed to update link');
@@ -74,7 +78,10 @@ export const linksApi = {
 
   async deleteLink(id: string): Promise<void> {
     try {
-      await fetch(`${API_BASE_URL}/${id}`, { method: 'DELETE' });
+      await fetch(`${API_BASE_URL}/${id}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+      });
     } catch {
       // noop
     }

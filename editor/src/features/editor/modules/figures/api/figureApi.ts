@@ -8,14 +8,18 @@
  * --------------------------------------------------------
  */
 
+import { env } from '@/app/config/env';
+import { getAuthHeaders } from '@/shared/api/axios';
 import type { FigureDTO, CreateFigurePayload, UpdateFigurePayload } from '../types';
 
-const API_BASE_URL = '/api/v1/figures';
+const API_BASE_URL = `${env.apiUrl}/api/v1/figures`;
 
 export const figureApi = {
   async fetchFigures(): Promise<FigureDTO[]> {
     try {
-      const response = await fetch(API_BASE_URL);
+      const response = await fetch(API_BASE_URL, {
+        headers: getAuthHeaders(),
+      });
       if (!response.ok) return [];
       return await response.json();
     } catch {
@@ -25,7 +29,9 @@ export const figureApi = {
 
   async fetchFigureById(id: string): Promise<FigureDTO | null> {
     try {
-      const response = await fetch(`${API_BASE_URL}/${id}`);
+      const response = await fetch(`${API_BASE_URL}/${id}`, {
+        headers: getAuthHeaders(),
+      });
       if (!response.ok) return null;
       return await response.json();
     } catch {
@@ -37,7 +43,7 @@ export const figureApi = {
     try {
       const response = await fetch(API_BASE_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(payload),
       });
       if (!response.ok) throw new Error('Failed to create figure');
@@ -71,7 +77,7 @@ export const figureApi = {
     try {
       const response = await fetch(`${API_BASE_URL}/${id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(payload),
       });
       if (!response.ok) throw new Error('Failed to update figure');
@@ -103,7 +109,10 @@ export const figureApi = {
 
   async deleteFigure(id: string): Promise<void> {
     try {
-      await fetch(`${API_BASE_URL}/${id}`, { method: 'DELETE' });
+      await fetch(`${API_BASE_URL}/${id}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+      });
     } catch {
       // noop
     }
