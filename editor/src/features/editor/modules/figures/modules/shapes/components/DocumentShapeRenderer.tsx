@@ -4,6 +4,7 @@ import ShapeIcon from "./ShapeIcon";
 import type { CanvasShape } from "../types/shape";
 import {
   FIGURE_REPOSITIONED_EVENT,
+  FIGURE_RESIZED_EVENT,
   autoScrollWorkspaceDuringDrag,
   beginCrossPageFigureDrag,
   clampFigureDimensions,
@@ -243,11 +244,29 @@ export default function DocumentShapeRenderer({
         setY(detail.y);
       }
     };
+    const handleResized = (ev: Event) => {
+      const detail = (ev as CustomEvent<{
+        figureEl?: HTMLElement;
+        width?: number;
+        height?: number;
+      }>).detail;
+      if (!detail || detail.figureEl !== figureEl) return;
+      if (typeof detail.width === "number") {
+        stateRef.current.width = detail.width;
+        setWidth(detail.width);
+      }
+      if (typeof detail.height === "number") {
+        stateRef.current.height = detail.height;
+        setHeight(detail.height);
+      }
+    };
     window.addEventListener("editor:reflow", handleReflow);
     window.addEventListener(FIGURE_REPOSITIONED_EVENT, handleRepositioned);
+    window.addEventListener(FIGURE_RESIZED_EVENT, handleResized);
     return () => {
       window.removeEventListener("editor:reflow", handleReflow);
       window.removeEventListener(FIGURE_REPOSITIONED_EVENT, handleRepositioned);
+      window.removeEventListener(FIGURE_RESIZED_EVENT, handleResized);
     };
   }, [figureEl]);
 

@@ -92,7 +92,7 @@ export const useUsersStore = create<UsersState>()((set) => ({
   },
 
   // Create user through backend
-  addUser: async (userData) => {
+  addUser: async (userData) => { 0
     set({ error: null })
 
     try {

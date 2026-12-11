@@ -46,8 +46,11 @@ import EditorStatusBar from "../components/statusbar/EditorStatusBar";
 
 
 import { useEditor } from "../hooks/useEditor";
+import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 
 export default function EditorLayout() {
+  useKeyboardShortcuts();
+
   const {
     leftPanelOpen,
     leftPanelWidth,
@@ -104,7 +107,7 @@ export default function EditorLayout() {
   }, []);
 
   return (
-    <div className="h-full w-full min-h-0 flex flex-col overflow-hidden">
+    <div data-editor-layout="true" className="h-full w-full min-h-0 flex flex-col overflow-hidden">
       {/* HEADER */}
       <header className="shrink-0">
         <EditorHeader />

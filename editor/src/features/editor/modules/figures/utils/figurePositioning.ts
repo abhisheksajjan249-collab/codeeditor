@@ -352,6 +352,7 @@ export function triggerWorkspaceReflow(pageEl?: HTMLElement | null): void {
 
 export const FIGURE_MOVE_PAGE_EVENT = "editor:move-figure-to-page";
 export const FIGURE_REPOSITIONED_EVENT = "editor:figure-repositioned";
+export const FIGURE_RESIZED_EVENT = "editor:figure-resized";
 
 export type CrossPageDragTarget =
   | {

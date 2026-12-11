@@ -28,7 +28,7 @@ EditorHeader
 No direct API/backend communication. 
 It is a UI layout component that composes reusable header components.
 */
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 
 import {
   Save,
@@ -90,6 +90,25 @@ export default function HeaderActions() {
 
   const [saveAsName, setSaveAsName] =
     useState(model.title);
+
+  useEffect(() => {
+    const onSaved = () => {
+      setSavedFlash(true);
+      window.setTimeout(() => {
+        setSavedFlash(false);
+      }, 1500);
+    };
+    const onOpenSaveAs = () => {
+      setSaveAsName(model.title);
+      setSaveAsOpen(true);
+    };
+    window.addEventListener("editor:saved", onSaved);
+    window.addEventListener("editor:open-save-as", onOpenSaveAs);
+    return () => {
+      window.removeEventListener("editor:saved", onSaved);
+      window.removeEventListener("editor:open-save-as", onOpenSaveAs);
+    };
+  }, [model.title]);
 
   // Document Limit Alert for Upload (Max 10 Documents)
   const [showLimitAlert, setShowLimitAlert] = useState(false);

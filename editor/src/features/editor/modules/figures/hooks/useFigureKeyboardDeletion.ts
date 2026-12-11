@@ -14,18 +14,14 @@ import {
   FIGURE_FOCUS_EVENT,
   FIGURE_SELECTOR,
   clearAllFigureSelections,
-  deleteFigureElements,
   ensureFigureFocusable,
   findFigureElement,
-  getFiguresInSelectionRange,
-  getSelectedFigureElements,
   isFigureSelected,
   isImportedPdfImage,
   isInsideEditableDocumentPage,
   isInsideEditorUi,
   isSpecializedFigure,
   isTextEditingElement,
-  rangeHasTextOutsideFigures,
   selectFigureElement,
 } from "../utils/figureSelection";
 
@@ -153,99 +149,12 @@ export function useFigureKeyboardDeletion({ enabled }: UseFigureKeyboardDeletion
       }
     };
 
-    const handleKeyDownCapture = (e: KeyboardEvent) => {
-      const activeEl = document.activeElement;
-
-      // Escape clears figure selection when no dialog/text editor is active
-      if (e.key === "Escape") {
-        if (document.querySelector('[role="dialog"], [aria-modal="true"]')) {
-          return;
-        }
-        if (isTextEditingElement(e.target) || isTextEditingElement(activeEl)) {
-          return;
-        }
-        const selected = getSelectedFigureElements();
-        if (selected.length > 0) {
-          const parentPage = selected[0].closest<HTMLElement>('[data-editor-page][contenteditable="true"]');
-          clearAllFigureSelections();
-          if (parentPage && activeEl instanceof Element && activeEl.closest(FIGURE_SELECTOR)) {
-            try {
-              parentPage.focus({ preventScroll: true });
-            } catch {
-              // ignore
-            }
-          }
-        }
-        return;
-      }
-
-      // Clear post-insert figure selection if user starts typing or moves caret in text
-      if (
-        activeEl instanceof HTMLElement &&
-        activeEl.matches('[data-editor-page][contenteditable="true"]') &&
-        !isTextEditingElement(e.target)
-      ) {
-        const isTyping = !e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1;
-        const isCaretMove =
-          !e.shiftKey &&
-          (e.key === "ArrowLeft" ||
-            e.key === "ArrowRight" ||
-            e.key === "ArrowUp" ||
-            e.key === "ArrowDown" ||
-            e.key === "Enter");
-        if ((isTyping || isCaretMove) && getSelectedFigureElements().length > 0) {
-          clearAllFigureSelections();
-        }
-      }
-
-      // Only handle plain Backspace or Delete keys
-      if (e.key !== "Backspace" && e.key !== "Delete") {
-        return;
-      }
-      if (e.ctrlKey || e.metaKey || e.altKey) {
-        return;
-      }
-      if (document.querySelector('[role="dialog"], [aria-modal="true"]')) {
-        return;
-      }
-      if (isTextEditingElement(e.target) || isTextEditingElement(activeEl)) {
-        return;
-      }
-
-      const explicitlySelected = getSelectedFigureElements();
-      let rangeSelected: HTMLElement[] = [];
-
-      const sel = window.getSelection();
-      if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
-        const range = sel.getRangeAt(0);
-        const figuresInRange = getFiguresInSelectionRange(range);
-        if (figuresInRange.length > 0 && !rangeHasTextOutsideFigures(range)) {
-          rangeSelected = figuresInRange;
-        }
-      }
-
-      const toDelete = Array.from(new Set([...explicitlySelected, ...rangeSelected]));
-      if (toDelete.length === 0) {
-        // No figure object is selected -> preserve normal text-editing behavior
-        return;
-      }
-
-      e.preventDefault();
-      e.stopPropagation();
-
-      deleteFigureElements(toDelete, {
-        direction: e.key === "Backspace" ? "backward" : "forward",
-      });
-    };
-
     window.addEventListener("pointerdown", handlePointerDownCapture, true);
     document.addEventListener("focusin", handleFocusIn);
-    window.addEventListener("keydown", handleKeyDownCapture, true);
 
     return () => {
       window.removeEventListener("pointerdown", handlePointerDownCapture, true);
       document.removeEventListener("focusin", handleFocusIn);
-      window.removeEventListener("keydown", handleKeyDownCapture, true);
     };
   }, [enabled]);
 }

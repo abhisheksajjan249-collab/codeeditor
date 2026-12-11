@@ -665,7 +665,7 @@ export default function HomeTab() {
               </button>
 
               <button
-                type="button"
+                type="button" 
                 onMouseDown={preventFocusLoss}
                 onClick={() => {
                   setIsUndoDropdownOpen(false);

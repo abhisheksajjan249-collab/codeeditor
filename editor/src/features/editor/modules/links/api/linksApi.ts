@@ -12,15 +12,12 @@ import { env } from '@/app/config/env';
 import { getAuthHeaders } from '@/shared/api/axios';
 import type { LinkDTO, CreateLinkPayload, UpdateLinkPayload } from '../types';
 
-<<<<<<< HEAD
-const API_BASE_URL = `${env.apiUrl}/api/v1/links`;
-=======
 const API_ORIGIN = (
   import.meta.env?.VITE_API_URL ||
+  env.apiUrl ||
   'https://coeditorai.onrender.com'
 ).replace(/\/+$/, '');
 const API_BASE_URL = `${API_ORIGIN}/api/v1/links`;
->>>>>>> e25f60d086a4dac87afa6454fa7e269bfcc999a5
 
 export const linksApi = {
   async fetchLinks(documentId?: string): Promise<LinkDTO[]> {

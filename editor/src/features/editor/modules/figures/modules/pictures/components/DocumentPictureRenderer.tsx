@@ -11,6 +11,7 @@ import {
 } from "../constants";
 import {
   FIGURE_REPOSITIONED_EVENT,
+  FIGURE_RESIZED_EVENT,
   autoScrollWorkspaceDuringDrag,
   beginCrossPageFigureDrag,
   clampFigureDimensions,
@@ -193,11 +194,29 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
         stateRef.current.alignment = detail.alignment;
       }
     };
+    const handleResized = (ev: Event) => {
+      const detail = (ev as CustomEvent<{
+        figureEl?: HTMLElement;
+        width?: number;
+        height?: number;
+      }>).detail;
+      if (!detail || detail.figureEl !== figureEl) return;
+      if (typeof detail.width === "number") {
+        setWidth(detail.width);
+        stateRef.current.width = detail.width;
+      }
+      if (typeof detail.height === "number") {
+        setHeight(detail.height);
+        stateRef.current.height = detail.height;
+      }
+    };
     window.addEventListener("editor:reflow", handleReflow);
     window.addEventListener(FIGURE_REPOSITIONED_EVENT, handleRepositioned);
+    window.addEventListener(FIGURE_RESIZED_EVENT, handleResized);
     return () => {
       window.removeEventListener("editor:reflow", handleReflow);
       window.removeEventListener(FIGURE_REPOSITIONED_EVENT, handleRepositioned);
+      window.removeEventListener(FIGURE_RESIZED_EVENT, handleResized);
     };
   }, [figureEl]);
 

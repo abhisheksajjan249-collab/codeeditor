@@ -229,6 +229,61 @@ export default function DocumentPage() {
   const [isFindReplaceDialogOpen, setIsFindReplaceDialogOpen] = useState(false);
   const matchIndexRef = useRef<number>(0);
   const lastSearchRef = useRef<string>("");
+  const findModalInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const openFindReplace = (tab: "find" | "replace") => {
+      setOpenSections({
+        breaks: false,
+        navigation: true,
+        utilities: false,
+      });
+      setNavTab(tab);
+      setSearchStatus("");
+      setIsFindReplaceDialogOpen(true);
+      requestAnimationFrame(() => {
+        findModalInputRef.current?.focus();
+        findModalInputRef.current?.select();
+      });
+    };
+
+    const win = window as Window & { __pfPendingFindReplaceTab?: "find" | "replace" | null };
+    if (win.__pfPendingFindReplaceTab) {
+      const pending = win.__pfPendingFindReplaceTab;
+      win.__pfPendingFindReplaceTab = null;
+      openFindReplace(pending);
+    }
+
+    const handleOpenFindReplace = (ev: Event) => {
+      const tab = (ev as CustomEvent<{ tab?: "find" | "replace" }>).detail?.tab;
+      if (tab === "find" || tab === "replace") {
+        win.__pfPendingFindReplaceTab = null;
+        openFindReplace(tab);
+      }
+    };
+
+    window.addEventListener("editor:open-find-replace", handleOpenFindReplace);
+    return () => {
+      window.removeEventListener("editor:open-find-replace", handleOpenFindReplace);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isFindReplaceDialogOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        clearFindHighlights();
+        lastSearchRef.current = "";
+        matchIndexRef.current = 0;
+        setSearchStatus("");
+        setIsFindReplaceDialogOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [isFindReplaceDialogOpen]);
 
   const clearFindHighlights = () => {
     const oldMarks = document.querySelectorAll<HTMLElement>('mark[data-find-highlight="true"]');
@@ -1118,7 +1173,12 @@ export default function DocumentPage() {
 
       {/* Floating Microsoft Word-Style Find & Replace Dialog */}
       {isFindReplaceDialogOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 backdrop-blur-3xs">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Find and Replace"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 backdrop-blur-3xs"
+        >
           <div className="w-125 rounded-lg border border-border bg-card shadow-2xl dark:border-secondary-foreground dark:bg-[#111D29] overflow-hidden animate-in fade-in zoom-in-95 duration-100">
             {/* Window Title Bar */}
             <div className="flex items-center justify-between border-b border-secondary bg-muted px-3.5 py-1.5 dark:border-muted dark:bg-[#07131E]">
@@ -1175,6 +1235,7 @@ export default function DocumentPage() {
                   Find what:
                 </label>
                 <input
+                  ref={findModalInputRef}
                   type="text"
                   autoFocus
                   value={findText}

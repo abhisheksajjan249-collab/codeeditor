@@ -601,6 +601,7 @@ export interface EditorContextType {
   canRedo: boolean;
   recordSnapshot: (pageId: string, html: string, caretOffset?: number, customLabel?: string) => void;
   initHistory: (pageId: string, html: string) => void;
+  handleMultiPageShortcut: (e: KeyboardEvent) => boolean;
 }
 
 export const EditorContext =
@@ -3238,8 +3239,8 @@ export function EditorProvider({
     return actions;
   }, []);
 
-  useEffect(() => {
-    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+  const handleMultiPageShortcut = useCallback(
+    (e: KeyboardEvent): boolean => {
       const target = e.target as HTMLElement | null;
       const activeEl = document.activeElement as HTMLElement | null;
 
@@ -3251,20 +3252,25 @@ export function EditorProvider({
         isTextEditingElement(target) ||
         isTextEditingElement(activeEl)
       ) {
-        return;
+        return false;
       }
 
       const isInsideEditorPage = Boolean(
         target?.closest("[data-editor-page]") ||
-        target?.closest("[contenteditable='true']") ||
-        activeEl?.closest("[data-editor-page]") ||
-        activeEl?.closest("[contenteditable='true']") ||
-        document.querySelector("[data-editor-page]")
+          target?.closest("[contenteditable='true']") ||
+          activeEl?.closest("[data-editor-page]") ||
+          activeEl?.closest("[contenteditable='true']") ||
+          document.querySelector("[data-editor-page]")
       );
 
-      const isCtrlA = (e.ctrlKey || e.metaKey) && (e.code === "KeyA" || e.key === "a" || e.key === "A");
-      const isCtrlX = (e.ctrlKey || e.metaKey) && (e.code === "KeyX" || e.key === "x" || e.key === "X");
-      const isBackspaceOrDelete = e.key === "Backspace" || e.key === "Delete" || e.code === "Backspace" || e.code === "Delete";
+      const isPrimaryMod = (e.ctrlKey || e.metaKey) && !e.altKey;
+      const isCtrlA = isPrimaryMod && !e.shiftKey && (e.code === "KeyA" || e.key === "a" || e.key === "A");
+      const isCtrlX = isPrimaryMod && !e.shiftKey && (e.code === "KeyX" || e.key === "x" || e.key === "X");
+      const isBackspaceOrDelete =
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        (e.key === "Backspace" || e.key === "Delete" || e.code === "Backspace" || e.code === "Delete");
       const isPrintableChar = !e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1;
 
       // Unique writing page elements query (excluding header and footer)
@@ -3284,21 +3290,26 @@ export function EditorProvider({
 
         // If focus is currently inside a header or footer box, preserve isolated native selection inside header/footer
         const activeNode = sel?.anchorNode;
-        const activeNodeEl = activeNode?.nodeType === Node.ELEMENT_NODE
-          ? (activeNode as HTMLElement)
-          : activeNode?.parentElement;
-        if (activeNodeEl?.closest("[data-hf-container]") || activeNodeEl?.hasAttribute("data-hf-type")) {
-          return;
+        const activeNodeEl =
+          activeNode?.nodeType === Node.ELEMENT_NODE
+            ? (activeNode as HTMLElement)
+            : activeNode?.parentElement;
+        if (
+          activeNodeEl?.closest("[data-hf-container]") ||
+          activeNodeEl?.hasAttribute("data-hf-type") ||
+          activeEl?.closest("[data-hf-container]")
+        ) {
+          return false;
         }
 
         if (pageElements.length > 0) {
-
           // Table double Ctrl+A check: if inside cell and not yet selected cell, select cell first
           if (sel && sel.rangeCount > 0) {
             const range = sel.getRangeAt(0);
-            const anchor = range.startContainer.nodeType === Node.ELEMENT_NODE
-              ? (range.startContainer as HTMLElement)
-              : range.startContainer.parentElement;
+            const anchor =
+              range.startContainer.nodeType === Node.ELEMENT_NODE
+                ? (range.startContainer as HTMLElement)
+                : range.startContainer.parentElement;
             const cell = anchor?.closest("td, th");
             if (cell && !isAllPagesSelectedRef.current) {
               const cellText = (cell.textContent || "").trim();
@@ -3311,7 +3322,7 @@ export function EditorProvider({
                 cellRange.selectNodeContents(cell);
                 sel.removeAllRanges();
                 sel.addRange(cellRange);
-                return;
+                return true;
               }
             }
           }
@@ -3331,7 +3342,7 @@ export function EditorProvider({
 
           const lastOffset =
             lastNode.nodeType === Node.TEXT_NODE
-              ? (lastNode.textContent?.length || 0)
+              ? lastNode.textContent?.length || 0
               : lastNode.childNodes.length;
 
           range.setStart(firstNode, 0);
@@ -3342,7 +3353,7 @@ export function EditorProvider({
             sel.addRange(range);
           }
           isAllPagesSelectedRef.current = true;
-          return;
+          return true;
         }
       }
 
@@ -3357,12 +3368,14 @@ export function EditorProvider({
 
       if (sel && sel.rangeCount > 0 && pageElements.length > 0) {
         currentRange = sel.getRangeAt(0);
-        const startAnc = currentRange.startContainer.nodeType === Node.ELEMENT_NODE
-          ? (currentRange.startContainer as HTMLElement)
-          : currentRange.startContainer.parentElement;
-        const endAnc = currentRange.endContainer.nodeType === Node.ELEMENT_NODE
-          ? (currentRange.endContainer as HTMLElement)
-          : currentRange.endContainer.parentElement;
+        const startAnc =
+          currentRange.startContainer.nodeType === Node.ELEMENT_NODE
+            ? (currentRange.startContainer as HTMLElement)
+            : currentRange.startContainer.parentElement;
+        const endAnc =
+          currentRange.endContainer.nodeType === Node.ELEMENT_NODE
+            ? (currentRange.endContainer as HTMLElement)
+            : currentRange.endContainer.parentElement;
 
         startPageEl = startAnc?.closest<HTMLElement>("[contenteditable='true'][data-page-id]") || null;
         endPageEl = endAnc?.closest<HTMLElement>("[contenteditable='true'][data-page-id]") || null;
@@ -3418,7 +3431,7 @@ export function EditorProvider({
             selectedText = pageElements.map((el) => el.innerText || el.textContent || "").join("\n");
           }
           if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(selectedText).catch(() => { });
+            navigator.clipboard.writeText(selectedText).catch(() => {});
           }
         }
 
@@ -3453,7 +3466,12 @@ export function EditorProvider({
             pageId: firstPageId,
             html: newHtml,
             caretOffset: insertedText ? insertedText.length : 0,
-            label: actionType === "cut" ? "Cut All Pages" : actionType === "type" ? `Type "${insertedText}"` : "Delete All Pages",
+            label:
+              actionType === "cut"
+                ? "Cut All Pages"
+                : actionType === "type"
+                  ? `Type "${insertedText}"`
+                  : "Delete All Pages",
             actionType: "document-clear",
             documentData: {
               pagesBefore: allPages,
@@ -3481,7 +3499,7 @@ export function EditorProvider({
             }
             isUndoingRedoingRef.current = false;
           }, 100);
-          return;
+          return true;
         } else {
           // PARTIAL MULTI-PAGE DELETE (e.g. Page 2 to Page 5)
           let startPrefixHtml = "";
@@ -3540,7 +3558,12 @@ export function EditorProvider({
             pageId: startPageId,
             html: mergedHtml,
             caretOffset: insertedText.length,
-            label: actionType === "cut" ? "Cut Multi-Page Selection" : actionType === "type" ? "Type over Multi-Page Selection" : "Delete Multi-Page Selection",
+            label:
+              actionType === "cut"
+                ? "Cut Multi-Page Selection"
+                : actionType === "type"
+                  ? "Type over Multi-Page Selection"
+                  : "Delete Multi-Page Selection",
             actionType: "document-clear",
             documentData: {
               pagesBefore: allPages,
@@ -3565,7 +3588,7 @@ export function EditorProvider({
             focusPageInDom(startPageId, "start");
             isUndoingRedoingRef.current = false;
           }, 100);
-          return;
+          return true;
         }
       }
 
@@ -3575,34 +3598,19 @@ export function EditorProvider({
         e.key === "ArrowRight" ||
         e.key === "ArrowUp" ||
         e.key === "ArrowDown" ||
+        e.key === "Home" ||
+        e.key === "End" ||
+        e.key === "PageUp" ||
+        e.key === "PageDown" ||
         e.key === "Escape"
       ) {
         isAllPagesSelectedRef.current = false;
       }
 
-      // 3. Undo: Ctrl+Z or Cmd+Z (without Shift)
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === "z" || e.key === "Z" || e.code === "KeyZ")) {
-        e.preventDefault();
-        e.stopPropagation();
-        undo();
-        return;
-      }
-
-      // 4. Redo: Ctrl+Y / Cmd+Y or Ctrl+Shift+Z / Cmd+Shift+Z
-      if (
-        ((e.ctrlKey || e.metaKey) && (e.key === "y" || e.key === "Y" || e.code === "KeyY")) ||
-        ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "z" || e.key === "Z" || e.code === "KeyZ"))
-      ) {
-        e.preventDefault();
-        e.stopPropagation();
-        redo();
-        return;
-      }
-    };
-
-    window.addEventListener("keydown", handleGlobalKeyDown, true);
-    return () => window.removeEventListener("keydown", handleGlobalKeyDown, true);
-  }, [undo, redo, docModel]);
+      return false;
+    },
+    [docModel, focusPageInDom, setCaretCharacterOffsetWithin]
+  );
 
   const canUndo = historyIndexRef.current > 0;
   const canRedo = historyIndexRef.current < historyStackRef.current.length - 1;
@@ -3674,9 +3682,30 @@ export function EditorProvider({
           node = node.parentNode;
         }
 
+        if (!currentList && subRange.startContainer instanceof Element) {
+          const innerUl = subRange.startContainer.querySelector("ul");
+          if (innerUl) {
+            currentList = innerUl;
+            const targetLi = innerUl.querySelector("li") || innerUl;
+            try {
+              const liRange = document.createRange();
+              liRange.selectNodeContents(targetLi);
+              selection.removeAllRanges();
+              selection.addRange(liRange);
+            } catch {
+              // ignore
+            }
+          }
+        }
+
         if (effectiveType === "none") {
           if (currentList) {
             document.execCommand("insertUnorderedList");
+            const postSel = window.getSelection();
+            if (postSel && postSel.rangeCount > 0) {
+              const updatedSaved = saveSelectionData(startPageEl, endPageEl, postSel.getRangeAt(0));
+              if (updatedSaved) savedSelectionRef.current = updatedSaved;
+            }
           }
           pEl.dispatchEvent(new Event("input", { bubbles: true }));
           return;
@@ -3688,6 +3717,8 @@ export function EditorProvider({
           const newSelection = window.getSelection();
           if (newSelection && newSelection.rangeCount > 0) {
             const newRange = newSelection.getRangeAt(0);
+            const updatedSaved = saveSelectionData(startPageEl, endPageEl, newRange);
+            if (updatedSaved) savedSelectionRef.current = updatedSaved;
             let newNode: Node | null = newRange.startContainer;
 
             while (newNode && newNode !== pEl) {
@@ -3941,6 +3972,7 @@ export function EditorProvider({
     canRedo,
     recordSnapshot,
     initHistory,
+    handleMultiPageShortcut,
   };
 
   return (

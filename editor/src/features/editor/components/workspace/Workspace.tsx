@@ -67,18 +67,7 @@ export default function Workspace() {
 
   const {
     isHeaderFooterActive,
-    exitHeaderFooterMode,
   } = useHeaderFooter();
-
-  useEffect(() => {
-    const handleGlobalEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isHeaderFooterActive) {
-        exitHeaderFooterMode();
-      }
-    };
-    window.addEventListener("keydown", handleGlobalEscape);
-    return () => window.removeEventListener("keydown", handleGlobalEscape);
-  }, [isHeaderFooterActive, exitHeaderFooterMode]);
 
   const {
     zoom,
@@ -773,6 +762,10 @@ function splitLongParagraphAtOverflow(
 // --------------------------------------------------------------------------
 function focusTableCell(cell: HTMLElement) {
   try {
+    const editableHost = cell.closest<HTMLElement>('[contenteditable="true"]');
+    if (editableHost && document.activeElement !== editableHost) {
+      editableHost.focus({ preventScroll: true });
+    }
     const sel = window.getSelection();
     if (!sel) return;
     const range = document.createRange();
@@ -781,7 +774,6 @@ function focusTableCell(cell: HTMLElement) {
     range.collapse(false);
     sel.removeAllRanges();
     sel.addRange(range);
-    cell.focus();
   } catch {
     // ignore
   }
@@ -1156,7 +1148,7 @@ function DocumentPage({
     isSpreadsheetOpen && activeChartId && html.includes(activeChartId)
   );
 
-  const { undo, redo, recordSnapshot, initHistory, insertPageBreak, insertLineBreak, insertColumnBreak, applyFormatCommand, applyLineSpacing } = useEditor();
+  const { recordSnapshot, initHistory, insertPageBreak, insertLineBreak, insertColumnBreak } = useEditor();
   const {
     showMarkup,
     handleBeforeInput,
@@ -1356,10 +1348,8 @@ function DocumentPage({
   );
 
   const handleHFKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      exitHeaderFooterMode();
-    } else if ((e.ctrlKey || e.metaKey) && (e.code === "KeyA" || e.key === "a" || e.key === "A")) {
+    // Isolate Ctrl+A / Cmd+A to the active header/footer editable area
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === "KeyA" || e.key === "a" || e.key === "A")) {
       e.preventDefault();
       e.stopPropagation();
       const range = document.createRange();
@@ -1369,28 +1359,8 @@ function DocumentPage({
         sel.removeAllRanges();
         sel.addRange(range);
       }
-    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
-      if (e.key === "b" || e.key === "B") {
-        e.preventDefault();
-        applyFormatCommand("bold");
-      } else if (e.key === "i" || e.key === "I") {
-        e.preventDefault();
-        applyFormatCommand("italic");
-      } else if (e.key === "u" || e.key === "U") {
-        e.preventDefault();
-        applyFormatCommand("underline");
-      } else if (e.key === "z" || e.key === "Z") {
-        e.preventDefault();
-        undo();
-      } else if (e.key === "y" || e.key === "Y") {
-        e.preventDefault();
-        redo();
-      }
-    } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "z" || e.key === "Z")) {
-      e.preventDefault();
-      redo();
     }
-  }, [exitHeaderFooterMode, applyFormatCommand, undo, redo]);
+  }, []);
 
   /*
    * Keep dynamic page number fields inside document content synchronized
@@ -1914,93 +1884,6 @@ function DocumentPage({
         handleInput();
         return;
       }
-    }
-
-    // ------------------------------------------------------------------
-    // Text Formatting Shortcuts: Ctrl+B (Bold), Ctrl+I (Italic), Ctrl+U (Underline)
-    // ------------------------------------------------------------------
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
-      if (e.key === "b" || e.key === "B") {
-        e.preventDefault();
-        applyFormatCommand("bold");
-        return;
-      }
-      if (e.key === "i" || e.key === "I") {
-        e.preventDefault();
-        applyFormatCommand("italic");
-        return;
-      }
-      if (e.key === "u" || e.key === "U") {
-        e.preventDefault();
-        applyFormatCommand("underline");
-        return;
-      }
-    }
-
-    // ------------------------------------------------------------------
-    // Undo / Redo: Move down or up single letter
-    // ------------------------------------------------------------------
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === "z" || e.key === "Z")) {
-      e.preventDefault();
-      undo();
-      return;
-    }
-
-    if (
-      ((e.ctrlKey || e.metaKey) && (e.key === "y" || e.key === "Y")) ||
-      ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "z" || e.key === "Z"))
-    ) {
-      e.preventDefault();
-      redo();
-      return;
-    }
-
-    // ------------------------------------------------------------------
-    // Select the complete document body, including content on other pages.
-    // Exclude header and footer text unless focused inside header/footer.
-    // ------------------------------------------------------------------
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === "a" || e.key === "A")) {
-      const activeEl = document.activeElement as HTMLElement | null;
-      const sel = window.getSelection();
-      const activeNode = sel?.anchorNode;
-      const activeNodeEl = activeNode?.nodeType === Node.ELEMENT_NODE
-        ? (activeNode as HTMLElement)
-        : activeNode?.parentElement;
-
-      // If user is currently editing inside a header or footer box, preserve isolated native selection inside header/footer
-      if (activeNodeEl?.closest("[data-hf-container]") || activeNodeEl?.hasAttribute("data-hf-type") || activeEl?.closest("[data-hf-container]")) {
-        return;
-      }
-
-      e.preventDefault();
-      e.stopPropagation();
-
-      const pageEditors = Array.from(
-        document.querySelectorAll<HTMLElement>("[data-editor-page][contenteditable='true']")
-      ).filter((pageEditor) => !pageEditor.hasAttribute("data-hf-type") && !pageEditor.closest("[data-hf-container]"));
-
-      if (sel && pageEditors.length > 0) {
-        const range = document.createRange();
-        const firstEl = pageEditors[0];
-        const lastEl = pageEditors[pageEditors.length - 1];
-
-        let firstNode: Node = firstEl.firstChild || firstEl;
-        while (firstNode.firstChild) firstNode = firstNode.firstChild;
-
-        let lastNode: Node = lastEl.lastChild || lastEl;
-        while (lastNode.lastChild) lastNode = lastNode.lastChild;
-
-        const lastOffset =
-          lastNode.nodeType === Node.TEXT_NODE
-            ? (lastNode.textContent?.length || 0)
-            : lastNode.childNodes.length;
-
-        range.setStart(firstNode, 0);
-        range.setEnd(lastNode, lastOffset);
-        sel.removeAllRanges();
-        sel.addRange(range);
-      }
-      return;
     }
 
     // ------------------------------------------------------------------

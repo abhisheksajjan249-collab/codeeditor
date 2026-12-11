@@ -40,11 +40,7 @@ export class DashboardApi {
   private baseUrl: string;
 
   constructor(
-<<<<<<< HEAD
-    baseUrl = `${env.apiUrl}/api/v1/dashboard`
-=======
     baseUrl = `${API_ORIGIN}/api/v1/dashboard`
->>>>>>> e25f60d086a4dac87afa6454fa7e269bfcc999a5
   ) {
     this.baseUrl = baseUrl;
   }

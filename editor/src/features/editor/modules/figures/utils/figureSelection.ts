@@ -256,8 +256,10 @@ export function isTextEditingElement(target: EventTarget | Node | null): boolean
   }
 
   if (el instanceof HTMLElement && el.isContentEditable) {
-    // Contenteditable inside a figure (e.g. figcaption) is text editing
-    if (el.closest(FIGURE_SELECTOR)) return true;
+    // Contenteditable inside a figure (e.g. figcaption, shape text) is text editing,
+    // whereas the outer figure container itself may inherit contentEditable from its page.
+    const closestFigure = el.closest(FIGURE_SELECTOR);
+    if (closestFigure && el !== closestFigure) return true;
     // Contenteditable outside document pages (e.g. another editor widget)
     if (!el.closest(EDITABLE_PAGE_SELECTOR)) return true;
   }

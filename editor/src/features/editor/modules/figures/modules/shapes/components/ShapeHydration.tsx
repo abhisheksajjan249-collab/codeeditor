@@ -38,6 +38,7 @@ export const ShapeHydration: React.FC = () => {
       const shapeType = figEl.getAttribute("data-shape-type") || "rectangle";
 
       if (shapeId && mountEl) {
+        figEl.setAttribute("contenteditable", "false");
         ensureFigureFocusable(figEl);
         const shapeSelectedAttr = figEl.getAttribute("data-shape-selected");
         const isSel = shapeSelectedAttr !== "false";
