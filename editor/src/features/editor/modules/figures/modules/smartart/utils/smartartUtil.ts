@@ -1,5 +1,10 @@
 import type { SmartArtCategory, SmartArtModel } from '../types/smartart.types';
 import { SMARTART_LAYOUTS, SMARTART_COLOR_SCHEMES, ALL_SMARTART_LAYOUTS } from '../constants/smartart.constants';
+import {
+  buildImageWrapStyleString,
+  normalizeImageWrapMode,
+  type ImageWrapAlignment,
+} from '@/features/editor/modules/figures/utils/imageWrap';
 
 /**
  * Returns the default figure caption for a SmartArt based on its layout name
@@ -75,7 +80,9 @@ export function createDefaultSmartArtModel(
     direction: 'ltr',
     width: 600,
     height: 340,
+    wrapMode: 'topBottom',
     alignment: 'center',
+    position: { x: 0, y: 0 },
     caption: getDefaultSmartArtCaption(layout.id),
     createdAt: now,
     updatedAt: now,
@@ -90,10 +97,16 @@ export function createDefaultSmartArtModel(
  */
 export function generateSmartArtHTML(smartArt: SmartArtModel): string {
   const currentLayoutId = smartArt.layoutId || smartArt.layout;
+  const wrapMode = normalizeImageWrapMode(smartArt.wrapMode, 'topBottom');
+  const alignment: ImageWrapAlignment = smartArt.alignment || 'center';
+  const pos = smartArt.position || { x: 0, y: 0 };
   const normalizedSmartArt: SmartArtModel = {
     ...smartArt,
     layout: currentLayoutId,
     layoutId: currentLayoutId,
+    wrapMode,
+    alignment,
+    position: pos,
   };
   const effectiveCaption = getEffectiveSmartArtCaption(normalizedSmartArt);
   const smartArtWithCaption: SmartArtModel = {
@@ -101,15 +114,16 @@ export function generateSmartArtHTML(smartArt: SmartArtModel): string {
     caption: effectiveCaption,
   };
   const encodedConfig = encodeURIComponent(JSON.stringify(smartArtWithCaption));
-  const alignStyle =
-    smartArt.alignment === 'left'
-      ? 'margin-left: 0; margin-right: auto; text-align: left;'
-      : smartArt.alignment === 'right'
-      ? 'margin-left: auto; margin-right: 0; text-align: right;'
-      : 'margin-left: auto; margin-right: auto; text-align: center;';
+  const figureStyle = buildImageWrapStyleString({
+    wrapMode,
+    alignment,
+    width: smartArt.width,
+    x: pos.x,
+    y: pos.y,
+  });
 
   return `
-<figure id="${smartArt.id}" class="editor-figure editor-smartart-figure" data-smartart-figure="true" data-smartart-id="${smartArt.id}" data-smartart-category="${smartArt.category}" data-smartart-layout="${currentLayoutId}" data-smartart-config="${encodedConfig}" contenteditable="false" oncontextmenu="event.preventDefault();" style="${alignStyle} width: ${smartArt.width}px; max-width: 100%; box-sizing: border-box; position: relative; margin-top: 14px; margin-bottom: 14px; display: block; user-select: none;">
+<figure id="${smartArt.id}" class="editor-figure editor-smartart-figure" data-smartart-figure="true" data-smartart-id="${smartArt.id}" data-smartart-category="${smartArt.category}" data-smartart-layout="${currentLayoutId}" data-wrap-mode="${wrapMode}" data-wrap-align="${alignment}" data-smartart-config="${encodedConfig}" contenteditable="false" oncontextmenu="event.preventDefault();" style="${figureStyle}">
   <div class="editor-smartart-mount" data-smartart-mount-id="${smartArt.id}" style="width: 100%; position: relative;"></div>
   <figcaption data-smartart-caption="true" style="margin-top: 6px; font-size: 10.5pt; font-weight: 600; color: #475569; text-align: center; font-family: Calibri, 'Segoe UI', Arial, sans-serif; outline: none; border-bottom: 1px dashed transparent; cursor: pointer; min-height: 1.2em; user-select: text;">${effectiveCaption}</figcaption>
 </figure>

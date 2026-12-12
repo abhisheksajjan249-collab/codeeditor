@@ -256,7 +256,7 @@ export function getImageWrapStyleProperties(options: {
       top: `${y}px`,
       transform: "none",
       margin: "0",
-      zIndex: "-1",
+      zIndex: "0",
       shapeOutside: "none",
       shapeMargin: "0px",
     };

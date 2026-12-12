@@ -31,13 +31,23 @@ import {
   clampFigureDimensions,
   clampFigureOffset,
   endCrossPageFigureDrag,
+  getPageContentMetrics,
   getWorkspaceScale,
   getWorkspaceScrollTop,
+  reanchorFlowFigureAtClientY,
   requestMoveFigureToPage,
   resolveCrossPageDragTarget,
   triggerWorkspaceReflow,
   updateCrossPageDropPreview,
 } from '@/features/editor/modules/figures/utils/figurePositioning';
+import {
+  getElementPageRelativeCoords,
+  isAbsoluteLayerWrapMode,
+  isSideFloatWrapMode,
+  normalizeImageWrapMode,
+  type ImageWrapAlignment,
+  type ImageWrapMode,
+} from '@/features/editor/modules/figures/utils/imageWrap';
 import { useChartContext } from '@/features/editor/modules/figures/modules/chart/context';
 import { ChartSpreadsheetEditor } from './ChartSpreadsheetEditor';
 import { ChartContextMenu } from './ChartContextMenu';
@@ -154,23 +164,24 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
       const el = getFigureElement();
       if (!el || el.hasAttribute('data-dragging-figure')) return;
       const cur = stateRef.current;
-      const isAbsolute = chart.wrapMode !== 'inline' && chart.positionMode === 'fixPosition';
+      const effectiveWrap = normalizeImageWrapMode(chart.wrapMode, 'topBottom');
+      const isAbsolute =
+        isAbsoluteLayerWrapMode(effectiveWrap) ||
+        (effectiveWrap !== 'inline' && chart.positionMode === 'fixPosition');
       const clampedDims = clampFigureDimensions(el, cur.width, cur.height, {
         minWidth: 240,
         minHeight: 160,
       });
-      const clampedPos = clampFigureOffset(
-        el,
-        cur.x,
-        cur.y,
-        clampedDims.width,
-        clampedDims.height,
-        {
-          isAbsolute,
-          currentLeft: isAbsolute ? 0 : parseFloat(el.style.left) || 0,
-          currentTop: isAbsolute ? 0 : parseFloat(el.style.top) || 0,
-        }
-      );
+      const clampedPos = isAbsolute
+        ? clampFigureOffset(
+            el,
+            cur.x,
+            cur.y,
+            clampedDims.width,
+            clampedDims.height,
+            { isAbsolute: true }
+          )
+        : { x: 0, y: 0 };
 
       if (
         clampedDims.width !== cur.width ||
@@ -187,7 +198,13 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
 
     const handleRepositioned = (ev: Event) => {
       const el = getFigureElement();
-      const detail = (ev as CustomEvent<{ figureEl?: HTMLElement; x?: number; y?: number }>).detail;
+      const detail = (ev as CustomEvent<{
+        figureEl?: HTMLElement;
+        x?: number;
+        y?: number;
+        wrapMode?: ImageWrapMode;
+        alignment?: ImageWrapAlignment;
+      }>).detail;
       if (!el || !detail || detail.figureEl !== el) return;
       const nextX = typeof detail.x === 'number' ? detail.x : stateRef.current.x;
       const nextY = typeof detail.y === 'number' ? detail.y : stateRef.current.y;
@@ -198,6 +215,8 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
       onUpdateChart({
         ...chart,
         position: { x: nextX, y: nextY },
+        ...(detail.wrapMode ? { wrapMode: detail.wrapMode } : {}),
+        ...(detail.alignment ? { alignment: detail.alignment } : {}),
         updatedAt: new Date().toISOString(),
       });
     };
@@ -432,7 +451,10 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
       const deltaScreenY = rawDeltaY + (getWorkspaceScrollTop(el) - startScrollTop);
       const deltaX = Math.round(deltaScreenX / scale);
       const deltaY = Math.round(deltaScreenY / scale);
-      const isAbsolute = chart.wrapMode !== 'inline' && chart.positionMode === 'fixPosition';
+      const effectiveWrap = normalizeImageWrapMode(chart.wrapMode, 'topBottom');
+      const isAbsolute =
+        isAbsoluteLayerWrapMode(effectiveWrap) ||
+        (effectiveWrap !== 'inline' && chart.positionMode === 'fixPosition');
 
       if (el) {
         const clampedPos = clampFigureOffset(
@@ -494,6 +516,7 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
           '[data-editor-page][contenteditable="true"], [contenteditable="true"][data-page-id]:not([data-hf-type])'
         );
 
+        const effectiveWrap = normalizeImageWrapMode(chart.wrapMode, 'topBottom');
         if (dragTarget && dragTarget.kind !== 'same' && sourcePageEl) {
           requestMoveFigureToPage({
             figureEl: el,
@@ -501,29 +524,64 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
             target: dragTarget,
             width,
             height,
+            wrapMode: effectiveWrap,
+            alignment: chart.alignment || 'left',
           });
           return;
         }
 
-        const isAbsolute = chart.wrapMode !== 'inline' && chart.positionMode === 'fixPosition';
-        const samePagePos = clampFigureOffset(
-          el,
-          curX,
-          curY,
-          width,
-          height,
-          {
-            isAbsolute,
-            currentLeft: isAbsolute ? 0 : parseFloat(el.style.left) || 0,
-            currentTop: isAbsolute ? 0 : parseFloat(el.style.top) || 0,
+        const isAbsolute =
+          isAbsoluteLayerWrapMode(effectiveWrap) ||
+          (effectiveWrap !== 'inline' && chart.positionMode === 'fixPosition');
+        if (isAbsolute) {
+          const samePagePos = clampFigureOffset(
+            el,
+            curX,
+            curY,
+            width,
+            height,
+            { isAbsolute: true }
+          );
+          curX = samePagePos.x;
+          curY = samePagePos.y;
+          el.style.left = `${curX}px`;
+          el.style.top = `${curY}px`;
+          setX(curX);
+          setY(curY);
+          onUpdateChart({
+            ...chart,
+            position: { x: curX, y: curY },
+            updatedAt: new Date().toISOString(),
+          });
+        } else {
+          const figCenterX = el.getBoundingClientRect().left + el.getBoundingClientRect().width / 2;
+          let targetAlign = chart.alignment || 'center';
+          if (isSideFloatWrapMode(effectiveWrap)) {
+            const metrics = getPageContentMetrics(el);
+            if (metrics) {
+              const pageRect = metrics.pageEl.getBoundingClientRect();
+              const pageMid = pageRect.left + pageRect.width / 2;
+              targetAlign = figCenterX > pageMid ? 'right' : 'left';
+            }
           }
-        );
-        curX = samePagePos.x;
-        curY = samePagePos.y;
-        el.style.left = `${curX}px`;
-        el.style.top = `${curY}px`;
-        setX(curX);
-        setY(curY);
+          if (sourcePageEl) {
+            reanchorFlowFigureAtClientY(el, sourcePageEl, upEv.clientY);
+          }
+          curX = 0;
+          curY = 0;
+          el.style.left = '0px';
+          el.style.top = '0px';
+          setX(0);
+          setY(0);
+          onUpdateChart({
+            ...chart,
+            alignment: targetAlign,
+            position: { x: 0, y: 0 },
+            updatedAt: new Date().toISOString(),
+          });
+          triggerWorkspaceReflow(el);
+        }
+        return;
       }
 
       onUpdateChart({
@@ -612,14 +670,18 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
         newY = startYPos + (startHeight - clampedDims.height);
       }
 
-      const isAbsolute = chart.wrapMode !== 'inline' && chart.positionMode === 'fixPosition';
-      const clampedPos = el
-        ? clampFigureOffset(el, newX, newY, clampedDims.width, clampedDims.height, {
-            isAbsolute,
-            currentLeft: isAbsolute ? 0 : parseFloat(el.style.left) || 0,
-            currentTop: isAbsolute ? 0 : parseFloat(el.style.top) || 0,
-          })
-        : { x: newX, y: newY };
+      const effectiveWrap = normalizeImageWrapMode(chart.wrapMode, 'topBottom');
+      const isAbsolute =
+        isAbsoluteLayerWrapMode(effectiveWrap) ||
+        (effectiveWrap !== 'inline' && chart.positionMode === 'fixPosition');
+      const clampedPos =
+        el && isAbsolute
+          ? clampFigureOffset(el, newX, newY, clampedDims.width, clampedDims.height, {
+              isAbsolute: true,
+            })
+          : isAbsolute
+            ? { x: newX, y: newY }
+            : { x: 0, y: 0 };
 
       curW = clampedDims.width;
       curH = clampedDims.height;
@@ -1080,7 +1142,38 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
               chart={chart}
               isOpen={isLayoutOptionsOpen}
               onClose={() => setIsLayoutOptionsOpen(false)}
-              onUpdateChart={onUpdateChart}
+              onUpdateChart={(nextChart) => {
+                const el = getFigureElement();
+                const prevAbs =
+                  chart.wrapMode === 'behind' ||
+                  chart.wrapMode === 'inFront' ||
+                  (chart.wrapMode !== 'inline' && chart.positionMode === 'fixPosition');
+                const nextAbs =
+                  nextChart.wrapMode === 'behind' ||
+                  nextChart.wrapMode === 'inFront' ||
+                  (nextChart.wrapMode !== 'inline' && nextChart.positionMode === 'fixPosition');
+                let finalChart = nextChart;
+                if (!prevAbs && nextAbs && el) {
+                  const coords = getElementPageRelativeCoords(el);
+                  const clamped = clampFigureOffset(
+                    el,
+                    coords.x,
+                    coords.y,
+                    nextChart.width || width,
+                    nextChart.height || height,
+                    { isAbsolute: true }
+                  );
+                  finalChart = {
+                    ...nextChart,
+                    position: clamped,
+                  };
+                }
+                onUpdateChart(finalChart);
+                if (el) {
+                  applyChartFigureStyles(el, finalChart);
+                  triggerWorkspaceReflow(el);
+                }
+              }}
               onSeeMore={() => setIsSpreadsheetOpen(true)}
               anchorRef={layoutButtonRef}
             />

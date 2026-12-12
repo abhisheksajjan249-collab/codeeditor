@@ -262,9 +262,7 @@ export function unwrapNestedFiguresInPage(pageEl: HTMLElement): HTMLElement[] {
       return;
     }
 
-    // Inline and text-wrapped image figures belong inside their enclosing paragraph
-    // so users can place the cursor and type on the same line before/after/beside them.
-    const isImageFigure =
+    const isPictureFigure =
       fig.classList.contains("editor-picture-figure") ||
       fig.hasAttribute("data-picture-figure") ||
       (!fig.classList.contains("editor-chart-figure") &&
@@ -272,9 +270,17 @@ export function unwrapNestedFiguresInPage(pageEl: HTMLElement): HTMLElement[] {
         !fig.classList.contains("editor-icon-figure") &&
         !fig.classList.contains("editor-shape-figure") &&
         Boolean(fig.querySelector("img")));
-    const wrapMode = fig.getAttribute("data-wrap-mode") || fig.getAttribute("data-chart-wrap") || "";
+    const wrapAttr = fig.getAttribute("data-wrap-mode") || fig.getAttribute("data-chart-wrap") || "";
+    const wrapMode = wrapAttr ? normalizeImageWrapMode(wrapAttr) : null;
+    // Inline figures stay inside their paragraph block; side-floats/topBottom/layered
+    // figures unwrap to block level so surrounding paragraphs wrap and clear cleanly.
     const keepInsideBlock =
-      isImageFigure && wrapMode !== "topBottom";
+      (isPictureFigure &&
+        (!wrapMode ||
+          (wrapMode !== "topBottom" &&
+            !isSideFloatWrapMode(wrapMode) &&
+            !isAbsoluteLayerWrapMode(wrapMode)))) ||
+      (!isPictureFigure && wrapMode === "inline");
 
     let parent = fig.parentElement;
     while (parent && parent !== pageEl) {
@@ -345,8 +351,14 @@ export function unwrapNestedFiguresInPage(pageEl: HTMLElement): HTMLElement[] {
  * Triggers a workspace pagination reflow check so newly hydrated or resized
  * objects that overflow a page cleanly paginate onto the next page.
  */
-export function triggerWorkspaceReflow(pageEl?: HTMLElement | null): void {
-  const pageId = pageEl?.getAttribute("data-page-id") || undefined;
+export function triggerWorkspaceReflow(targetEl?: HTMLElement | null): void {
+  const pageEl = targetEl?.matches?.('[data-editor-page][contenteditable="true"], [contenteditable="true"][data-page-id]:not([data-hf-type])')
+    ? targetEl
+    : targetEl?.closest<HTMLElement>('[data-editor-page][contenteditable="true"], [contenteditable="true"][data-page-id]:not([data-hf-type])');
+  if (pageEl && pageEl.isConnected) {
+    unwrapNestedFiguresInPage(pageEl);
+  }
+  const pageId = pageEl?.getAttribute("data-page-id") || targetEl?.getAttribute("data-page-id") || undefined;
   window.dispatchEvent(new CustomEvent("editor:reflow", { detail: { pageId } }));
 }
 
@@ -689,12 +701,15 @@ export function requestMoveFigureToPage(detail: CrossPageFigureMoveRequest): voi
 
 function findNearestBlockInPage(
   pageEl: HTMLElement,
-  targetViewportY: number
+  targetViewportY: number,
+  excludeEl?: HTMLElement | null
 ): { block: HTMLElement; insertBefore: boolean } | null {
   const blocks = Array.from(pageEl.children).filter(
     (el): el is HTMLElement =>
       el instanceof HTMLElement &&
+      el !== excludeEl &&
       !el.hasAttribute("data-editor-ui") &&
+      !el.hasAttribute("data-dragging-figure") &&
       !el.classList.contains("page-break")
   );
   if (blocks.length === 0) return null;
@@ -715,6 +730,31 @@ function findNearestBlockInPage(
   }
 
   return { block: best, insertBefore };
+}
+
+/**
+ * Re-anchors a flow/floated figure in DOM order at the nearest block on the same page
+ * for a given viewport Y so surrounding text reflows cleanly without overlap.
+ */
+export function reanchorFlowFigureAtClientY(
+  figureEl: HTMLElement,
+  pageEl: HTMLElement,
+  targetViewportY: number
+): boolean {
+  const nearest = findNearestBlockInPage(pageEl, targetViewportY, figureEl);
+  if (!nearest) return false;
+
+  const refNode = nearest.insertBefore ? nearest.block : nearest.block.nextSibling;
+  if (refNode === figureEl || figureEl.nextSibling === refNode) {
+    return false;
+  }
+
+  const oldParent = figureEl.parentElement;
+  pageEl.insertBefore(figureEl, refNode);
+  if (oldParent && oldParent !== pageEl) {
+    cleanupSourcePageAfterFigureRemoval(pageEl, oldParent);
+  }
+  return true;
 }
 
 function cleanupSourcePageAfterFigureRemoval(
@@ -801,6 +841,7 @@ export function placeFigureInTargetPage(params: {
     figureEl.hasAttribute("data-picture-figure");
   const isIcon = figureEl.classList.contains("editor-icon-figure");
   const isShape = figureEl.classList.contains("editor-shape-figure");
+  const isSmartArt = figureEl.classList.contains("editor-smartart-figure");
   const isChart = figureEl.classList.contains("editor-chart-figure");
 
   const effectiveWrap: ImageWrapMode = normalizeImageWrapMode(
@@ -809,7 +850,7 @@ export function placeFigureInTargetPage(params: {
   );
 
   let nextAlignment: ImageWrapAlignment | undefined = params.alignment;
-  if (isPicture && isSideFloatWrapMode(effectiveWrap)) {
+  if (isSideFloatWrapMode(effectiveWrap)) {
     const figCenterX =
       rawVisualLeft + (figureEl.offsetWidth || width) / 2;
     const pageMid = (targetMetrics?.pageWidth ?? 816) / 2;
@@ -831,15 +872,16 @@ export function placeFigureInTargetPage(params: {
       ? targetChildren[0]
       : null;
 
-  const isAbsolutePic = isPicture && isAbsoluteLayerWrapMode(effectiveWrap);
+  const usesWrapAttrs = isPicture || isIcon || isShape || isSmartArt || figureEl.hasAttribute("data-wrap-mode");
+  const isAbsoluteFig = isAbsoluteLayerWrapMode(effectiveWrap);
 
-  if (isPicture && !isAbsolutePic && effectiveWrap !== "topBottom") {
-    // Inline / side-float picture belongs inside a paragraph block for text wrapping
+  if (isPicture && !isAbsoluteFig && effectiveWrap !== "topBottom" && !isSideFloatWrapMode(effectiveWrap)) {
+    // Inline picture belongs inside a paragraph block for inline text flow
     if (singleBlankPara) {
       singleBlankPara.innerHTML = "";
       singleBlankPara.appendChild(figureEl);
     } else {
-      const nearest = findNearestBlockInPage(targetPageEl, dropCenterY);
+      const nearest = findNearestBlockInPage(targetPageEl, dropCenterY, figureEl);
       if (nearest && /^(P|H[1-6]|BLOCKQUOTE|LI|DIV)$/i.test(nearest.block.tagName)) {
         if (nearest.insertBefore) {
           nearest.block.insertBefore(figureEl, nearest.block.firstChild);
@@ -857,8 +899,8 @@ export function placeFigureInTargetPage(params: {
       }
     }
   } else {
-    // Block-level or absolute figure (topBottom / behind / inFront / icon / shape / chart)
-    if (isAbsolutePic || isChart) {
+    // Block-level, side-float, or absolute figure (topBottom / square / tight / behind / inFront)
+    if (isAbsoluteFig) {
       targetPageEl.appendChild(figureEl);
     } else if (singleBlankPara) {
       targetPageEl.insertBefore(figureEl, singleBlankPara);
@@ -866,7 +908,7 @@ export function placeFigureInTargetPage(params: {
         singleBlankPara.remove();
       }
     } else {
-      const nearest = findNearestBlockInPage(targetPageEl, dropCenterY);
+      const nearest = findNearestBlockInPage(targetPageEl, dropCenterY, figureEl);
       if (nearest) {
         targetPageEl.insertBefore(
           figureEl,
@@ -884,13 +926,16 @@ export function placeFigureInTargetPage(params: {
   let nextX: number;
   let nextY: number;
 
-  if (isAbsolutePic) {
+  if (isAbsoluteFig) {
     const clamped = clampFigureOffset(figureEl, rawVisualLeft, rawVisualTop, width, height, {
       isAbsolute: true,
     });
     nextX = clamped.x;
     nextY = clamped.y;
-  } else if (usesTransform || isIcon || isShape) {
+  } else if (usesWrapAttrs && !usesTransform) {
+    nextX = 0;
+    nextY = 0;
+  } else if (usesTransform) {
     figureEl.style.transform = "translate(0px, 0px)";
     const anchor = getAnchorOffsetInPage(figureEl, targetPageEl, 0, 0);
     const clamped = clampFigureOffset(
@@ -940,21 +985,54 @@ export function placeFigureInTargetPage(params: {
       selected: true,
     });
   } else if (isIcon) {
-    updateFigureDOMConfigAttr(figureEl, "data-icon-config", {
+    applyImageWrapStylesToElement(figureEl, {
+      wrapMode: effectiveWrap,
+      alignment: nextAlignment || "left",
+      width,
       x: nextX,
       y: nextY,
     });
+    updateFigureDOMConfigAttr(figureEl, "data-icon-config", {
+      x: nextX,
+      y: nextY,
+      wrapMode: effectiveWrap,
+      ...(nextAlignment ? { alignment: nextAlignment } : {}),
+    });
   } else if (isShape) {
+    applyImageWrapStylesToElement(figureEl, {
+      wrapMode: effectiveWrap,
+      alignment: nextAlignment || "left",
+      width,
+      x: nextX,
+      y: nextY,
+    });
     updateFigureDOMConfigAttr(figureEl, "data-shape-config", {
       x: nextX,
       y: nextY,
+      wrapMode: effectiveWrap,
+      ...(nextAlignment ? { alignment: nextAlignment } : {}),
       selected: true,
+    });
+  } else if (isSmartArt) {
+    applyImageWrapStylesToElement(figureEl, {
+      wrapMode: effectiveWrap,
+      alignment: nextAlignment || "center",
+      width,
+      x: nextX,
+      y: nextY,
+    });
+    updateFigureDOMConfigAttr(figureEl, "data-smartart-config", {
+      wrapMode: effectiveWrap,
+      ...(nextAlignment ? { alignment: nextAlignment } : {}),
+      position: { x: nextX, y: nextY },
     });
   } else if (isChart) {
     figureEl.style.left = `${nextX}px`;
     figureEl.style.top = `${nextY}px`;
     figureEl.style.transform = "none";
     updateFigureDOMConfigAttr(figureEl, "data-chart-config", {
+      wrapMode: effectiveWrap,
+      ...(nextAlignment ? { alignment: nextAlignment } : {}),
       position: { x: nextX, y: nextY },
     });
   }

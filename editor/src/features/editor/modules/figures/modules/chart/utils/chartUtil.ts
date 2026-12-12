@@ -91,7 +91,7 @@ export function getWorkspaceScale(element: HTMLElement): number {
   return sharedGetWorkspaceScale(element);
 }
 
-export const MIN_WRAP_TEXT_WIDTH = 180;
+export const MIN_WRAP_TEXT_WIDTH = 120;
 
 export interface ChartWrapRegion {
   mode: 'square' | 'tight' | 'through';
@@ -162,7 +162,7 @@ export function calculateTightWrap(
   const marginGutter = 12;
   const occupiedWidth = width + marginGutter;
   const remainingTextWidth = Math.max(0, containerWidth - occupiedWidth);
-  const hasSufficientRoom = remainingTextWidth >= 160;
+  const hasSufficientRoom = remainingTextWidth >= MIN_WRAP_TEXT_WIDTH;
 
   let floatSide: 'left' | 'right' | 'none' = 'left';
   if (!hasSufficientRoom && positionMode === 'moveWithText') {
@@ -208,7 +208,7 @@ export function calculateThroughWrap(
   const marginGutter = 8;
   const occupiedWidth = width + marginGutter;
   const remainingTextWidth = Math.max(0, containerWidth - occupiedWidth);
-  const hasSufficientRoom = remainingTextWidth >= 150;
+  const hasSufficientRoom = remainingTextWidth >= MIN_WRAP_TEXT_WIDTH;
 
   let floatSide: 'left' | 'right' | 'none' = 'left';
   if (!hasSufficientRoom && positionMode === 'moveWithText') {
@@ -307,7 +307,15 @@ export function getChartFigureStyleProperties(chart: ChartModel, containerWidth:
     transformVal = 'none';
     zIndexVal = '10';
     heightVal = 'auto';
-    marginVal = positionMode === 'fixPosition' ? '0' : '16px auto';
+    if (positionMode === 'fixPosition') {
+      marginVal = '0';
+    } else if (alignment === 'left') {
+      marginVal = '16px auto 16px 0';
+    } else if (alignment === 'right') {
+      marginVal = '16px 0 16px auto';
+    } else {
+      marginVal = '16px auto';
+    }
   } else if (wrapMode === 'square') {
     const wrapCalc = calculateSquareWrap(chart, containerWidth);
     positionVal = positionMode === 'fixPosition' ? 'absolute' : 'relative';
@@ -351,25 +359,25 @@ export function getChartFigureStyleProperties(chart: ChartModel, containerWidth:
     display = 'block';
     floatVal = 'none';
     clearVal = 'none';
-    positionVal = positionMode === 'fixPosition' ? 'absolute' : 'relative';
+    positionVal = 'absolute';
     leftVal = `${posX}px`;
     topVal = `${posY}px`;
     transformVal = 'none';
     zIndexVal = '0';
     heightVal = 'auto';
-    marginVal = positionMode === 'fixPosition' ? '0' : '8px auto';
+    marginVal = '0';
     overflowVal = 'visible';
   } else if (wrapMode === 'inFront') {
     display = 'block';
     floatVal = 'none';
     clearVal = 'none';
-    positionVal = positionMode === 'fixPosition' ? 'absolute' : 'relative';
+    positionVal = 'absolute';
     leftVal = `${posX}px`;
     topVal = `${posY}px`;
     transformVal = 'none';
     zIndexVal = '25';
     heightVal = 'auto';
-    marginVal = positionMode === 'fixPosition' ? '0' : '8px auto';
+    marginVal = '0';
     overflowVal = 'visible';
   }
 
@@ -407,7 +415,10 @@ export function applyChartFigureStyles(figEl: HTMLElement, chart: ChartModel): v
   const width = clampedDims.width;
   const height = clampedDims.height;
   const wrapMode = chart.wrapMode || 'inline';
-  const isAbsolute = wrapMode !== 'inline' && chart.positionMode === 'fixPosition';
+  const isAbsolute =
+    wrapMode === 'behind' ||
+    wrapMode === 'inFront' ||
+    (wrapMode !== 'inline' && chart.positionMode === 'fixPosition');
   const currentLeft = parseFloat(figEl.style.left) || 0;
   const currentTop = parseFloat(figEl.style.top) || 0;
   const clampedPos = clampFigureOffset(
@@ -435,6 +446,8 @@ export function applyChartFigureStyles(figEl: HTMLElement, chart: ChartModel): v
   figEl.style.boxSizing = 'border-box';
   figEl.style.userSelect = 'none';
   figEl.setAttribute('data-chart-wrap', wrapMode);
+  figEl.setAttribute('data-wrap-mode', wrapMode);
+  figEl.setAttribute('data-wrap-align', chart.alignment || 'left');
 
   const styles = getChartFigureStyleProperties(normalizedChart, containerWidth);
   figEl.style.display = styles.display;

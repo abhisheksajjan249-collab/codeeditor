@@ -69,7 +69,7 @@ function FontColorIcon({ currentColor = "#000000" }: { currentColor?: string }) 
   );
 }
 
-function HighlightIcon({ currentHighlight = "#fef08a" }: { currentHighlight?: string }) {
+function HighlightIcon({ currentHighlight = "#FFFF00" }: { currentHighlight?: string }) {
   return (
     <div className="flex flex-col items-center justify-center">
       <Highlighter className="h-3.5 w-3.5" />
@@ -116,7 +116,7 @@ export default function HomeTab() {
   const [isHighlightOpen, setIsHighlightOpen] = useState(false);
 
   const [selectedFontColor, setSelectedFontColor] = useState("#000000");
-  const [selectedHighlightColor, setSelectedHighlightColor] = useState("#fef08a");
+  const [selectedHighlightColor, setSelectedHighlightColor] = useState("#FFFF00");
 
   const [activeFormats, setActiveFormats] = useState({
     bold: false,
@@ -320,6 +320,7 @@ export default function HomeTab() {
           }
           cursorEl = cursorEl || targetEl;
 
+
           if (!isEditingSizeRef.current) {
             setFontSize(getElementFontSizePt(cursorEl, pageEl));
           }
@@ -459,8 +460,9 @@ export default function HomeTab() {
   const validateFontSize = useCallback((val: string): boolean => {
     if (!val || !val.trim()) return false;
     const clean = val.replace(/pt$/i, "").trim();
+    if (!/^\d+(?:\.\d+)?$/.test(clean)) return false;
     const num = Number(clean);
-    return !isNaN(num) && isFinite(num) && num > 0 && num <= 500;
+    return Number.isFinite(num) && num >= 1 && num <= 500;
   }, []);
 
   const validateFontFamily = useCallback((val: string): boolean => {
@@ -490,8 +492,9 @@ export default function HomeTab() {
     (sizeVal: string) => {
       const clean = sizeVal.replace(/pt$/i, "").trim();
       if (!validateFontSize(clean)) return;
-      setFontSize(clean);
-      applyFontSize(clean);
+      const normalized = String(Number(clean));
+      setFontSize(normalized);
+      applyFontSize(normalized);
       restoreEditorSelection();
     },
     [applyFontSize, restoreEditorSelection, validateFontSize]
@@ -543,6 +546,7 @@ export default function HomeTab() {
         title="Font Size (Type or select)"
         ariaLabel="Font Size"
         inputMode="decimal"
+        numericOnly
         filterOptions={false}
         validate={validateFontSize}
         onFocusChange={(focused) => {
