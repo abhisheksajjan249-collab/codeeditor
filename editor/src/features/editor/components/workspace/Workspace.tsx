@@ -53,6 +53,7 @@ import { isAbsoluteLayerWrapMode, normalizeImageWrapMode } from "@/features/edit
 import { useTrackChanges } from "../../modules/trackChanges";
 import DocumentRuler from "./DocumentRuler";
 import { useSettings } from "../../modules/settings/hooks";
+import { resolveSectionLayout, EDITOR_TYPOGRAPHY } from "../../utils/documentLayoutConfig";
 
 export default function Workspace() {
   const {
@@ -303,12 +304,10 @@ export default function Workspace() {
     model.sections.find((s) => s.id === activePageObj?.sectionId) ??
     model.sections[0];
 
-  const isLandscape = activeSection?.orientation === "landscape";
-  const baseWidth = activeSection?.paperSize?.width ?? 816;
-  const baseHeight = activeSection?.paperSize?.height ?? 1056;
-  const activePageWidth = isLandscape ? baseHeight : baseWidth;
-  const activeMarginLeft = activeSection?.marginConfig?.left ?? 96;
-  const activeMarginRight = activeSection?.marginConfig?.right ?? 96;
+  const activeLayout = resolveSectionLayout(activeSection, 1);
+  const activePageWidth = activeLayout.pageWidthPx;
+  const activeMarginLeft = activeLayout.marginsPx.left;
+  const activeMarginRight = activeLayout.marginsPx.right;
 
   return (
     <main
@@ -398,21 +397,22 @@ export default function Workspace() {
             );
             const isFirstPageOfSection = sectionPages[0]?.id === page.id;
 
+            const sectionBorders = section?.pageBordersConfig ?? section?.pageBorders;
             let effectivePageBorders: PageBorderConfig | undefined = undefined;
             if (page.pageBorders !== undefined) {
               effectivePageBorders = page.pageBorders;
-            } else if (section?.pageBorders) {
-              const applyTo = section.pageBorders.applyTo;
+            } else if (sectionBorders) {
+              const applyTo = sectionBorders.applyTo;
               if (applyTo === "firstPage") {
                 if (isFirstPageOfSection) {
-                  effectivePageBorders = section.pageBorders;
+                  effectivePageBorders = sectionBorders;
                 }
               } else if (applyTo === "exceptFirstPage") {
                 if (!isFirstPageOfSection) {
-                  effectivePageBorders = section.pageBorders;
+                  effectivePageBorders = sectionBorders;
                 }
               } else {
-                effectivePageBorders = section.pageBorders;
+                effectivePageBorders = sectionBorders;
               }
             }
 
@@ -1238,43 +1238,34 @@ function DocumentPage({
   }, [pageId, initHistory]);
 
   const isImportedPdfPage = /<img\b[^>]*data-imported-pdf-page/i.test(html);
-  const isMirroredMarginPage = section?.marginPreset === "mirrored";
-  const isRightHandPage = pageNumber % 2 === 1;
-  const gutter = section?.gutter ?? 0;
-  const marginT = section?.marginConfig?.top ?? 96;
-  const marginB = section?.marginConfig?.bottom ?? 96;
-  const marginL = (section?.marginConfig?.left ?? 96) + (gutter && (!isMirroredMarginPage || isRightHandPage) ? gutter : 0);
-  const marginR = (section?.marginConfig?.right ?? 96) + (gutter && isMirroredMarginPage && !isRightHandPage ? gutter : 0);
-  const bodyPaddingTop = 0;
-  const bodyPaddingBottom = 0;
-
-  const isLandscape = section?.orientation === "landscape";
-  const baseWidth = section?.paperSize?.width ?? 816;
-  const baseHeight = section?.paperSize?.height ?? 1056;
   const isWeb = viewMode === "web";
   const isDraft = viewMode === "draft";
   const isRead = viewMode === "read";
 
-  const pageWidth = isLandscape ? baseHeight : baseWidth;
-  const pageHeight = isLandscape ? baseWidth : baseHeight;
+  const layout = resolveSectionLayout(section, pageNumber, { isDraft, isImportedPdfPage });
+  const isLandscape = layout.orientation === "landscape";
+  const marginT = layout.marginsPx.top;
+  const marginB = layout.marginsPx.bottom;
+  const marginL = layout.effectiveMarginsPx.left;
+  const marginR = layout.effectiveMarginsPx.right;
+  const bodyPaddingTop = 0;
+  const bodyPaddingBottom = 0;
+
+  const pageWidth = layout.pageWidthPx;
+  const pageHeight = layout.pageHeightPx;
   const scaledPageWidth = Math.round((pageWidth * zoom) / 100);
   const scaledPageHeight = Math.round((pageHeight * zoom) / 100);
 
-  const headerHeight = isImportedPdfPage || isDraft ? 0 : marginT;
-  const headerPaddingTop = isDraft
-    ? 0
-    : Math.max(4, (section?.headerTopDistance ?? 48) - 16);
-  const headerPaddingBottom = isDraft ? 0 : 8;
+  const headerHeight = layout.headerHeightPx;
+  const headerPaddingTop = layout.headerPaddingTopPx;
+  const headerPaddingBottom = layout.headerPaddingBottomPx;
 
-  const footerHeight = isImportedPdfPage || isDraft ? 0 : marginB;
-  const footerPaddingTop = isDraft ? 0 : 8;
-  const footerPaddingBottom = isDraft
-    ? 0
-    : Math.max(4, (section?.footerBottomDistance ?? 48) - 16);
+  const footerHeight = layout.footerHeightPx;
+  const footerPaddingTop = layout.footerPaddingTopPx;
+  const footerPaddingBottom = layout.footerPaddingBottomPx;
 
-  const contentHeight = isImportedPdfPage
-    ? pageHeight
-    : Math.max(100, pageHeight - headerHeight - footerHeight);
+  const contentHeight = layout.contentHeightPx;
+  const effectiveColumns = layout.columns;
 
   const {
     model: docModel,
@@ -1719,7 +1710,7 @@ function DocumentPage({
         return;
       }
 
-      const columnCount = section?.columns?.count ?? 1;
+      const columnCount = effectiveColumns.count ?? 1;
       const isMultiColumn = columnCount > 1;
 
       for (let i = 0; i < children.length; i++) {
@@ -1731,7 +1722,7 @@ function DocumentPage({
             childRect.left >= containerRect.right - marginR * scale;
 
           const approxColWidth =
-            (containerRect.width - (marginL + marginR) * scale - (columnCount - 1) * (section?.columns?.gap ?? 32) * scale) /
+            (containerRect.width - (marginL + marginR) * scale - (columnCount - 1) * (effectiveColumns.gap ?? 32) * scale) /
             columnCount;
           const lastColLeftThreshold = containerRect.right - marginR * scale - approxColWidth - 15;
           const isInLastColumn = childRect.left >= lastColLeftThreshold;
@@ -1772,6 +1763,11 @@ function DocumentPage({
             splitIdx = splitIdx + 1;
           }
         }
+      }
+
+      // Enforce Word-style keepWithNext after split attempts so headings never strand alone at page bottom
+      if (splitIdx > 1 && children[splitIdx - 1]?.matches("h1, h2, h3, h4, h5, h6")) {
+        splitIdx = splitIdx - 1;
       }
     }
 
@@ -1864,7 +1860,7 @@ function DocumentPage({
         isReflowingRef.current = false;
       }, 40);
     }
-  }, [allPages, contentHeight, isDraft, isEditingChartOnThisPage, isImportedPdfPage, isWeb, marginL, marginR, onAddPage, onChange, onSetActivePage, onSetPageHtml, onUpdatePage, pageHtmlMap, pageId, section, zoom]);
+  }, [allPages, contentHeight, effectiveColumns.count, effectiveColumns.gap, isDraft, isEditingChartOnThisPage, isImportedPdfPage, isWeb, marginL, marginR, onAddPage, onChange, onSetActivePage, onSetPageHtml, onUpdatePage, pageHtmlMap, pageId, zoom]);
 
   // Reverse reflow: pulls fitting blocks back from next page in the same section when space frees up
   const pullContentFromNextPage = useCallback(() => {
@@ -1873,7 +1869,7 @@ function DocumentPage({
     if (!container) return;
 
     if (container.querySelector(".page-break, [data-page-break='true']")) return;
-    if ((section?.columns?.count ?? 1) > 1) return;
+    if ((effectiveColumns.count ?? 1) > 1) return;
 
     const currentIdx = allPages.findIndex((p) => p.id === pageId);
     const currentPageObj = allPages[currentIdx];
@@ -1910,13 +1906,27 @@ function DocumentPage({
     probe.style.width = `${pageWidth}px`;
     probe.style.paddingLeft = `${marginL}px`;
     probe.style.paddingRight = `${marginR}px`;
+    probe.style.fontFamily = container.style.fontFamily || EDITOR_TYPOGRAPHY.fontFamilyCss;
+    probe.style.fontSize = container.style.fontSize || `${EDITOR_TYPOGRAPHY.bodyFontSizePx}px`;
+    probe.style.lineHeight = container.style.lineHeight || String(EDITOR_TYPOGRAPHY.bodyLineHeight);
     probe.style.boxSizing = "border-box";
     document.body.appendChild(probe);
+
+    const measureProbeHeight = (node: HTMLElement) => {
+      const clone = node.cloneNode(true) as HTMLElement;
+      probe.innerHTML = "";
+      probe.appendChild(clone);
+      const cs = window.getComputedStyle(clone);
+      const mt = parseFloat(cs.marginTop || "0") || 0;
+      const mb = parseFloat(cs.marginBottom || "0") || 0;
+      return Math.ceil(clone.getBoundingClientRect().height + mt + mb);
+    };
 
     const pulledNodes: HTMLElement[] = [];
     try {
       let available = remainingSpace - 4;
-      for (const candidate of nextChildren) {
+      for (let i = 0; i < nextChildren.length; i++) {
+        const candidate = nextChildren[i];
         if (
           candidate.classList.contains("page-break") ||
           candidate.getAttribute("data-page-break") === "true" ||
@@ -1924,19 +1934,20 @@ function DocumentPage({
         ) {
           break;
         }
-        const clone = candidate.cloneNode(true) as HTMLElement;
-        probe.innerHTML = "";
-        probe.appendChild(clone);
-        const cs = window.getComputedStyle(clone);
-        const mt = parseFloat(cs.marginTop || "0") || 0;
-        const mb = parseFloat(cs.marginBottom || "0") || 0;
-        const blockH = Math.ceil(clone.getBoundingClientRect().height + mt + mb);
-        if (blockH > 0 && blockH <= available) {
-          pulledNodes.push(candidate);
-          available -= blockH;
-        } else {
+        const blockH = measureProbeHeight(candidate);
+        if (blockH <= 0 || blockH > available) {
           break;
         }
+        // Keep headings paired with their immediately following sibling block (keepNext)
+        if (candidate.matches("h1, h2, h3, h4, h5, h6") && nextChildren[i + 1]) {
+          const nextSibling = nextChildren[i + 1];
+          const nextH = measureProbeHeight(nextSibling);
+          if (blockH + nextH > available) {
+            break;
+          }
+        }
+        pulledNodes.push(candidate);
+        available -= blockH;
       }
     } finally {
       probe.remove();
@@ -1966,18 +1977,37 @@ function DocumentPage({
         isReflowingRef.current = false;
       }, 40);
     }
-  }, [allPages, contentHeight, isDraft, isEditingChartOnThisPage, isImportedPdfPage, isWeb, marginL, marginR, onChange, onRemovePage, onSetPageHtml, pageHtmlMap, pageId, pageWidth, section, updateHeadingNumbers]);
+  }, [allPages, contentHeight, effectiveColumns.count, isDraft, isEditingChartOnThisPage, isImportedPdfPage, isWeb, marginL, marginR, onChange, onRemovePage, onSetPageHtml, pageHtmlMap, pageId, pageWidth, updateHeadingNumbers]);
 
-  // Listen for editor reflow events (e.g. font size change, formatting, typing)
+  // Listen for editor reflow events & async figure/image height changes (ResizeObserver)
   useEffect(() => {
     const handleReflow = () => {
       checkAndPaginateOverflow();
     };
     window.addEventListener("editor:reflow", handleReflow);
+
+    const element = localEditorRef.current;
+    let ro: ResizeObserver | null = null;
+    let rafId = 0;
+    if (element && typeof ResizeObserver !== "undefined" && !isWeb && !isDraft && !isImportedPdfPage) {
+      ro = new ResizeObserver(() => {
+        if (isReflowingRef.current || isEditingChartOnThisPage) return;
+        if (element.scrollHeight > contentHeight + 2) {
+          cancelAnimationFrame(rafId);
+          rafId = requestAnimationFrame(() => {
+            checkAndPaginateOverflow();
+          });
+        }
+      });
+      ro.observe(element);
+    }
+
     return () => {
       window.removeEventListener("editor:reflow", handleReflow);
+      cancelAnimationFrame(rafId);
+      ro?.disconnect();
     };
-  }, [checkAndPaginateOverflow]);
+  }, [checkAndPaginateOverflow, contentHeight, isDraft, isEditingChartOnThisPage, isImportedPdfPage, isWeb]);
 
   // Reflow automatically whenever page content OR layout dimensions/margins/columns change
   useEffect(() => {
@@ -2019,8 +2049,8 @@ function DocumentPage({
     marginR,
     pageWidth,
     pageHeight,
-    section?.columns?.count,
-    section?.columns?.gap,
+    effectiveColumns.count,
+    effectiveColumns.gap,
     isDraft,
     isImportedPdfPage,
     isWeb,
@@ -2928,6 +2958,7 @@ function DocumentPage({
         `}
             style={{
               flexShrink: 0,
+              fontFamily: EDITOR_TYPOGRAPHY.fontFamilyCss,
               paddingLeft: `${marginL}px`,
               paddingRight: `${marginR}px`,
               paddingTop: `${headerPaddingTop}px`,
@@ -3105,7 +3136,9 @@ function DocumentPage({
             zIndex: isHeaderFooterActive ? 0 : 12,
             minHeight: `${contentHeight}px`,
             height: "auto",
-            lineHeight: "1.35",
+            fontFamily: EDITOR_TYPOGRAPHY.fontFamilyCss,
+            fontSize: `${EDITOR_TYPOGRAPHY.bodyFontSizePx}px`,
+            lineHeight: String(EDITOR_TYPOGRAPHY.bodyLineHeight),
             paddingTop: `${bodyPaddingTop}px`,
             paddingBottom: `${bodyPaddingBottom}px`,
             paddingLeft: `${marginL}px`,
@@ -3114,10 +3147,10 @@ function DocumentPage({
             pointerEvents: isHeaderFooterActive ? "none" : "auto",
             userSelect: isHeaderFooterActive ? "none" : "text",
             transition: "opacity 0.2s ease",
-            ...(section?.columns && section.columns.count > 1
+            ...(effectiveColumns.count > 1
               ? {
-                columnCount: section.columns.count,
-                columnGap: `${section.columns.gap ?? 32}px`,
+                columnCount: effectiveColumns.count,
+                columnGap: `${effectiveColumns.gap ?? 32}px`,
                 // columnFill: "auto" ensures sequential top-to-bottom column filling and enables CSS break-after: column
                 columnFill: "auto",
                 WebkitColumnFill: "auto",
@@ -3130,14 +3163,14 @@ function DocumentPage({
           outline-none
           cursor-text
           text-sm
-          leading-snug
+          leading-[1.35]
           text-black dark:text-white
 
           [&_p]:mt-0
           [&_p]:mb-2
-          [&_p]:leading-snug
-          [&_span]:leading-snug
-          [&_div]:leading-snug
+          [&_p]:leading-[1.35]
+          [&_span]:leading-[1.35]
+          [&_div]:leading-[1.35]
           [&_>_*:first-child]:mt-0
           [&_p:first-child]:mt-0
           [&_p]:break-inside-avoid-column
@@ -3156,13 +3189,13 @@ function DocumentPage({
           [&_h2]:mt-4
           [&_h2]:text-xl
           [&_h2]:font-semibold
-          [&_h2]:leading-snug
+          [&_h2]:leading-[1.35]
 
           [&_h3]:mb-2
           [&_h3]:mt-3
           [&_h3]:text-lg
           [&_h3]:font-semibold
-          [&_h3]:leading-snug
+          [&_h3]:leading-[1.35]
 
           [&_ul]:my-2
           [&_ul]:list-disc
@@ -3266,6 +3299,7 @@ function DocumentPage({
             style={{
               flexShrink: 0,
               marginTop: "auto",
+              fontFamily: EDITOR_TYPOGRAPHY.fontFamilyCss,
               paddingLeft: `${marginL}px`,
               paddingRight: `${marginR}px`,
               paddingTop: `${footerPaddingTop}px`,

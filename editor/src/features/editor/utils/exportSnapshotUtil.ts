@@ -1,4 +1,5 @@
 import type { DocumentModel, PageModel, SectionModel } from "../store/documentModel";
+import { DEFAULT_PAPER_SIZE } from "./documentLayoutConfig";
 
 export interface SnapshotOptions {
   /** When true, rasterizes figures (Pictures, SmartArt, Charts, Shapes, Icons) to high-res PNGs and stamps computed styles for DOCX. */
@@ -576,7 +577,7 @@ function measureVisibleContentBox(liveMount: HTMLElement): { width: number; heig
 
   const width = Math.max(16, Math.ceil((maxR - minL) / scale) || liveMount.offsetWidth || 320);
   const height = Math.max(16, Math.ceil((maxB - minT) / scale) || liveMount.offsetHeight || 200);
-  const pad = hasVisibleShadowOrFilter(liveMount) ? 16 : 4;
+  const pad = hasVisibleShadowOrFilter(liveMount) ? 12 : 0;
   return { width, height, pad };
 }
 
@@ -761,6 +762,7 @@ function isDarkInheritedDefaultWhite(el: HTMLElement, rgb: string): boolean {
 function stampComputedMetadataForDocx(liveRoot: HTMLElement, cloneRoot: HTMLElement): void {
   if (typeof window === "undefined") return;
 
+  const zoomScale = getZoomScale(liveRoot) || 1;
   const liveAll = Array.from(liveRoot.querySelectorAll<HTMLElement>("*"));
   const cloneAll = Array.from(cloneRoot.querySelectorAll<HTMLElement>("*"));
   const count = Math.min(liveAll.length, cloneAll.length);
@@ -776,8 +778,10 @@ function stampComputedMetadataForDocx(liveRoot: HTMLElement, cloneRoot: HTMLElem
     if (tag === "table") {
       const rect = liveEl.getBoundingClientRect();
       if (rect.width > 0) {
-        cloneEl.setAttribute("data-docx-table-width", String(Math.round(rect.width)));
+        cloneEl.setAttribute("data-docx-table-width", String(Math.round(rect.width / zoomScale)));
       }
+      if (cs.marginTop) cloneEl.setAttribute("data-docx-margin-top", cs.marginTop);
+      if (cs.marginBottom) cloneEl.setAttribute("data-docx-margin-bottom", cs.marginBottom);
       const cells = liveEl.querySelectorAll("td, th");
       if (cells.length > 0) {
         const firstCellCs = window.getComputedStyle(cells[0]);
@@ -789,29 +793,46 @@ function stampComputedMetadataForDocx(liveRoot: HTMLElement, cloneRoot: HTMLElem
     } else if (tag === "col") {
       const rect = liveEl.getBoundingClientRect();
       if (rect.width > 0) {
-        cloneEl.setAttribute("data-docx-width", String(Math.round(rect.width)));
+        cloneEl.setAttribute("data-docx-width", String(Math.round(rect.width / zoomScale)));
       }
     } else if (tag === "td" || tag === "th") {
       const rect = liveEl.getBoundingClientRect();
       if (rect.width > 0) {
-        cloneEl.setAttribute("data-docx-width", String(Math.round(rect.width)));
+        cloneEl.setAttribute("data-docx-width", String(Math.round(rect.width / zoomScale)));
       }
       if (rect.height > 0) {
-        cloneEl.setAttribute("data-docx-height", String(Math.round(rect.height)));
+        cloneEl.setAttribute("data-docx-height", String(Math.round(rect.height / zoomScale)));
       }
       cloneEl.setAttribute("data-docx-bdr-top", `${cs.borderTopWidth}|${cs.borderTopStyle}|${cs.borderTopColor}`);
       cloneEl.setAttribute("data-docx-bdr-right", `${cs.borderRightWidth}|${cs.borderRightStyle}|${cs.borderRightColor}`);
       cloneEl.setAttribute("data-docx-bdr-bottom", `${cs.borderBottomWidth}|${cs.borderBottomStyle}|${cs.borderBottomColor}`);
       cloneEl.setAttribute("data-docx-bdr-left", `${cs.borderLeftWidth}|${cs.borderLeftStyle}|${cs.borderLeftColor}`);
+      if (cs.paddingTop) cloneEl.setAttribute("data-docx-pad-top", cs.paddingTop);
+      if (cs.paddingRight) cloneEl.setAttribute("data-docx-pad-right", cs.paddingRight);
+      if (cs.paddingBottom) cloneEl.setAttribute("data-docx-pad-bottom", cs.paddingBottom);
+      if (cs.paddingLeft) cloneEl.setAttribute("data-docx-pad-left", cs.paddingLeft);
       if (cs.backgroundColor && cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent") {
         cloneEl.setAttribute("data-docx-bg", cs.backgroundColor);
       }
       if (cs.textAlign) cloneEl.setAttribute("data-docx-align", cs.textAlign);
       if (cs.verticalAlign) cloneEl.setAttribute("data-docx-valign", cs.verticalAlign);
       if (cs.fontWeight) cloneEl.setAttribute("data-docx-weight", cs.fontWeight);
+      if (cs.fontSize) cloneEl.setAttribute("data-docx-font-size", cs.fontSize);
+      if (cs.fontFamily) cloneEl.setAttribute("data-docx-font-family", cs.fontFamily);
       if (cs.color && !isDarkInheritedDefaultWhite(liveEl, cs.color)) {
         cloneEl.setAttribute("data-docx-color", cs.color);
       }
+    } else if (tag === "figure") {
+      const rect = liveEl.getBoundingClientRect();
+      if (rect.width > 0) cloneEl.setAttribute("data-docx-width", String(Math.round(rect.width / zoomScale)));
+      if (rect.height > 0) cloneEl.setAttribute("data-docx-height", String(Math.round(rect.height / zoomScale)));
+      if (cs.marginTop) cloneEl.setAttribute("data-docx-margin-top", cs.marginTop);
+      if (cs.marginBottom) cloneEl.setAttribute("data-docx-margin-bottom", cs.marginBottom);
+    } else if (tag === "ul" || tag === "ol") {
+      if (cs.marginTop) cloneEl.setAttribute("data-docx-margin-top", cs.marginTop);
+      if (cs.marginBottom) cloneEl.setAttribute("data-docx-margin-bottom", cs.marginBottom);
+      if (cs.paddingLeft) cloneEl.setAttribute("data-docx-padding-left", cs.paddingLeft);
+      if (cs.marginLeft) cloneEl.setAttribute("data-docx-margin-left", cs.marginLeft);
     } else if (
       tag === "p" ||
       tag === "h1" ||
@@ -823,10 +844,15 @@ function stampComputedMetadataForDocx(liveRoot: HTMLElement, cloneRoot: HTMLElem
       tag === "blockquote" ||
       tag === "pre" ||
       tag === "li" ||
-      tag === "figcaption"
+      tag === "figcaption" ||
+      (tag === "div" &&
+        !liveEl.closest(
+          ".editor-smartart-figure, .editor-chart-figure, .editor-shape-figure, .editor-icon-figure, .editor-picture-figure, [data-editor-ui='true']"
+        ))
     ) {
       if (cs.fontSize) cloneEl.setAttribute("data-docx-font-size", cs.fontSize);
       if (cs.fontFamily) cloneEl.setAttribute("data-docx-font-family", cs.fontFamily);
+      if (cs.fontWeight) cloneEl.setAttribute("data-docx-weight", cs.fontWeight);
       if (cs.color && !isDarkInheritedDefaultWhite(liveEl, cs.color)) {
         cloneEl.setAttribute("data-docx-color", cs.color);
       }
@@ -839,7 +865,14 @@ function stampComputedMetadataForDocx(liveRoot: HTMLElement, cloneRoot: HTMLElem
       }
       if (cs.marginTop) cloneEl.setAttribute("data-docx-margin-top", cs.marginTop);
       if (cs.marginBottom) cloneEl.setAttribute("data-docx-margin-bottom", cs.marginBottom);
-      if (cs.marginLeft) cloneEl.setAttribute("data-docx-margin-left", cs.marginLeft);
+      if (cs.marginLeft && cs.marginLeft !== "0px") {
+        cloneEl.setAttribute("data-docx-margin-left", cs.marginLeft);
+      } else if (cs.paddingLeft && cs.paddingLeft !== "0px") {
+        cloneEl.setAttribute("data-docx-margin-left", cs.paddingLeft);
+      }
+      if (cs.marginRight && cs.marginRight !== "0px") {
+        cloneEl.setAttribute("data-docx-margin-right", cs.marginRight);
+      }
       if (cs.textIndent && cs.textIndent !== "0px") {
         cloneEl.setAttribute("data-docx-text-indent", cs.textIndent);
       }
@@ -870,8 +903,8 @@ function stampComputedMetadataForDocx(liveRoot: HTMLElement, cloneRoot: HTMLElem
       }
     } else if (tag === "img") {
       const rect = liveEl.getBoundingClientRect();
-      if (rect.width > 0) cloneEl.setAttribute("data-docx-width", String(Math.round(rect.width)));
-      if (rect.height > 0) cloneEl.setAttribute("data-docx-height", String(Math.round(rect.height)));
+      if (rect.width > 0) cloneEl.setAttribute("data-docx-width", String(Math.round(rect.width / zoomScale)));
+      if (rect.height > 0) cloneEl.setAttribute("data-docx-height", String(Math.round(rect.height / zoomScale)));
     }
   }
 }
@@ -1501,12 +1534,12 @@ export function createReadOnlyPagePreviewClone(liveSection: HTMLElement): ReadOn
     Number.parseFloat(liveSection.style.width) ||
     liveSection.offsetWidth ||
     Math.round(rect.width / zoomScale) ||
-    794;
+    DEFAULT_PAPER_SIZE.width;
   const heightPx =
     Number.parseFloat(liveSection.style.height) ||
     liveSection.offsetHeight ||
     Math.round(rect.height / zoomScale) ||
-    1123;
+    DEFAULT_PAPER_SIZE.height;
   const pageColor = liveSection.style.backgroundColor || "#ffffff";
   const pageId = liveSection.getAttribute("data-page-id") || "";
 

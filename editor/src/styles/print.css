@@ -68,12 +68,21 @@
     break-after: auto !important;
   }
 
-  /* Avoid awkward splits inside tables, images, and figures if content spans breaks */
-  table,
+  /* Avoid awkward splits inside table rows, images, and figures if content spans breaks */
+  tr,
   img,
   figure {
     page-break-inside: avoid;
     break-inside: avoid;
+  }
+
+  #print-root .print-page[data-paper-theme="light"] td,
+  #print-root .print-page[data-paper-theme="light"] th {
+    border-color: #CBD5E1;
+  }
+
+  #print-root [data-editor-page] {
+    font-family: Calibri, 'Segoe UI', Arial, sans-serif;
   }
 
   /* Ensure background colors and borders render in print */

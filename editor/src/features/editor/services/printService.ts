@@ -7,6 +7,7 @@ import {
   replaceCanvasesWithImages,
   stripEditorChromeFromClone,
 } from "../utils/exportSnapshotUtil";
+import { EDITOR_TYPOGRAPHY, pxToMm } from "../utils/documentLayoutConfig";
 
 const isDarkBackgroundCss = (bg: string | undefined): boolean => {
   if (!bg) return false;
@@ -36,13 +37,15 @@ const isDarkBackgroundCss = (bg: string | undefined): boolean => {
 
 export const printService = {
   async printDocument(): Promise<void> {
-    const pageElements = Array.from(document.querySelectorAll<HTMLElement>("section[data-page-id]"));
+    document.getElementById("print-root")?.remove();
+
+    const pageElements = Array.from(
+      document.querySelectorAll<HTMLElement>("section[data-page-id]")
+    ).filter((el) => !el.closest("#print-root, .print-area, [data-thumb-page-id]"));
     if (pageElements.length === 0) {
       window.print();
       return;
     }
-
-    document.getElementById("print-root")?.remove();
 
     const printRoot = document.createElement("div");
     printRoot.id = "print-root";
@@ -50,33 +53,51 @@ export const printService = {
     // Keep printRoot hidden on screen until @media print overrides display to block !important
     printRoot.style.display = "none";
     const pageRules: string[] = [];
+    let defaultPageRule = "";
 
     pageElements.forEach((page, index) => {
       const clone = page.cloneNode(true) as HTMLElement;
+      clone.removeAttribute("data-page-id");
       clone.style.transform = "none";
       clone.style.transformOrigin = "initial";
       clone.style.marginBottom = "0";
       clone.style.outline = "none";
 
-      // Page dimensions are held in CSS pixels at 96 dpi. Convert them to
-      // physical units so print uses the same paper size and orientation.
+      // Page dimensions are held in unscaled CSS pixels at 96 dpi. Divide out workspace zoom
+      // so zoomed editor views never distort printed paper dimensions or SVG charts.
       const rect = page.getBoundingClientRect();
-      const widthPx = Number.parseFloat(page.style.width) || rect.width;
-      const heightPx = Number.parseFloat(page.style.height) || rect.height;
+      const zoomScale =
+        page.offsetWidth > 0 && rect.width > 0 ? rect.width / page.offsetWidth : 1;
+      const rawStyleW = Number.parseFloat(page.style.width);
+      const rawStyleH = Number.parseFloat(page.style.height);
+      const rawMinH = Number.parseFloat(page.style.minHeight);
+      const widthPx =
+        (Number.isFinite(rawStyleW) && rawStyleW > 0 ? rawStyleW : page.offsetWidth) ||
+        Math.round(rect.width / zoomScale);
+      const heightPx =
+        (Number.isFinite(rawStyleH) && rawStyleH > 0
+          ? rawStyleH
+          : Number.isFinite(rawMinH) && rawMinH > 0
+            ? rawMinH
+            : page.offsetHeight) || Math.round(rect.height / zoomScale);
+
       if (Number.isFinite(widthPx) && Number.isFinite(heightPx) && widthPx > 0 && heightPx > 0) {
-        const widthMm = Math.round(((widthPx * 25.4) / 96) * 100) / 100;
-        const heightMm = Math.round(((heightPx * 25.4) / 96) * 100) / 100;
+        const widthMm = pxToMm(widthPx);
+        const heightMm = pxToMm(heightPx);
         const safePrintHeightMm = Math.max(10, Math.round((heightMm - 0.25) * 100) / 100);
         const pageName = `editor-page-${index}`;
         for (const property of ["width", "min-width", "max-width"]) {
           clone.style.setProperty(property, `${widthMm}mm`, "important");
         }
-        for (const property of ["height", "min-height"]) {
+        for (const property of ["height", "min-height", "max-height"]) {
           clone.style.setProperty(property, `${safePrintHeightMm}mm`, "important");
         }
         clone.style.setProperty("page", pageName);
         clone.style.setProperty("overflow", "hidden", "important");
         clone.style.setProperty("box-sizing", "border-box", "important");
+        if (!defaultPageRule) {
+          defaultPageRule = `@page { size: ${widthMm}mm ${heightMm}mm; margin: 0; }`;
+        }
         pageRules.push(`@page ${pageName} { size: ${widthMm}mm ${heightMm}mm; margin: 0; }`);
       }
 
@@ -106,15 +127,14 @@ export const printService = {
         if (liveSvg.closest('[data-editor-ui="true"], button, .resize-handle, .rotate-handle')) return;
         const svgRect = liveSvg.getBoundingClientRect();
         if (svgRect.width > 0 && svgRect.height > 0 && liveSvg.closest(".recharts-wrapper, .editor-chart-figure")) {
-          dstSvg.setAttribute("width", String(Math.round(svgRect.width)));
-          dstSvg.setAttribute("height", String(Math.round(svgRect.height)));
-          dstSvg.style.width = `${Math.round(svgRect.width)}px`;
-          dstSvg.style.height = `${Math.round(svgRect.height)}px`;
+          const w = Math.max(1, Math.round(svgRect.width / zoomScale));
+          const h = Math.max(1, Math.round(svgRect.height / zoomScale));
+          dstSvg.setAttribute("width", String(w));
+          dstSvg.setAttribute("height", String(h));
+          dstSvg.style.width = `${w}px`;
+          dstSvg.style.height = `${h}px`;
         }
       });
-
-      // Convert chart/shape/form inputs (including Chart titles) to static typography spans before print CSS hides <input>
-      convertInputsToStaticSpans(page, clone);
 
       clone.querySelectorAll(
         "[data-editor-ui], [data-table-control], [data-hf-label], .print\\:hidden, .absolute.-left-12, [data-no-print], .page-placeholder, [data-placeholder='true']"
@@ -131,6 +151,29 @@ export const printService = {
       clone.querySelectorAll<HTMLElement>("[data-editor-page]").forEach((editableEl) => {
         editableEl.classList.remove("dark:text-white");
         editableEl.style.color = isDarkPaper ? "#ffffff" : "#000000";
+        if (!editableEl.style.fontFamily) {
+          editableEl.style.fontFamily = EDITOR_TYPOGRAPHY.fontFamilyCss;
+        }
+        // Allow flex body to fill safePrintHeightMm without pushing footer out by 0.25mm rounding
+        editableEl.style.setProperty("min-height", "0px", "important");
+        editableEl.style.setProperty("flex", "1 1 auto", "important");
+        editableEl.style.setProperty("height", "auto", "important");
+
+        // Remove redundant boundary page-break markers at start/end of an already-paginated sheet
+        // so .page-break { break-after: page } never compounds with .print-page { break-after: page }.
+        const breaks = Array.from(
+          editableEl.querySelectorAll<HTMLElement>(".page-break, [data-page-break='true']")
+        );
+        breaks.forEach((brk) => {
+          const isLeading = brk === editableEl.firstElementChild;
+          const isTrailing =
+            brk === editableEl.lastElementChild ||
+            (brk.nextElementSibling === editableEl.lastElementChild &&
+              !(editableEl.lastElementChild?.textContent || "").trim());
+          if (isLeading || isTrailing) {
+            brk.remove();
+          }
+        });
       });
       clone.querySelectorAll<HTMLElement>('[data-watermark="text"] span').forEach((wmSpan) => {
         const inlineColor = wmSpan.style.color.trim().toLowerCase();
@@ -159,8 +202,9 @@ export const printService = {
         el.style.outline = "none";
       });
 
-      // Canvas drawings are not copied by cloneNode. Snapshot them for print.
+      // Canvas drawings and inputs are not copied by cloneNode. Snapshot them 1-to-1 BEFORE removing chrome.
       replaceCanvasesWithImages(page, clone);
+      convertInputsToStaticSpans(page, clone);
 
       // Sanitize SmartArt figures for print/PDF export:
       // 1. Prevent editor SmartArtHydration from scanning and wiping cloned mounts.
@@ -328,19 +372,27 @@ export const printService = {
         });
       });
 
-      // Decouple all hydrated figure mounts so MutationObserver hydrators don't wipe cloned print DOM
+      // Decouple all hydrated figure mounts so MutationObserver hydrators don't wipe or re-hydrate cloned print DOM
       const figureClasses = [
-        ["editor-chart-figure", "print-chart-figure", "editor-chart-mount", "print-chart-mount"],
-        ["editor-picture-figure", "print-picture-figure", "editor-picture-mount", "print-picture-mount"],
-        ["editor-icon-figure", "print-icon-figure", "editor-icon-mount", "print-icon-mount"],
-        ["editor-shape-figure", "print-shape-figure", "editor-shape-mount", "print-shape-mount"],
-        ["editor-smartart-figure", "print-smartart-figure", "editor-smartart-mount", "print-smartart-mount"],
+        ["editor-chart-figure", "print-chart-figure", "editor-chart-mount", "print-chart-mount", "data-chart-figure"],
+        ["editor-picture-figure", "print-picture-figure", "editor-picture-mount", "print-picture-mount", "data-picture-figure"],
+        ["editor-icon-figure", "print-icon-figure", "editor-icon-mount", "print-icon-mount", "data-icon-figure"],
+        ["editor-shape-figure", "print-shape-figure", "editor-shape-mount", "print-shape-mount", "data-shape-figure"],
+        ["editor-smartart-figure", "print-smartart-figure", "editor-smartart-mount", "print-smartart-mount", "data-smartart-figure"],
       ] as const;
 
-      figureClasses.forEach(([figCls, printFigCls, mountCls, printMountCls]) => {
-        clone.querySelectorAll<HTMLElement>(`.${figCls}`).forEach((fig) => {
+      figureClasses.forEach(([figCls, printFigCls, mountCls, printMountCls, dataAttr]) => {
+        clone.querySelectorAll<HTMLElement>(`.${figCls}, [${dataAttr}="true"]`).forEach((fig) => {
           fig.classList.remove(figCls);
           fig.classList.add(printFigCls);
+          fig.removeAttribute(dataAttr);
+          fig.setAttribute("data-print-figure", "true");
+          fig.removeAttribute("data-picture-selected");
+          fig.removeAttribute("data-shape-selected");
+          fig.removeAttribute("data-icon-selected");
+          fig.removeAttribute("data-chart-selected");
+          fig.removeAttribute("data-smartart-selected");
+          fig.removeAttribute("data-figure-selected");
           const mount = fig.querySelector<HTMLElement>(`.${mountCls}`);
           if (mount) {
             mount.classList.remove(mountCls);
@@ -351,6 +403,10 @@ export const printService = {
 
       // Strip interactive selection handles, floating UI controls, and selection outlines on print clones
       stripEditorChromeFromClone(clone);
+      clone.querySelectorAll("[data-editor-ui], [contenteditable]").forEach((el) => {
+        if (el.hasAttribute("data-editor-ui")) el.remove();
+        else el.removeAttribute("contenteditable");
+      });
 
       printRoot.appendChild(clone);
     });
@@ -374,6 +430,11 @@ export const printService = {
         #print-root .print-page[data-paper-theme="light"],
         #print-root .print-page[data-paper-theme="light"] [data-editor-page] {
           color: #000000 !important;
+          --border: #CBD5E1;
+          --border-color: #CBD5E1;
+          --foreground: #000000;
+          --muted: #F0F4F8;
+          --muted-foreground: #64748B;
         }
         #print-root .print-page[data-paper-theme="dark"],
         #print-root .print-page[data-paper-theme="dark"] [data-editor-page] {
@@ -417,7 +478,7 @@ export const printService = {
 
     const pageStyle = document.createElement("style");
     pageStyle.dataset.printPageRules = "true";
-    pageStyle.textContent = `${pageRules.join("\n")}\n${printContrastCss}`;
+    pageStyle.textContent = `${defaultPageRule ? `${defaultPageRule}\n` : ""}${pageRules.join("\n")}\n${printContrastCss}`;
     printRoot.appendChild(pageStyle);
     document.body.appendChild(printRoot);
     document.body.classList.add("printing-active");

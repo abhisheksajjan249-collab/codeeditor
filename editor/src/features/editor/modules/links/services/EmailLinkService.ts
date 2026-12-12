@@ -15,6 +15,7 @@ import type { EmailLinkData } from '../types';
 import { buildMailtoUri } from '../utils/emailParser';
 import { createHyperlinkHtml } from '../utils/parseHyperlink';
 import { collectAllPagesStructuredText } from '../../../utils/exportSnapshotUtil';
+import { DEFAULT_PAPER_SIZE, pxToPt } from '../../../utils/documentLayoutConfig';
 
 /**
  * Pure math fallback converter for oklch(L C H / A) -> sRGB HEX / RGBA.
@@ -189,7 +190,26 @@ export class EmailLinkService {
     const sanitizePdfText = (s: string) =>
       s.replace(/[^\x20-\x7E]/g, ' ').replace(/[()\\]/g, '\\$&');
 
-    const wrapLine = (text: string, maxChars = 88): string[] => {
+    // Derive physical paper size and margins from live section DOM or shared defaults
+    const liveSections =
+      typeof document !== 'undefined'
+        ? Array.from(document.querySelectorAll<HTMLElement>('section[data-page-id]'))
+        : [];
+    const firstSecEl = liveSections[0];
+    const firstW = firstSecEl
+      ? Number.parseFloat(firstSecEl.style.width) || firstSecEl.offsetWidth || DEFAULT_PAPER_SIZE.width
+      : DEFAULT_PAPER_SIZE.width;
+    const firstH = firstSecEl
+      ? Number.parseFloat(firstSecEl.style.height) || firstSecEl.offsetHeight || DEFAULT_PAPER_SIZE.height
+      : DEFAULT_PAPER_SIZE.height;
+    const pageWidthPt = Math.round(pxToPt(firstW));
+    const pageHeightPt = Math.round(pxToPt(firstH));
+    const leftMarginPt = 72; // 1 inch (96px)
+    const topStartY = pageHeightPt - 72;
+    const maxCharsPerLine = Math.max(48, Math.round((pageWidthPt - leftMarginPt * 2) / 5.4));
+    const maxLinesPerPage = Math.max(28, Math.floor((pageHeightPt - 144) / 14));
+
+    const wrapLine = (text: string, maxChars = maxCharsPerLine): string[] => {
       const clean = sanitizePdfText(text.trim());
       if (!clean) return [];
       const words = clean.split(/\s+/);
@@ -210,28 +230,40 @@ export class EmailLinkService {
     };
 
     // Paginate live document pages (respecting logical page boundaries and overflowing cleanly onto continuation pages)
-    const pdfPageStreams: string[] = [];
-    const maxLinesPerPage = 48;
+    const pdfPageStreams: Array<{ stream: string; widthPt: number; heightPt: number }> = [];
 
     const sourcePages =
       structured.pages.length > 0 ? structured.pages : [{ pageNumber: 1, blocks: ['(Empty Document)'] }];
 
     sourcePages.forEach((srcPage, pageIdx) => {
+      const secEl = liveSections[pageIdx];
+      const wPx = secEl
+        ? Number.parseFloat(secEl.style.width) || secEl.offsetWidth || firstW
+        : firstW;
+      const hPx = secEl
+        ? Number.parseFloat(secEl.style.height) || secEl.offsetHeight || firstH
+        : firstH;
+      const pW = Math.round(pxToPt(wPx));
+      const pH = Math.round(pxToPt(hPx));
+      const pMaxChars = Math.max(48, Math.round((pW - leftMarginPt * 2) / 5.4));
+      const pMaxLines = Math.max(24, Math.floor((pH - 144) / 14));
+      const pStartY = pH - 72;
+
       const wrappedLines: string[] = [];
       srcPage.blocks.forEach((block) => {
-        wrappedLines.push(...wrapLine(block, 88));
+        wrappedLines.push(...wrapLine(block, pMaxChars));
       });
       if (wrappedLines.length === 0) {
         wrappedLines.push(' ');
       }
 
-      for (let i = 0; i < wrappedLines.length; i += maxLinesPerPage) {
-        const chunk = wrappedLines.slice(i, i + maxLinesPerPage);
+      for (let i = 0; i < wrappedLines.length; i += pMaxLines) {
+        const chunk = wrappedLines.slice(i, i + pMaxLines);
         const cmds: string[] = ['BT'];
         if (pageIdx === 0 && i === 0) {
-          cmds.push('/F1 15 Tf', '50 785 Td', `(${sanitizePdfText(cleanTitle)}) Tj`, '/F1 10 Tf', '0 -24 Td');
+          cmds.push('/F1 15 Tf', `${leftMarginPt} ${pStartY} Td`, `(${sanitizePdfText(cleanTitle)}) Tj`, '/F1 10.5 Tf', '0 -24 Td');
         } else {
-          cmds.push('/F1 10 Tf', '50 785 Td');
+          cmds.push('/F1 10.5 Tf', `${leftMarginPt} ${pStartY} Td`);
         }
         chunk.forEach((line, lineIdx) => {
           cmds.push(`(${line}) Tj`);
@@ -240,12 +272,16 @@ export class EmailLinkService {
           }
         });
         cmds.push('ET');
-        pdfPageStreams.push(cmds.join('\n'));
+        pdfPageStreams.push({ stream: cmds.join('\n'), widthPt: pW, heightPt: pH });
       }
     });
 
     if (pdfPageStreams.length === 0) {
-      pdfPageStreams.push(`BT\n/F1 15 Tf\n50 785 Td\n(${sanitizePdfText(cleanTitle)}) Tj\nET`);
+      pdfPageStreams.push({
+        stream: `BT\n/F1 15 Tf\n${leftMarginPt} ${topStartY} Td\n(${sanitizePdfText(cleanTitle)}) Tj\nET`,
+        widthPt: pageWidthPt,
+        heightPt: pageHeightPt,
+      });
     }
 
     // Object numbering:
@@ -259,12 +295,12 @@ export class EmailLinkService {
       '3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj',
     ];
 
-    pdfPageStreams.forEach((streamText, i) => {
+    pdfPageStreams.forEach(({ stream: streamText, widthPt, heightPt }, i) => {
       const pageObjId = 4 + i * 2;
       const contentObjId = 5 + i * 2;
       const streamLength = new TextEncoder().encode(streamText).length;
       objects.push(
-        `${pageObjId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${contentObjId} 0 R /Resources << /Font << /F1 3 0 R >> >> >>\nendobj`,
+        `${pageObjId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${widthPt} ${heightPt}] /Contents ${contentObjId} 0 R /Resources << /Font << /F1 3 0 R >> >> >>\nendobj`,
         `${contentObjId} 0 obj\n<< /Length ${streamLength} >>\nstream\n${streamText}\nendstream\nendobj`
       );
     });

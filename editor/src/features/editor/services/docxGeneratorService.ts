@@ -10,10 +10,20 @@
 import JSZip from "jszip";
 import type { DocumentModel, SectionModel } from "../store/documentModel";
 import { mapEditorStyleToDocxStyleId } from "../modules/styles/utils/docxStyleMapping";
+import {
+  EDITOR_TYPOGRAPHY,
+  cleanExportFontFamily,
+  parseCssLengthToPx,
+  pxToEmu,
+  pxToHalfPt,
+  pxToIn,
+  pxToPt,
+  pxToTwips,
+  resolveSectionLayout,
+} from "../utils/documentLayoutConfig";
 
 // ── Unit conversion ─────────────────────────────────────────────────────────
-export const pxToPt = (px: number) => Math.round((px / 96) * 72 * 10) / 10;
-export const pxToIn = (px: number) => Math.round((px / 96) * 1000) / 1000;
+export { pxToPt, pxToIn };
 
 // ── XML escape ──────────────────────────────────────────────────────────────
 function esc(s: string): string {
@@ -29,16 +39,7 @@ function esc(s: string): string {
 }
 
 // Parse a CSS length string to pixels
-const parsePxVal = (v: string | null | undefined): number | null => {
-  if (!v) return null;
-  const s = v.trim();
-  if (s.endsWith("px")) return parseFloat(s);
-  if (s.endsWith("pt")) return (parseFloat(s) / 72) * 96;
-  if (s.endsWith("cm")) return (parseFloat(s) / 2.54) * 96;
-  if (s.endsWith("in")) return parseFloat(s) * 96;
-  if (/^-?\d+(\.\d+)?$/.test(s)) return parseFloat(s);
-  return null;
-};
+const parsePxVal = parseCssLengthToPx;
 
 // Walk headerLinkToPrevious chain to find the section that actually owns the Header content
 function getSourceHeaderSection(model: DocumentModel, sec: SectionModel): SectionModel {
@@ -77,14 +78,7 @@ function getSourceFooterSection(model: DocumentModel, sec: SectionModel): Sectio
 }
 
 function cleanFontFamily(val: string | null | undefined): string | undefined {
-  if (!val) return undefined;
-  const generic = new Set(["sans-serif", "serif", "monospace", "cursive", "fantasy", "system-ui", "ui-sans-serif", "ui-serif", "ui-monospace"]);
-  const candidates = val
-    .split(",")
-    .map((f) => f.trim().replace(/^['"]+|['"]+$/g, ""))
-    .filter(Boolean);
-  const specific = candidates.find((f) => !generic.has(f.toLowerCase()));
-  return (specific || candidates[0] || undefined)?.slice(0, 64);
+  return cleanExportFontFamily(val);
 }
 
 function normalizeJc(val: string | null | undefined): string | null {
@@ -169,13 +163,7 @@ function getPaperSizeCode(name: string | null | undefined): string | null {
 
 // ── Per-section content width (accounts for orientation + gutter) ────────────
 function sectionContentWidthPx(sec: SectionModel): number {
-  const isL = sec.orientation === "landscape";
-  const paper = sec.paperSizeConfig ?? sec.paperSize;
-  const baseW = paper?.width ?? 794;
-  const baseH = paper?.height ?? 1123;
-  const paperW = isL ? baseH : baseW;
-  const mg = sec.marginConfig ?? { top: 96, bottom: 96, left: 96, right: 96 };
-  return Math.max(120, paperW - (mg.left ?? 96) - (mg.right ?? 96) - (sec.gutter ?? 0));
+  return resolveSectionLayout(sec, 1).contentWidthPx;
 }
 
 // ── Style parsing helpers ────────────────────────────────────────────────────
@@ -333,6 +321,10 @@ interface ParseState {
 
   listType?: "ul" | "ol" | null;
   listIndex?: number;
+  isTableCell?: boolean;
+  isHeaderFooter?: boolean;
+  collapsedBeforePx?: number;
+  collapsedAfterPx?: number;
 
   partRels: RelationshipItem[];
   forceInline?: boolean;
@@ -441,7 +433,81 @@ function handleImage(
   return null;
 }
 
-function parseHtmlToOOXML(html: string, options: { cw: number; partRels: RelationshipItem[] }, ctx: ExportContext): string {
+function parseMarginShorthand(val: string | undefined): { top?: string; bottom?: string; left?: string; right?: string } {
+  if (!val) return {};
+  const parts = val.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 1) return { top: parts[0], right: parts[0], bottom: parts[0], left: parts[0] };
+  if (parts.length === 2) return { top: parts[0], right: parts[1], bottom: parts[0], left: parts[1] };
+  if (parts.length === 3) return { top: parts[0], right: parts[1], bottom: parts[2], left: parts[1] };
+  if (parts.length >= 4) return { top: parts[0], right: parts[1], bottom: parts[2], left: parts[3] };
+  return {};
+}
+
+function getBlockMarginMetrics(
+  el: HTMLElement,
+  opts: { isTableCell?: boolean; isHeaderFooter?: boolean }
+): { mtPx: number; mbPx: number } {
+  const tag = el.tagName.toLowerCase();
+  const styles = parseStyleAttr(el.getAttribute("style"));
+  const shorthand = parseMarginShorthand(styles["margin"]);
+
+  const mtStr = styles["margin-top"] ?? shorthand.top ?? el.getAttribute("data-docx-margin-top");
+  const mbStr = styles["margin-bottom"] ?? shorthand.bottom ?? el.getAttribute("data-docx-margin-bottom");
+
+  let defaultMt = 0;
+  let defaultMb = 0;
+  if (!opts.isTableCell && !opts.isHeaderFooter) {
+    if (tag in EDITOR_TYPOGRAPHY.headings) {
+      const hTok = EDITOR_TYPOGRAPHY.headings[tag];
+      defaultMt = hTok.marginTopPx;
+      defaultMb = hTok.marginBottomPx;
+    } else if (tag === "p") {
+      defaultMt = EDITOR_TYPOGRAPHY.paragraph.marginTopPx;
+      defaultMb = EDITOR_TYPOGRAPHY.paragraph.marginBottomPx;
+    } else if (tag === "ul" || tag === "ol") {
+      defaultMt = EDITOR_TYPOGRAPHY.list.marginTopPx;
+      defaultMb = EDITOR_TYPOGRAPHY.list.marginBottomPx;
+    } else if (tag === "table") {
+      defaultMt = EDITOR_TYPOGRAPHY.table.marginTopPx;
+      defaultMb = EDITOR_TYPOGRAPHY.table.marginBottomPx;
+    }
+  }
+
+  const mtParsed = mtStr !== undefined && mtStr !== null ? parsePxVal(mtStr) : null;
+  const mbParsed = mbStr !== undefined && mbStr !== null ? parsePxVal(mbStr) : null;
+
+  return {
+    mtPx: Math.max(0, mtParsed ?? defaultMt),
+    mbPx: Math.max(0, mbParsed ?? defaultMb),
+  };
+}
+
+function buildLineSpacingAttrs(
+  lhRaw: string | null | undefined,
+  defaultLineRatio: number
+): string {
+  if (lhRaw) {
+    const s = lhRaw.trim().toLowerCase();
+    const lhVal = parseFloat(s);
+    if (!Number.isNaN(lhVal) && lhVal > 0) {
+      if (s.endsWith("px") || s.endsWith("pt")) {
+        const px = parsePxVal(s);
+        if (px !== null && px > 0) {
+          return ` w:line="${Math.max(20, pxToTwips(px))}" w:lineRule="atLeast"`;
+        }
+      } else {
+        return ` w:line="${Math.max(20, Math.round(lhVal * 240))}" w:lineRule="auto"`;
+      }
+    }
+  }
+  return ` w:line="${Math.round(defaultLineRatio * 240)}" w:lineRule="auto"`;
+}
+
+function parseHtmlToOOXML(
+  html: string,
+  options: { cw: number; partRels: RelationshipItem[]; isTableCell?: boolean; isHeaderFooter?: boolean },
+  ctx: ExportContext
+): string {
   if (!html) return "<w:p/>";
 
   const parser = new DOMParser();
@@ -465,12 +531,104 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
       currentInlineNodes = [];
       return;
     }
-    ooxml += "<w:p>";
+    ooxml += `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${Math.round(EDITOR_TYPOGRAPHY.bodyLineHeight * 240)}" w:lineRule="auto"/></w:pPr>`;
     currentInlineNodes.forEach((node) => {
-      ooxml += walk(node, { partRels: options.partRels, forceInline: true });
+      ooxml += walk(node, {
+        partRels: options.partRels,
+        forceInline: true,
+        isTableCell: options.isTableCell,
+        isHeaderFooter: options.isHeaderFooter,
+      });
     });
     ooxml += "</w:p>";
     currentInlineNodes = [];
+  }
+
+  /** Walks a sequence of block-or-inline sibling nodes while applying CSS adjacent vertical margin collapsing. */
+  function processChildNodeList(
+    childNodes: Node[],
+    baseState: ParseState,
+    trimEdgeMargins: boolean
+  ): string {
+    const items: Array<{ kind: "block"; el: HTMLElement } | { kind: "inline"; nodes: Node[] }> = [];
+    let inlineAcc: Node[] = [];
+    const pushInline = () => {
+      if (inlineAcc.length > 0 && hasSignificantInline(inlineAcc)) {
+        items.push({ kind: "inline", nodes: inlineAcc });
+      }
+      inlineAcc = [];
+    };
+
+    childNodes.forEach((n) => {
+      if (isBlockElement(n)) {
+        pushInline();
+        items.push({ kind: "block", el: n as HTMLElement });
+      } else {
+        inlineAcc.push(n);
+      }
+    });
+    pushInline();
+
+    let out = "";
+    let prevEmittedAfterPx: number | null = null;
+    let prevWasTable = false;
+
+    items.forEach((item, idx) => {
+      if (item.kind === "inline") {
+        let pInner = "";
+        item.nodes.forEach((c) => {
+          pInner += walk(c, { ...baseState, forceInline: true });
+        });
+        if (pInner.trim()) {
+          out += `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${Math.round(EDITOR_TYPOGRAPHY.bodyLineHeight * 240)}" w:lineRule="auto"/></w:pPr>${pInner}</w:p>`;
+          prevEmittedAfterPx = 0;
+          prevWasTable = false;
+        }
+        return;
+      }
+
+      const el = item.el;
+      const tag = el.tagName.toLowerCase();
+      const metrics = getBlockMarginMetrics(el, {
+        isTableCell: baseState.isTableCell,
+        isHeaderFooter: baseState.isHeaderFooter,
+      });
+
+      const isFirst = idx === 0;
+      const isLast = idx === items.length - 1;
+      const rawMt = trimEdgeMargins && isFirst ? 0 : metrics.mtPx;
+      const rawMb = trimEdgeMargins && isLast ? 0 : metrics.mbPx;
+
+      // Collapse adjacent CSS margins cleanly
+      let effectiveBefore = rawMt;
+      if (prevEmittedAfterPx !== null) {
+        effectiveBefore = prevWasTable
+          ? Math.max(prevEmittedAfterPx, rawMt)
+          : Math.max(0, rawMt - prevEmittedAfterPx);
+      }
+
+      // If next sibling is a table, let this paragraph carry max(rawMb, nextTable.mtPx) since w:tblPr has no margin-top
+      const nextItem = items[idx + 1];
+      let effectiveAfter = rawMb;
+      if (tag !== "table" && nextItem?.kind === "block" && nextItem.el.tagName.toLowerCase() === "table") {
+        const nextTblMetrics = getBlockMarginMetrics(nextItem.el, {
+          isTableCell: baseState.isTableCell,
+          isHeaderFooter: baseState.isHeaderFooter,
+        });
+        effectiveAfter = Math.max(rawMb, nextTblMetrics.mtPx);
+      }
+
+      out += walk(el, {
+        ...baseState,
+        collapsedBeforePx: effectiveBefore,
+        collapsedAfterPx: effectiveAfter,
+      });
+
+      prevEmittedAfterPx = effectiveAfter;
+      prevWasTable = tag === "table";
+    });
+
+    return out;
   }
 
   function walk(node: Node, state: ParseState): string {
@@ -544,10 +702,11 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
       const resolvedFontWeight = styles["font-weight"] || el.getAttribute("data-docx-weight") || "";
       const weightNum = Number(resolvedFontWeight);
       const isHeadingTag = ["h1", "h2", "h3", "h4", "h5", "h6"].includes(tag);
+      const headingTok = isHeadingTag ? EDITOR_TYPOGRAPHY.headings[tag] : undefined;
       const resolvedFontSize =
         styles["font-size"] ||
         el.getAttribute("data-docx-font-size") ||
-        (tag === "h1" ? "24px" : tag === "h2" ? "20px" : tag === "h3" ? "18px" : tag === "h4" ? "16px" : undefined);
+        (headingTok ? `${headingTok.fontSizePx}px` : undefined);
       const resolvedFontFamily =
         styles["font-family"] ||
         el.getAttribute("data-docx-font-family") ||
@@ -574,6 +733,8 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
         fontSize: resolvedFontSize || state.fontSize,
         color: resolvedColor || state.color,
         bg: resolvedBg || state.bg,
+        collapsedBeforePx: undefined,
+        collapsedAfterPx: undefined,
       };
 
       if (tag === "input" || tag === "textarea") {
@@ -641,6 +802,10 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
           pPr += '<w:pStyle w:val="Heading6"/>';
         }
 
+        if (isHeadingTag) {
+          pPr += "<w:keepNext/><w:keepLines/>";
+        }
+
         if (styles["page-break-before"] === "always" || styles["break-before"] === "page") {
           pPr += "<w:pageBreakBefore/>";
         }
@@ -653,36 +818,34 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
           if (hex && hex !== "FFFFFF") pPr += `<w:shd w:val="clear" w:color="auto" w:fill="${hex}"/>`;
         }
 
-        const mt = styles["margin-top"] || el.getAttribute("data-docx-margin-top");
-        const mb = styles["margin-bottom"] || el.getAttribute("data-docx-margin-bottom");
+        const blockMetrics = getBlockMarginMetrics(el, {
+          isTableCell: state.isTableCell,
+          isHeaderFooter: state.isHeaderFooter,
+        });
+        const effBeforePx = state.collapsedBeforePx !== undefined ? state.collapsedBeforePx : blockMetrics.mtPx;
+        const effAfterPx = state.collapsedAfterPx !== undefined ? state.collapsedAfterPx : blockMetrics.mbPx;
         const lh = styles["line-height"] || el.getAttribute("data-docx-line-height");
-        let spAttrs = "";
-        if (mt !== undefined && mt !== null) spAttrs += ` w:before="${Math.max(0, Math.round((parsePxVal(mt) ?? 0) * 15))}"`;
-        if (mb !== undefined && mb !== null) spAttrs += ` w:after="${Math.max(0, Math.round((parsePxVal(mb) ?? 0) * 15))}"`;
-        if (lh) {
-          const lhVal = parseFloat(lh);
-          if (!isNaN(lhVal)) {
-            const lineTwips = lh.endsWith("px") || lh.endsWith("pt")
-              ? Math.round((parsePxVal(lh) ?? 16) * 15)
-              : Math.round(lhVal * 240);
-            spAttrs += ` w:line="${lineTwips}" w:lineRule="${lh.endsWith("px") || lh.endsWith("pt") ? "atLeast" : "auto"}"`;
-          }
-        }
-        if (spAttrs) pPr += `<w:spacing${spAttrs}/>`;
+        const defaultLineRatio = headingTok?.lineHeight ?? EDITOR_TYPOGRAPHY.bodyLineHeight;
+        const spAttrs =
+          ` w:before="${Math.max(0, pxToTwips(effBeforePx))}"` +
+          ` w:after="${Math.max(0, pxToTwips(effAfterPx))}"` +
+          buildLineSpacingAttrs(lh, defaultLineRatio);
+        pPr += `<w:spacing${spAttrs}/>`;
 
-        const marginLeft = styles["margin-left"] || styles["padding-left"] || el.getAttribute("data-docx-margin-left");
-        const marginRight = styles["margin-right"] || styles["padding-right"];
+        const shorthandMar = parseMarginShorthand(styles["margin"]);
+        const marginLeft = styles["margin-left"] || shorthandMar.left || styles["padding-left"] || el.getAttribute("data-docx-margin-left");
+        const marginRight = styles["margin-right"] || shorthandMar.right || styles["padding-right"] || el.getAttribute("data-docx-margin-right");
         const textIndentRaw = styles["text-indent"] || el.getAttribute("data-docx-text-indent");
         const leftPx = marginLeft ? parsePxVal(marginLeft) : null;
         const rightPx = marginRight ? parsePxVal(marginRight) : null;
         const indentPx = textIndentRaw ? parsePxVal(textIndentRaw) : null;
         if ((leftPx !== null && leftPx > 0) || (rightPx !== null && rightPx > 0) || (indentPx !== null && indentPx !== 0)) {
           let indAttrs = "";
-          if (leftPx !== null && leftPx > 0) indAttrs += ` w:left="${Math.round(leftPx * 15)}"`;
-          if (rightPx !== null && rightPx > 0) indAttrs += ` w:right="${Math.round(rightPx * 15)}"`;
+          if (leftPx !== null && leftPx > 0) indAttrs += ` w:left="${pxToTwips(leftPx)}"`;
+          if (rightPx !== null && rightPx > 0) indAttrs += ` w:right="${pxToTwips(rightPx)}"`;
           if (indentPx !== null && indentPx !== 0) {
-            if (indentPx >= 0) indAttrs += ` w:firstLine="${Math.round(indentPx * 15)}"`;
-            else indAttrs += ` w:hanging="${Math.round(Math.abs(indentPx) * 15)}"`;
+            if (indentPx >= 0) indAttrs += ` w:firstLine="${pxToTwips(indentPx)}"`;
+            else indAttrs += ` w:hanging="${pxToTwips(Math.abs(indentPx))}"`;
           }
           if (indAttrs) pPr += `<w:ind${indAttrs}/>`;
         }
@@ -690,6 +853,25 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
         const wAlign = normalizeJc(styles["text-align"] || el.getAttribute("align") || el.getAttribute("data-docx-align"));
         if (wAlign) {
           pPr += `<w:jc w:val="${esc(wAlign)}"/>`;
+        }
+
+        const rawText = (el.textContent || "").replace(/\u200B/g, "");
+        const isPlaceholderEmptyP =
+          !rawText.trim() &&
+          !rawText.includes("\u00A0") &&
+          !el.querySelector("img, svg, canvas, table, hr, input, textarea, a, ins, del, [data-field], [data-bookmark], [data-bookmark-id], .page-break, .column-break, [data-page-break], [data-column-break]") &&
+          el.querySelectorAll("br").length <= 1;
+
+        if (isPlaceholderEmptyP) {
+          const pFont = cleanFontFamily(newState.fontFamily) || EDITOR_TYPOGRAPHY.fontFamilyName;
+          const pSz = newState.fontSize
+            ? parseFontSize(newState.fontSize)
+            : state.isHeaderFooter
+              ? EDITOR_TYPOGRAPHY.headerFooterHalfPt
+              : EDITOR_TYPOGRAPHY.bodyHalfPt;
+          pPr += `<w:rPr><w:rFonts w:ascii="${esc(pFont)}" w:hAnsi="${esc(pFont)}" w:cs="${esc(pFont)}"/><w:sz w:val="${pSz ?? EDITOR_TYPOGRAPHY.bodyHalfPt}"/><w:szCs w:val="${pSz ?? EDITOR_TYPOGRAPHY.bodyHalfPt}"/></w:rPr>`;
+        } else if (state.isHeaderFooter && !newState.fontSize) {
+          pPr += `<w:rPr><w:sz w:val="${EDITOR_TYPOGRAPHY.headerFooterHalfPt}"/><w:szCs w:val="${EDITOR_TYPOGRAPHY.headerFooterHalfPt}"/></w:rPr>`;
         }
 
         const bms = getElementBookmarks(el, ctx);
@@ -704,18 +886,12 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
         if (pPr) xml += `<w:pPr>${pPr}</w:pPr>`;
         xml += bmStarts;
 
-        // In contentEditable, an empty paragraph holds a single placeholder <br> (e.g. <p><br></p>).
-        // Emitting <w:r><w:br/></w:r> inside <w:p> makes Word render 2 lines tall instead of 1.
-        const rawText = (el.textContent || "").replace(/\u200B/g, "");
-        const isPlaceholderEmptyP =
-          !rawText.trim() &&
-          !rawText.includes("\u00A0") &&
-          !el.querySelector("img, svg, canvas, table, hr, input, textarea, a, ins, del, [data-field], [data-bookmark], [data-bookmark-id], .page-break, .column-break, [data-page-break], [data-column-break]") &&
-          el.querySelectorAll("br").length <= 1;
-
         if (!isPlaceholderEmptyP) {
+          const walkChildState = state.isHeaderFooter && !newState.fontSize
+            ? { ...newState, fontSize: `${EDITOR_TYPOGRAPHY.headerFooterFontSizePx}px` }
+            : newState;
           Array.from(el.childNodes).forEach((child) => {
-            xml += walk(child, newState);
+            xml += walk(child, walkChildState);
           });
         }
 
@@ -763,32 +939,53 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
             if (hex && hex !== "FFFFFF") pPr += `<w:shd w:val="clear" w:color="auto" w:fill="${hex}"/>`;
           }
 
-          const mt = styles["margin-top"] || el.getAttribute("data-docx-margin-top");
-          const mb = styles["margin-bottom"] || el.getAttribute("data-docx-margin-bottom");
+          const divMetrics = getBlockMarginMetrics(el, {
+            isTableCell: state.isTableCell,
+            isHeaderFooter: state.isHeaderFooter,
+          });
+          const effBeforePx = state.collapsedBeforePx !== undefined ? state.collapsedBeforePx : divMetrics.mtPx;
+          const effAfterPx = state.collapsedAfterPx !== undefined ? state.collapsedAfterPx : divMetrics.mbPx;
           const lh = styles["line-height"] || el.getAttribute("data-docx-line-height");
-          let spAttrs = "";
-          if (mt) spAttrs += ` w:before="${Math.round((parsePxVal(mt) ?? 0) * 15)}"`;
-          if (mb) spAttrs += ` w:after="${Math.round((parsePxVal(mb) ?? 0) * 15)}"`;
-          if (lh) {
-            const lhVal = parseFloat(lh);
-            if (!isNaN(lhVal)) {
-              const lineTwips = lh.endsWith("px") || lh.endsWith("pt")
-                ? Math.round((parsePxVal(lh) ?? 16) * 15)
-                : Math.round(lhVal * 240);
-              spAttrs += ` w:line="${lineTwips}" w:lineRule="${lh.endsWith("px") || lh.endsWith("pt") ? "atLeast" : "auto"}"`;
-            }
-          }
-          if (spAttrs) pPr += `<w:spacing${spAttrs}/>`;
+          const spAttrs =
+            ` w:before="${Math.max(0, pxToTwips(effBeforePx))}"` +
+            ` w:after="${Math.max(0, pxToTwips(effAfterPx))}"` +
+            buildLineSpacingAttrs(lh, EDITOR_TYPOGRAPHY.bodyLineHeight);
+          pPr += `<w:spacing${spAttrs}/>`;
 
-          const marginLeft = styles["margin-left"] || styles["padding-left"] || el.getAttribute("data-docx-margin-left") || (tag === "blockquote" ? "36pt" : null);
-          if (marginLeft) {
-            const px = parsePxVal(marginLeft);
-            if (px !== null && px > 0) pPr += `<w:ind w:left="${Math.round(px * 15)}"/>`;
+          const shorthandMar = parseMarginShorthand(styles["margin"]);
+          const marginLeft = styles["margin-left"] || shorthandMar.left || styles["padding-left"] || el.getAttribute("data-docx-margin-left") || (tag === "blockquote" ? "36pt" : null);
+          const marginRight = styles["margin-right"] || shorthandMar.right || styles["padding-right"] || el.getAttribute("data-docx-margin-right");
+          if (marginLeft || marginRight) {
+            const lPx = marginLeft ? parsePxVal(marginLeft) : null;
+            const rPx = marginRight ? parsePxVal(marginRight) : null;
+            let ind = "";
+            if (lPx !== null && lPx > 0) ind += ` w:left="${pxToTwips(lPx)}"`;
+            if (rPx !== null && rPx > 0) ind += ` w:right="${pxToTwips(rPx)}"`;
+            if (ind) pPr += `<w:ind${ind}/>`;
           }
 
           const wAlign = normalizeJc(styles["text-align"] || el.getAttribute("align") || el.getAttribute("data-docx-align"));
           if (wAlign) {
             pPr += `<w:jc w:val="${esc(wAlign)}"/>`;
+          }
+
+          const rawText = (el.textContent || "").replace(/\u200B/g, "");
+          const isPlaceholderEmptyDiv =
+            !rawText.trim() &&
+            !rawText.includes("\u00A0") &&
+            !el.querySelector("img, svg, canvas, table, hr, input, textarea, a, ins, del, [data-field], [data-bookmark], [data-bookmark-id], .page-break, .column-break, [data-page-break], [data-column-break]") &&
+            el.querySelectorAll("br").length <= 1;
+
+          if (isPlaceholderEmptyDiv) {
+            const dFont = cleanFontFamily(newState.fontFamily) || EDITOR_TYPOGRAPHY.fontFamilyName;
+            const dSz = newState.fontSize
+              ? parseFontSize(newState.fontSize)
+              : state.isHeaderFooter
+                ? EDITOR_TYPOGRAPHY.headerFooterHalfPt
+                : EDITOR_TYPOGRAPHY.bodyHalfPt;
+            pPr += `<w:rPr><w:rFonts w:ascii="${esc(dFont)}" w:hAnsi="${esc(dFont)}" w:cs="${esc(dFont)}"/><w:sz w:val="${dSz ?? EDITOR_TYPOGRAPHY.bodyHalfPt}"/><w:szCs w:val="${dSz ?? EDITOR_TYPOGRAPHY.bodyHalfPt}"/></w:rPr>`;
+          } else if (state.isHeaderFooter && !newState.fontSize) {
+            pPr += `<w:rPr><w:sz w:val="${EDITOR_TYPOGRAPHY.headerFooterHalfPt}"/><w:szCs w:val="${EDITOR_TYPOGRAPHY.headerFooterHalfPt}"/></w:rPr>`;
           }
 
           const bms = getElementBookmarks(el, ctx);
@@ -800,37 +997,18 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
           });
 
           let innerXml = "";
-          Array.from(el.childNodes).forEach((child) => {
-            innerXml += walk(child, newState);
-          });
+          if (!isPlaceholderEmptyDiv) {
+            const walkChildState = state.isHeaderFooter && !newState.fontSize
+              ? { ...newState, fontSize: `${EDITOR_TYPOGRAPHY.headerFooterFontSizePx}px` }
+              : newState;
+            Array.from(el.childNodes).forEach((child) => {
+              innerXml += walk(child, walkChildState);
+            });
+          }
 
           return `<w:p>${pPr ? `<w:pPr>${pPr}</w:pPr>` : ""}${bmStarts}${innerXml}${bmEnds}</w:p>`;
         } else {
-          let containerXml = "";
-          let inlineBuffer: Node[] = [];
-          const flushBuffer = () => {
-            if (inlineBuffer.length === 0) return;
-            if (!hasSignificantInline(inlineBuffer)) {
-              inlineBuffer = [];
-              return;
-            }
-            let pInner = "";
-            inlineBuffer.forEach((c) => { pInner += walk(c, { ...newState, forceInline: true }); });
-            if (pInner.trim()) {
-              containerXml += `<w:p>${pInner}</w:p>`;
-            }
-            inlineBuffer = [];
-          };
-          Array.from(el.childNodes).forEach((child) => {
-            if (isBlockElement(child)) {
-              flushBuffer();
-              containerXml += walk(child, newState);
-            } else {
-              inlineBuffer.push(child);
-            }
-          });
-          flushBuffer();
-          return containerXml;
+          return processChildNodeList(Array.from(el.childNodes), newState, false);
         }
       }
 
@@ -847,20 +1025,36 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
           return innerXml;
         }
 
-        const listState: ParseState = {
-          ...newState,
-          listType: tag as "ul" | "ol",
-          listIndex: 0,
-        };
-        Array.from(el.childNodes).forEach((child) => {
-          xml += walk(child, listState);
+        const listMetrics = getBlockMarginMetrics(el, {
+          isTableCell: state.isTableCell,
+          isHeaderFooter: state.isHeaderFooter,
+        });
+        const listBeforePx = state.collapsedBeforePx !== undefined ? state.collapsedBeforePx : listMetrics.mtPx;
+        const listAfterPx = state.collapsedAfterPx !== undefined ? state.collapsedAfterPx : listMetrics.mbPx;
+        const padLeftPx =
+          parsePxVal(styles["padding-left"] || el.getAttribute("data-docx-padding-left")) ??
+          EDITOR_TYPOGRAPHY.list.paddingLeftPx;
+
+        const listChildren = Array.from(el.children).filter((c) => c.tagName.toLowerCase() === "li");
+        let olIdx = 0;
+        listChildren.forEach((liEl, liIdx) => {
+          olIdx++;
+          const liState: ParseState = {
+            ...newState,
+            listType: tag as "ul" | "ol",
+            listIndex: olIdx,
+            listMarginLeftPx: padLeftPx,
+            collapsedBeforePx: liIdx === 0 ? listBeforePx : undefined,
+            collapsedAfterPx: liIdx === listChildren.length - 1 ? listAfterPx : undefined,
+          };
+          xml += walk(liEl, liState);
         });
         return xml;
       }
 
       if (tag === "li") {
         if (state.listType === "ol") {
-          state.listIndex = (state.listIndex ?? 0) + 1;
+          state.listIndex = state.listIndex ?? 1;
         }
 
         let depth = 0;
@@ -897,7 +1091,20 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
           directChildren.push(child);
         });
 
-        let pPr = `<w:ind w:left="${720 * (level + 1)}" w:hanging="360"/>`;
+        const liMetrics = getBlockMarginMetrics(el, {
+          isTableCell: state.isTableCell,
+          isHeaderFooter: state.isHeaderFooter,
+        });
+        const effBeforePx = state.collapsedBeforePx !== undefined ? state.collapsedBeforePx : liMetrics.mtPx;
+        const effAfterPx = state.collapsedAfterPx !== undefined && nestedLists.length === 0
+          ? state.collapsedAfterPx
+          : liMetrics.mbPx;
+        const lh = styles["line-height"] || el.getAttribute("data-docx-line-height");
+        const liPadPx = state.listMarginLeftPx ?? EDITOR_TYPOGRAPHY.list.paddingLeftPx;
+        const leftTwips = Math.max(240, pxToTwips(liPadPx) * (level + 1));
+
+        let pPr = `<w:spacing w:before="${Math.max(0, pxToTwips(effBeforePx))}" w:after="${Math.max(0, pxToTwips(effAfterPx))}"${buildLineSpacingAttrs(lh, EDITOR_TYPOGRAPHY.bodyLineHeight)}/>`;
+        pPr += `<w:ind w:left="${leftTwips}" w:hanging="240"/>`;
         const wAlign = normalizeJc(styles["text-align"] || el.getAttribute("align") || el.getAttribute("data-docx-align"));
         if (wAlign) pPr += `<w:jc w:val="${esc(wAlign)}"/>`;
 
@@ -935,8 +1142,13 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
         xml += bmEnds;
         xml += "</w:p>";
 
-        nestedLists.forEach((nl) => {
-          xml += walk(nl, newState);
+        nestedLists.forEach((nl, nlIdx) => {
+          const nlState: ParseState = {
+            ...newState,
+            collapsedAfterPx:
+              nlIdx === nestedLists.length - 1 ? state.collapsedAfterPx : undefined,
+          };
+          xml += walk(nl, nlState);
         });
         return xml;
       }
@@ -1094,13 +1306,21 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
           });
           return innerXml;
         }
-        const align = styles["text-align"] || el.getAttribute("align") || "center";
-        const wAlign = align === "justify" ? "both" : align;
+        const align = styles["text-align"] || el.getAttribute("align") || el.getAttribute("data-docx-align") || "center";
+        const wAlign = normalizeJc(align) || "center";
+        const capMetrics = getBlockMarginMetrics(el, {
+          isTableCell: state.isTableCell,
+          isHeaderFooter: state.isHeaderFooter,
+        });
+        const effBefore = state.collapsedBeforePx !== undefined ? state.collapsedBeforePx : capMetrics.mtPx;
+        const effAfter = state.collapsedAfterPx !== undefined ? state.collapsedAfterPx : capMetrics.mbPx;
+        const capLh = styles["line-height"] || el.getAttribute("data-docx-line-height");
         let innerXml = "";
         Array.from(el.childNodes).forEach((child) => {
-          innerXml += walk(child, { ...newState, forceInline: true, italic: true });
+          innerXml += walk(child, { ...newState, forceInline: true, italic: newState.italic ?? true });
         });
-        return `<w:p><w:pPr><w:jc w:val="${esc(wAlign)}"/></w:pPr>${innerXml}</w:p>`;
+        const capSpacing = `<w:spacing w:before="${Math.max(0, pxToTwips(effBefore))}" w:after="${Math.max(0, pxToTwips(effAfter))}"${buildLineSpacingAttrs(capLh, EDITOR_TYPOGRAPHY.bodyLineHeight)}/>`;
+        return `<w:p><w:pPr>${capSpacing}<w:jc w:val="${esc(wAlign)}"/></w:pPr>${innerXml}</w:p>`;
       }
 
       if (tag === "figure") {
@@ -1126,6 +1346,12 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
 
         const figZRaw = el.getAttribute("data-docx-zindex") || el.getAttribute("data-z-index") || styles["z-index"];
         const figZIndex = figZRaw && !Number.isNaN(parseInt(figZRaw, 10)) ? parseInt(figZRaw, 10) : undefined;
+        const figMetrics = getBlockMarginMetrics(el, {
+          isTableCell: isInsideTableCell || state.isTableCell,
+          isHeaderFooter: state.isHeaderFooter,
+        });
+        const figBeforePx = state.collapsedBeforePx !== undefined ? state.collapsedBeforePx : figMetrics.mtPx;
+        const figAfterPx = state.collapsedAfterPx !== undefined ? state.collapsedAfterPx : figMetrics.mbPx;
 
         if (el.getAttribute("data-docx-rasterized") === "true") {
           const imgNode = el.querySelector("img");
@@ -1135,6 +1361,8 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
           const wAlign = normalizeJc(alignVal) || "center";
           const posX = parseFloat(el.getAttribute("data-docx-x") || "0") || parsePxVal(styles["left"]) || 0;
           const posY = parseFloat(el.getAttribute("data-docx-y") || "0") || parsePxVal(styles["top"]) || 0;
+          const captionEl = el.querySelector("figcaption");
+          const hasCaption = Boolean(captionEl && captionEl.textContent?.trim());
 
           let figureXml = "";
           if (imgSrc) {
@@ -1148,13 +1376,14 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
               if (isInsideParagraph && !el.closest("td, th")) {
                 return picRun;
               }
-              figureXml += `<w:p><w:pPr><w:jc w:val="${esc(wAlign)}"/></w:pPr>${picRun}</w:p>`;
+              const keepWithCaption = hasCaption ? "<w:keepNext/>" : "";
+              const pAfter = hasCaption ? 0 : Math.max(0, pxToTwips(figAfterPx));
+              figureXml += `<w:p><w:pPr>${keepWithCaption}<w:spacing w:before="${Math.max(0, pxToTwips(figBeforePx))}" w:after="${pAfter}" w:line="240" w:lineRule="auto"/><w:jc w:val="${esc(wAlign)}"/></w:pPr>${picRun}</w:p>`;
             }
           }
 
-          const captionEl = el.querySelector("figcaption");
           if (captionEl && captionEl.textContent?.trim()) {
-            figureXml += walk(captionEl, newState);
+            figureXml += walk(captionEl, { ...newState, collapsedAfterPx: figAfterPx });
           }
           return figureXml;
         }
@@ -1181,6 +1410,8 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
             const posX = picCfg.x ?? (parsePxVal(styles["left"]) || 0);
             const posY = picCfg.y ?? (parsePxVal(styles["top"]) || 0);
             const zIdx = picCfg.zIndex ?? figZIndex;
+            const captionEl = el.querySelector("figcaption");
+            const hasCaption = Boolean((captionEl || picCfg.caption) && (!isInsideParagraph || isInsideTableCell));
             let figureXml = "";
             if (imgSrc) {
               const picRun = buildPictureRunXml(
@@ -1199,14 +1430,15 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
                 if (isInsideParagraph && !isInsideTableCell) {
                   return picRun;
                 }
-                figureXml += `<w:p><w:pPr><w:jc w:val="${esc(wAlign)}"/></w:pPr>${picRun}</w:p>`;
+                const keepWithCaption = hasCaption ? "<w:keepNext/>" : "";
+                const pAfter = hasCaption ? 0 : Math.max(0, pxToTwips(figAfterPx));
+                figureXml += `<w:p><w:pPr>${keepWithCaption}<w:spacing w:before="${Math.max(0, pxToTwips(figBeforePx))}" w:after="${pAfter}" w:line="240" w:lineRule="auto"/><w:jc w:val="${esc(wAlign)}"/></w:pPr>${picRun}</w:p>`;
               }
             }
-            const captionEl = el.querySelector("figcaption");
             if (captionEl && (!isInsideParagraph || isInsideTableCell)) {
-              figureXml += walk(captionEl, newState);
+              figureXml += walk(captionEl, { ...newState, collapsedAfterPx: figAfterPx });
             } else if (picCfg.caption && (!isInsideParagraph || isInsideTableCell)) {
-              figureXml += `<w:p><w:pPr><w:jc w:val="${esc(wAlign)}"/></w:pPr><w:r><w:rPr><w:i/></w:rPr><w:t xml:space="preserve">${esc(picCfg.caption)}</w:t></w:r></w:p>`;
+              figureXml += `<w:p><w:pPr><w:spacing w:before="60" w:after="${Math.max(0, pxToTwips(figAfterPx))}" w:line="240" w:lineRule="auto"/><w:jc w:val="${esc(wAlign)}"/></w:pPr><w:r><w:rPr><w:i/></w:rPr><w:t xml:space="preserve">${esc(picCfg.caption)}</w:t></w:r></w:p>`;
             }
             return figureXml;
           } catch {
@@ -1479,18 +1711,19 @@ function parseHtmlToOOXML(html: string, options: { cw: number; partRels: Relatio
     return xml;
   }
 
-  Array.from(root.childNodes).forEach((node) => {
-    if (isBlockElement(node)) {
-      flushInlineNodes();
-      ooxml += walk(node, { partRels: options.partRels });
-    } else {
-      currentInlineNodes.push(node);
-    }
-  });
-  flushInlineNodes();
+  ooxml = processChildNodeList(
+    Array.from(root.childNodes),
+    {
+      partRels: options.partRels,
+      isTableCell: options.isTableCell,
+      isHeaderFooter: options.isHeaderFooter,
+    },
+    true
+  );
+  void flushInlineNodes;
 
   if (!ooxml.trim() || !ooxml.includes("<w:p")) {
-    ooxml = "<w:p/>" + ooxml;
+    ooxml = "<w:p/>";
   }
 
   return ooxml;
@@ -1636,6 +1869,7 @@ function parseTableToOpenXML(tableEl: HTMLTableElement, state: ParseState, paren
     ? '<w:tblW w:w="0" w:type="auto"/>'
     : `<w:tblW w:w="${finalTblTwips || tblWTwips}" w:type="dxa"/>`;
   tblPr += `<w:jc w:val="${align}"/>`;
+  tblPr += '<w:tblCellSpacing w:w="0" w:type="dxa"/>';
   tblPr += layoutMode === "contents"
     ? '<w:tblLayout w:type="autofit"/>'
     : '<w:tblLayout w:type="fixed"/>';
@@ -1695,7 +1929,11 @@ function parseTableToOpenXML(tableEl: HTMLTableElement, state: ParseState, paren
     const trStyles = parseStyleAttr(tr.getAttribute("style"));
 
     const trHPx = parsePxVal(trStyles["height"]) ?? parsePxVal(tr.getAttribute("height"));
-    let trPr = "";
+    const isHeaderRow = tr.parentElement?.tagName.toLowerCase() === "thead";
+    let trPr = "<w:cantSplit/>";
+    if (isHeaderRow) {
+      trPr += "<w:tblHeader/>";
+    }
     if (trHPx) {
       trPr += `<w:trHeight w:val="${Math.round(trHPx * 15)}" w:hRule="atLeast"/>`;
     }
@@ -1762,18 +2000,16 @@ function parseTableToOpenXML(tableEl: HTMLTableElement, state: ParseState, paren
         tcPr += `<w:shd w:val="clear" w:color="auto" w:fill="${cellBg}"/>`;
       }
 
-      const padTop = tdStyles["padding-top"] || tdStyles["padding"];
-      const padBottom = tdStyles["padding-bottom"] || tdStyles["padding"];
-      const padLeft = tdStyles["padding-left"] || tdStyles["padding"];
-      const padRight = tdStyles["padding-right"] || tdStyles["padding"];
-      let tcMar = "";
-      if (padTop) tcMar += `<w:top w:w="${Math.round((parsePxVal(padTop) ?? 4) * 15)}" w:type="dxa"/>`;
-      if (padBottom) tcMar += `<w:bottom w:w="${Math.round((parsePxVal(padBottom) ?? 4) * 15)}" w:type="dxa"/>`;
-      if (padLeft) tcMar += `<w:left w:w="${Math.round((parsePxVal(padLeft) ?? 6) * 15)}" w:type="dxa"/>`;
-      if (padRight) tcMar += `<w:right w:w="${Math.round((parsePxVal(padRight) ?? 6) * 15)}" w:type="dxa"/>`;
-      if (tcMar) {
-        tcPr += `<w:tcMar>${tcMar}</w:tcMar>`;
-      }
+      const cellShorthandPad = parseMarginShorthand(tdStyles["padding"]);
+      const padTop = tdStyles["padding-top"] || cellShorthandPad.top || td.getAttribute("data-docx-pad-top");
+      const padBottom = tdStyles["padding-bottom"] || cellShorthandPad.bottom || td.getAttribute("data-docx-pad-bottom");
+      const padLeft = tdStyles["padding-left"] || cellShorthandPad.left || td.getAttribute("data-docx-pad-left");
+      const padRight = tdStyles["padding-right"] || cellShorthandPad.right || td.getAttribute("data-docx-pad-right");
+      const topMarTwips = pxToTwips(padTop ? (parsePxVal(padTop) ?? EDITOR_TYPOGRAPHY.table.cellPaddingTopPx) : EDITOR_TYPOGRAPHY.table.cellPaddingTopPx);
+      const bottomMarTwips = pxToTwips(padBottom ? (parsePxVal(padBottom) ?? EDITOR_TYPOGRAPHY.table.cellPaddingBottomPx) : EDITOR_TYPOGRAPHY.table.cellPaddingBottomPx);
+      const leftMarTwips = pxToTwips(padLeft ? (parsePxVal(padLeft) ?? EDITOR_TYPOGRAPHY.table.cellPaddingLeftPx) : EDITOR_TYPOGRAPHY.table.cellPaddingLeftPx);
+      const rightMarTwips = pxToTwips(padRight ? (parsePxVal(padRight) ?? EDITOR_TYPOGRAPHY.table.cellPaddingRightPx) : EDITOR_TYPOGRAPHY.table.cellPaddingRightPx);
+      tcPr += `<w:tcMar><w:top w:w="${topMarTwips}" w:type="dxa"/><w:left w:w="${leftMarTwips}" w:type="dxa"/><w:bottom w:w="${bottomMarTwips}" w:type="dxa"/><w:right w:w="${rightMarTwips}" w:type="dxa"/></w:tcMar>`;
 
       const vAlign = tdStyles["vertical-align"] || td.getAttribute("data-docx-valign") || td.getAttribute("valign");
       if (vAlign) {
@@ -1788,7 +2024,11 @@ function parseTableToOpenXML(tableEl: HTMLTableElement, state: ParseState, paren
         bold: isHeaderCell ? true : state.bold,
       };
       const cellHtml = td.innerHTML;
-      let cellOOXML = parseHtmlToOOXML(cellHtml, { cw: spannedWidthPx, partRels: state.partRels }, ctx);
+      let cellOOXML = parseHtmlToOOXML(
+        cellHtml,
+        { cw: spannedWidthPx, partRels: state.partRels, isTableCell: true },
+        ctx
+      );
       if (isHeaderCell && !/<w:b\/>/.test(cellOOXML) && cellOOXML.includes("<w:r>")) {
         cellOOXML = cellOOXML
           .replace(/<w:r><w:rPr>/g, "<w:r><w:rPr><w:b/>")
@@ -1797,7 +2037,7 @@ function parseTableToOpenXML(tableEl: HTMLTableElement, state: ParseState, paren
       const cellAlign = normalizeJc(tdStyles["text-align"] || td.getAttribute("align") || td.getAttribute("data-docx-align"));
       if (cellAlign && cellAlign !== "left" && !/<w:jc\b/.test(cellOOXML)) {
         cellOOXML = cellOOXML
-          .replace(/<w:pPr>/g, `<w:pPr><w:jc w:val="${cellAlign}"/>`)
+          .replace(/<\/w:pPr>/g, `<w:jc w:val="${cellAlign}"/></w:pPr>`)
           .replace(/<w:p>(?!<w:pPr>)/g, `<w:p><w:pPr><w:jc w:val="${cellAlign}"/></w:pPr>`);
       }
       void cellState;
@@ -2333,14 +2573,14 @@ export async function generateWordDocx(
   };
 
   let wmShapeCounter = 1;
+  const compactCarrierPPr =
+    '<w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr></w:pPr>';
   const buildHeaderExtrasXml = (sec: SectionModel, secIdx: number, headerRels: RelationshipItem[]): string => {
     let extra = "";
-    const isL = sec.orientation === "landscape";
-    const paper = sec.paperSizeConfig ?? sec.paperSize;
-    const baseW = paper?.width ?? 794;
-    const baseH = paper?.height ?? 1123;
-    const paperW = isL ? baseH : baseW;
-    const paperH = isL ? baseW : baseH;
+    const secLayout = resolveSectionLayout(sec, 1);
+    const isL = secLayout.orientation === "landscape";
+    const paperW = secLayout.pageWidthPx;
+    const paperH = secLayout.pageHeightPx;
 
     // 1) Per-section Page Color if it differs from document-wide <w:background>
     const secBgHex = parseColorToHex(sec.pageColor);
@@ -2349,10 +2589,10 @@ export async function generateWordDocx(
       if (bgPng) {
         const bgRel = handleImage(bgPng, headerRels, ctx);
         if (bgRel) {
-          const cx = Math.round(paperW * 9525);
-          const cy = Math.round(paperH * 9525);
+          const cx = pxToEmu(paperW);
+          const cy = pxToEmu(paperH);
           const idNum = ctx.imgCounter.value + 3000;
-          extra += `<w:p><w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="0" behindDoc="1" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${idNum}" name="PageColor_${idNum}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${idNum}" name="PageColor_${idNum}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${bgRel.rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>`;
+          extra += `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="0" behindDoc="1" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${idNum}" name="PageColor_${idNum}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${idNum}" name="PageColor_${idNum}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${bgRel.rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`;
         }
       }
     }
@@ -2388,7 +2628,7 @@ export async function generateWordDocx(
       const boxW = Math.min(Math.round(paperW * 0.72), Math.max(240, Math.round(wm.text.length * fontPt * 0.68)));
       const boxH = Math.round(fontPt * 1.4);
       const wmId = wmShapeCounter++;
-      extra += `<w:p><w:r><w:rPr><w:noProof/></w:rPr><w:pict><v:shapetype id="_x0000_t136" coordsize="21600,21600" o:spt="136" adj="10800" path="m@7,l@8,m@5,21600l@6,21600e"><v:formulas><v:f eqn="sum #0 0 10800"/><v:f eqn="prod #0 2 1"/><v:f eqn="sum 21600 0 @1"/><v:f eqn="sum 0 0 @2"/><v:f eqn="sum 21600 0 @3"/><v:f eqn="if @0 @3 0"/><v:f eqn="if @0 21600 @1"/><v:f eqn="if @0 0 @2"/><v:f eqn="if @0 @4 21600"/><v:f eqn="mid @5 @6"/><v:f eqn="mid @8 @5"/><v:f eqn="mid @7 @8"/><v:f eqn="mid @6 @7"/><v:f eqn="sum @6 0 @5"/></v:formulas><v:path textpathok="t" o:connecttype="custom" o:connectlocs="@9,0;@10,10800;@11,21600;@12,10800" o:connectangles="270,180,90,0"/><v:textpath on="t" fitshape="t"/><v:handles><v:h position="#0,bottomRight" xrange="6629,14971"/></v:handles><o:lock v:ext="edit" text="t" shapetype="t"/></v:shapetype><v:shape id="PowerPlusWaterMarkObject_${wmId}" o:spid="_x0000_s${2048 + wmId}" type="#_x0000_t136" style="position:absolute;margin-left:0;margin-top:0;width:${boxW}pt;height:${boxH}pt;rotation:${rotDeg};z-index:-251657216;mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin" o:allowincell="f" fillcolor="#${wmColorHex}" stroked="f"><v:fill opacity="${wmOpacity}"/><v:textpath style="font-family:&quot;${esc(wmFont)}&quot;;font-size:${fontPt}pt" string="${esc(wm.text)}"/></v:shape></w:pict></w:r></w:p>`;
+      extra += `<w:r><w:rPr><w:noProof/></w:rPr><w:pict><v:shapetype id="_x0000_t136" coordsize="21600,21600" o:spt="136" adj="10800" path="m@7,l@8,m@5,21600l@6,21600e"><v:formulas><v:f eqn="sum #0 0 10800"/><v:f eqn="prod #0 2 1"/><v:f eqn="sum 21600 0 @1"/><v:f eqn="sum 0 0 @2"/><v:f eqn="sum 21600 0 @3"/><v:f eqn="if @0 @3 0"/><v:f eqn="if @0 21600 @1"/><v:f eqn="if @0 0 @2"/><v:f eqn="if @0 @4 21600"/><v:f eqn="mid @5 @6"/><v:f eqn="mid @8 @5"/><v:f eqn="mid @7 @8"/><v:f eqn="mid @6 @7"/><v:f eqn="sum @6 0 @5"/></v:formulas><v:path textpathok="t" o:connecttype="custom" o:connectlocs="@9,0;@10,10800;@11,21600;@12,10800" o:connectangles="270,180,90,0"/><v:textpath on="t" fitshape="t"/><v:handles><v:h position="#0,bottomRight" xrange="6629,14971"/></v:handles><o:lock v:ext="edit" text="t" shapetype="t"/></v:shapetype><v:shape id="PowerPlusWaterMarkObject_${wmId}" o:spid="_x0000_s${2048 + wmId}" type="#_x0000_t136" style="position:absolute;margin-left:0;margin-top:0;width:${boxW}pt;height:${boxH}pt;rotation:${rotDeg};z-index:-251657216;mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin" o:allowincell="f" fillcolor="#${wmColorHex}" stroked="f"><v:fill opacity="${wmOpacity}"/><v:textpath style="font-family:&quot;${esc(wmFont)}&quot;;font-size:${fontPt}pt" string="${esc(wm.text)}"/></v:shape></w:pict></w:r>`;
     } else if (wm?.image) {
       const wmRel = handleImage(wm.image, headerRels, ctx);
       if (wmRel) {
@@ -2399,11 +2639,11 @@ export async function generateWordDocx(
           wPx = parseInt(dimMatch[1], 10) || 420;
           hPx = parseInt(dimMatch[2], 10) || 300;
         }
-        const cx = Math.round(wPx * 9525);
-        const cy = Math.round(hPx * 9525);
+        const cx = pxToEmu(wPx);
+        const cy = pxToEmu(hPx);
         const idNum = ctx.imgCounter.value + 4000;
         const blipAttr = wmRel.isExternal ? `r:link="${wmRel.rId}"` : `r:embed="${wmRel.rId}"`;
-        extra += `<w:p><w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="1" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:align>center</wp:align></wp:positionH><wp:positionV relativeFrom="page"><wp:align>center</wp:align></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${idNum}" name="Watermark_${idNum}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${idNum}" name="Watermark_${idNum}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip ${blipAttr}/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>`;
+        extra += `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="1" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:align>center</wp:align></wp:positionH><wp:positionV relativeFrom="page"><wp:align>center</wp:align></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${idNum}" name="Watermark_${idNum}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${idNum}" name="Watermark_${idNum}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip ${blipAttr}/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`;
       }
     }
     return extra;
@@ -2465,8 +2705,21 @@ export async function generateWordDocx(
           target: filename,
         });
 
-        const baseContentXml = html.trim() ? parseHtmlToOOXML(html, { cw, partRels }, ctx) : "";
-        const contentXml = `${extrasXml}${baseContentXml}` || "<w:p/>";
+        const baseContentXml = html.trim()
+          ? parseHtmlToOOXML(html, { cw, partRels, isHeaderFooter: true }, ctx)
+          : "";
+        let contentXml = baseContentXml;
+        if (extrasXml.trim()) {
+          // Inject watermark/pageColor runs into the first real paragraph so headers take 0pt extra vertical space,
+          // falling back to a 1pt zero-spacing carrier paragraph when header text itself is empty.
+          const firstPClose = contentXml.indexOf("</w:p>");
+          if (firstPClose >= 0) {
+            contentXml = contentXml.slice(0, firstPClose) + extrasXml + contentXml.slice(firstPClose);
+          } else {
+            contentXml = `<w:p>${compactCarrierPPr}${extrasXml}</w:p>${contentXml}`;
+          }
+        }
+        contentXml = contentXml || "<w:p/>";
 
         const wrapperTag = type === "header" ? "w:hdr" : "w:ftr";
         const partXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -2625,16 +2878,13 @@ export async function generateWordDocx(
 
   exportChunks.forEach((chunk, chunkIdx) => {
     const { sec, pages, overridePb, useOverride, isFirstChunkOfSection } = chunk;
-    const isL = sec.orientation === "landscape";
-    const paper = sec.paperSizeConfig ?? sec.paperSize;
-    const baseW = paper?.width ?? 794;
-    const baseH = paper?.height ?? 1123;
-    const paperW = isL ? baseH : baseW;
-    const paperH = isL ? baseW : baseH;
-    const mg = sec.marginConfig ?? { top: 96, bottom: 96, left: 96, right: 96 };
-    const hDist = sec.headerTopDistance ?? 48;
-    const fDist = sec.footerBottomDistance ?? 48;
-    const cw = sectionContentWidthPx(sec);
+    const secLayout = resolveSectionLayout(sec, 1);
+    const paperW = secLayout.pageWidthPx;
+    const paperH = secLayout.pageHeightPx;
+    const mg = secLayout.marginsPx;
+    const hDist = secLayout.headerTopDistancePx;
+    const fDist = secLayout.footerBottomDistancePx;
+    const cw = secLayout.contentWidthPx;
 
     const cfg = sec.pageNumberConfig;
     const rawFmt = cfg?.format ?? (sec.pageNumberFormat ? (sec.pageNumberFormat === "1" ? "arabic" : sec.pageNumberFormat === "i" ? "roman-lower" : sec.pageNumberFormat === "I" ? "roman-upper" : sec.pageNumberFormat === "a" ? "alpha-lower" : "alpha-upper") : "arabic");
@@ -2733,20 +2983,28 @@ export async function generateWordDocx(
 
   zip.file("word/document.xml", documentXml);
 
+  const h1T = EDITOR_TYPOGRAPHY.headings.h1;
+  const h2T = EDITOR_TYPOGRAPHY.headings.h2;
+  const h3T = EDITOR_TYPOGRAPHY.headings.h3;
+  const h4T = EDITOR_TYPOGRAPHY.headings.h4;
+  const h5T = EDITOR_TYPOGRAPHY.headings.h5;
+  const h6T = EDITOR_TYPOGRAPHY.headings.h6;
+  const bodyLineTwips = Math.round(EDITOR_TYPOGRAPHY.bodyLineHeight * 240);
+
   zip.file("word/styles.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:docDefaults>
     <w:rPrDefault>
       <w:rPr>
-        <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
-        <w:sz w:val="22"/>
-        <w:szCs w:val="22"/>
+        <w:rFonts w:ascii="${EDITOR_TYPOGRAPHY.fontFamilyName}" w:hAnsi="${EDITOR_TYPOGRAPHY.fontFamilyName}" w:cs="${EDITOR_TYPOGRAPHY.fontFamilyName}"/>
+        <w:sz w:val="${EDITOR_TYPOGRAPHY.bodyHalfPt}"/>
+        <w:szCs w:val="${EDITOR_TYPOGRAPHY.bodyHalfPt}"/>
         <w:lang w:val="en-US"/>
       </w:rPr>
     </w:rPrDefault>
     <w:pPrDefault>
       <w:pPr>
-        <w:spacing w:after="120" w:line="240" w:lineRule="auto"/>
+        <w:spacing w:before="0" w:after="0" w:line="${bodyLineTwips}" w:lineRule="auto"/>
       </w:pPr>
     </w:pPrDefault>
   </w:docDefaults>
@@ -2754,12 +3012,12 @@ export async function generateWordDocx(
     <w:name w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="120" w:line="240" w:lineRule="auto"/>
+      <w:spacing w:before="0" w:after="${pxToTwips(EDITOR_TYPOGRAPHY.paragraph.marginBottomPx)}" w:line="${bodyLineTwips}" w:lineRule="auto"/>
     </w:pPr>
     <w:rPr>
-      <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
-      <w:sz w:val="22"/>
-      <w:szCs w:val="22"/>
+      <w:rFonts w:ascii="${EDITOR_TYPOGRAPHY.fontFamilyName}" w:hAnsi="${EDITOR_TYPOGRAPHY.fontFamilyName}" w:cs="${EDITOR_TYPOGRAPHY.fontFamilyName}"/>
+      <w:sz w:val="${EDITOR_TYPOGRAPHY.bodyHalfPt}"/>
+      <w:szCs w:val="${EDITOR_TYPOGRAPHY.bodyHalfPt}"/>
       <w:lang w:val="en-US"/>
     </w:rPr>
   </w:style>
@@ -2768,13 +3026,16 @@ export async function generateWordDocx(
     <w:basedOn w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:before="240" w:after="120"/>
+      <w:keepNext/>
+      <w:keepLines/>
+      <w:spacing w:before="${pxToTwips(h1T.marginTopPx)}" w:after="${pxToTwips(h1T.marginBottomPx)}" w:line="${Math.round(h1T.lineHeight * 240)}" w:lineRule="auto"/>
+      <w:outlineLvl w:val="0"/>
     </w:pPr>
     <w:rPr>
-      <w:rFonts w:ascii="Calibri Light" w:hAnsi="Calibri Light"/>
+      <w:rFonts w:ascii="${EDITOR_TYPOGRAPHY.fontFamilyName}" w:hAnsi="${EDITOR_TYPOGRAPHY.fontFamilyName}"/>
       <w:b/>
-      <w:color w:val="2E74B5"/>
-      <w:sz w:val="40"/>
+      <w:sz w:val="${h1T.halfPt}"/>
+      <w:szCs w:val="${h1T.halfPt}"/>
     </w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Heading2" w:customStyle="1">
@@ -2782,13 +3043,16 @@ export async function generateWordDocx(
     <w:basedOn w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:before="240" w:after="100"/>
+      <w:keepNext/>
+      <w:keepLines/>
+      <w:spacing w:before="${pxToTwips(h2T.marginTopPx)}" w:after="${pxToTwips(h2T.marginBottomPx)}" w:line="${Math.round(h2T.lineHeight * 240)}" w:lineRule="auto"/>
+      <w:outlineLvl w:val="1"/>
     </w:pPr>
     <w:rPr>
-      <w:rFonts w:ascii="Calibri Light" w:hAnsi="Calibri Light"/>
+      <w:rFonts w:ascii="${EDITOR_TYPOGRAPHY.fontFamilyName}" w:hAnsi="${EDITOR_TYPOGRAPHY.fontFamilyName}"/>
       <w:b/>
-      <w:color w:val="2E74B5"/>
-      <w:sz w:val="32"/>
+      <w:sz w:val="${h2T.halfPt}"/>
+      <w:szCs w:val="${h2T.halfPt}"/>
     </w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Heading3" w:customStyle="1">
@@ -2796,13 +3060,16 @@ export async function generateWordDocx(
     <w:basedOn w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:before="160" w:after="80"/>
+      <w:keepNext/>
+      <w:keepLines/>
+      <w:spacing w:before="${pxToTwips(h3T.marginTopPx)}" w:after="${pxToTwips(h3T.marginBottomPx)}" w:line="${Math.round(h3T.lineHeight * 240)}" w:lineRule="auto"/>
+      <w:outlineLvl w:val="2"/>
     </w:pPr>
     <w:rPr>
-      <w:rFonts w:ascii="Calibri Light" w:hAnsi="Calibri Light"/>
+      <w:rFonts w:ascii="${EDITOR_TYPOGRAPHY.fontFamilyName}" w:hAnsi="${EDITOR_TYPOGRAPHY.fontFamilyName}"/>
       <w:b/>
-      <w:color w:val="1F497D"/>
-      <w:sz w:val="28"/>
+      <w:sz w:val="${h3T.halfPt}"/>
+      <w:szCs w:val="${h3T.halfPt}"/>
     </w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Heading4" w:customStyle="1">
@@ -2810,13 +3077,16 @@ export async function generateWordDocx(
     <w:basedOn w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:before="120" w:after="60"/>
+      <w:keepNext/>
+      <w:keepLines/>
+      <w:spacing w:before="${pxToTwips(h4T.marginTopPx)}" w:after="${pxToTwips(h4T.marginBottomPx)}" w:line="${Math.round(h4T.lineHeight * 240)}" w:lineRule="auto"/>
+      <w:outlineLvl w:val="3"/>
     </w:pPr>
     <w:rPr>
-      <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
+      <w:rFonts w:ascii="${EDITOR_TYPOGRAPHY.fontFamilyName}" w:hAnsi="${EDITOR_TYPOGRAPHY.fontFamilyName}"/>
       <w:b/>
-      <w:color w:val="1F497D"/>
-      <w:sz w:val="24"/>
+      <w:sz w:val="${h4T.halfPt}"/>
+      <w:szCs w:val="${h4T.halfPt}"/>
     </w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Heading5" w:customStyle="1">
@@ -2824,12 +3094,16 @@ export async function generateWordDocx(
     <w:basedOn w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:keepNext/>
+      <w:keepLines/>
+      <w:spacing w:before="${pxToTwips(h5T.marginTopPx)}" w:after="${pxToTwips(h5T.marginBottomPx)}" w:line="${Math.round(h5T.lineHeight * 240)}" w:lineRule="auto"/>
       <w:outlineLvl w:val="4"/>
     </w:pPr>
     <w:rPr>
-      <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
+      <w:rFonts w:ascii="${EDITOR_TYPOGRAPHY.fontFamilyName}" w:hAnsi="${EDITOR_TYPOGRAPHY.fontFamilyName}"/>
       <w:b/>
-      <w:sz w:val="36"/>
+      <w:sz w:val="${h5T.halfPt}"/>
+      <w:szCs w:val="${h5T.halfPt}"/>
     </w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Heading6" w:customStyle="1">
@@ -2837,12 +3111,16 @@ export async function generateWordDocx(
     <w:basedOn w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:keepNext/>
+      <w:keepLines/>
+      <w:spacing w:before="${pxToTwips(h6T.marginTopPx)}" w:after="${pxToTwips(h6T.marginBottomPx)}" w:line="${Math.round(h6T.lineHeight * 240)}" w:lineRule="auto"/>
       <w:outlineLvl w:val="5"/>
     </w:pPr>
     <w:rPr>
-      <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
+      <w:rFonts w:ascii="${EDITOR_TYPOGRAPHY.fontFamilyName}" w:hAnsi="${EDITOR_TYPOGRAPHY.fontFamilyName}"/>
       <w:b/>
-      <w:sz w:val="32"/>
+      <w:sz w:val="${h6T.halfPt}"/>
+      <w:szCs w:val="${h6T.halfPt}"/>
     </w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Heading7" w:customStyle="1">
@@ -2897,15 +3175,21 @@ export async function generateWordDocx(
   <w:style w:type="paragraph" w:styleId="TableTitle" w:customStyle="1">
     <w:name w:val="Table Title"/>
     <w:basedOn w:val="Normal"/>
+    <w:pPr>
+      <w:spacing w:before="0" w:after="0" w:line="${bodyLineTwips}" w:lineRule="auto"/>
+    </w:pPr>
     <w:rPr>
       <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
-      <w:sz w:val="22"/>
+      <w:sz w:val="${EDITOR_TYPOGRAPHY.bodyHalfPt}"/>
     </w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Caption" w:customStyle="1">
     <w:name w:val="Caption"/>
     <w:basedOn w:val="Normal"/>
     <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="0" w:after="0" w:line="${bodyLineTwips}" w:lineRule="auto"/>
+    </w:pPr>
     <w:rPr>
       <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
       <w:i/>
@@ -2917,6 +3201,7 @@ export async function generateWordDocx(
     <w:basedOn w:val="Caption"/>
     <w:qFormat/>
     <w:pPr>
+      <w:spacing w:before="0" w:after="0" w:line="${bodyLineTwips}" w:lineRule="auto"/>
       <w:jc w:val="center"/>
     </w:pPr>
     <w:rPr>
@@ -2928,6 +3213,9 @@ export async function generateWordDocx(
   <w:style w:type="paragraph" w:styleId="FootnoteText" w:customStyle="1">
     <w:name w:val="footnote text"/>
     <w:basedOn w:val="Normal"/>
+    <w:pPr>
+      <w:spacing w:before="0" w:after="0" w:line="${bodyLineTwips}" w:lineRule="auto"/>
+    </w:pPr>
     <w:rPr>
       <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
       <w:sz w:val="18"/>
@@ -2938,8 +3226,8 @@ export async function generateWordDocx(
     <w:basedOn w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:ind w:left="720"/>
-      <w:spacing w:after="60"/>
+      <w:spacing w:before="0" w:after="0" w:line="${bodyLineTwips}" w:lineRule="auto"/>
+      <w:ind w:left="360"/>
     </w:pPr>
   </w:style>
   <w:style w:type="character" w:styleId="Hyperlink">

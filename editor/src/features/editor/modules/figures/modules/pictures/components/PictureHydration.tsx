@@ -48,6 +48,7 @@ export const PictureHydration: React.FC = () => {
 
     const foundFigureEls: HTMLElement[] = rawFound.filter(
       (fig) =>
+        !fig.closest("#print-root, .print-area, [data-thumb-page-id]") &&
         !fig.classList.contains("editor-shape-figure") &&
         !fig.classList.contains("editor-icon-figure") &&
         !fig.hasAttribute("data-shape-figure") &&
