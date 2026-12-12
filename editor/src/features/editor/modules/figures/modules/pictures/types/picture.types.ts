@@ -27,6 +27,15 @@ export interface CanvasPicture {
   width?: number;
   height?: number;
   rotate?: number;
+  flipH?: boolean;
+  flipV?: boolean;
+  opacity?: number;
+  shadow?: boolean | string;
+  borderColor?: string;
+  borderWidth?: number;
+  borderRadius?: number;
+  crop?: { top?: number; right?: number; bottom?: number; left?: number };
+  zIndex?: number;
   selected?: boolean;
 }
 

@@ -92,7 +92,7 @@ export const ShapeHydration: React.FC = () => {
           (p, i) =>
             p.id === newMounts[i].id &&
             p.mountEl === newMounts[i].mountEl &&
-            p.config.type === newMounts[i].config.type
+            JSON.stringify(p.config) === JSON.stringify(newMounts[i].config)
         )
       ) {
         return prev;

@@ -32,6 +32,12 @@ export interface IconConfig {
   width?: number;
   height?: number;
   rotate?: number;
+  flipH?: boolean;
+  flipV?: boolean;
+  opacity?: number;
+  shadow?: boolean | string;
+  zIndex?: number;
+  wrapMode?: string;
   color?: string;
   alignment?: "left" | "center" | "right";
   caption?: string;
@@ -55,7 +61,7 @@ export default function DocumentIconRenderer({
   const [width, setWidth] = useState<number>(config.width || 64);
   const [height, setHeight] = useState<number>(config.height || config.width || 64);
   const [rotate, setRotate] = useState<number>(config.rotate || 0);
-  const color = "#000000";
+  const [color, setColor] = useState<string>(config.color || "#000000");
   const [isSelected, setIsSelected] = useState<boolean>(() => isFigureSelected(figureEl));
   const [contextMenuPos, setContextMenuPos] = useState<{ x: number; y: number } | null>(null);
 
@@ -73,12 +79,24 @@ export default function DocumentIconRenderer({
     };
   }, [figureEl]);
 
-  // Ensure DOM config has color set to black
+  // Keep local state synchronized if config updates (e.g. color, rotate, dimensions on reload)
   useEffect(() => {
-    if (config.color !== "#000000") {
-      updateDOMConfig({ color: "#000000" });
+    if (config.color) setColor(config.color);
+    if (config.rotate !== undefined) setRotate(config.rotate);
+  }, [config.color, config.rotate]);
+
+  // Restore saved translate/zIndex on figure container after reload
+  useEffect(() => {
+    const px = config.x || 0;
+    const py = config.y || 0;
+    if ((px !== 0 || py !== 0) && figureEl.style.position !== "absolute") {
+      figureEl.style.transform = `translate(${px}px, ${py}px)`;
     }
-  }, [config.color]);
+    if (config.zIndex !== undefined) {
+      figureEl.style.zIndex = String(config.zIndex);
+      figureEl.setAttribute("data-z-index", String(config.zIndex));
+    }
+  }, [figureEl, config.x, config.y, config.zIndex]);
 
   const stateRef = useRef({ x, y, width, height });
   stateRef.current = { x, y, width, height };
@@ -654,27 +672,48 @@ export default function DocumentIconRenderer({
       style={{
         width: `${width}px`,
         height: `${height}px`,
-        transform: rotate ? `rotate(${rotate}deg)` : undefined,
+        opacity: config.opacity ?? 1,
+        filter:
+          typeof config.shadow === "string"
+            ? config.shadow
+            : config.shadow
+              ? "drop-shadow(0 4px 8px rgba(0,0,0,0.22))"
+              : undefined,
+        transform:
+          [
+            rotate ? `rotate(${rotate}deg)` : "",
+            config.flipH ? "scaleX(-1)" : "",
+            config.flipV ? "scaleY(-1)" : "",
+          ]
+            .filter(Boolean)
+            .join(" ") || undefined,
       }}
     >
       {/* SELECTION OVERLAY BOUNDING BOX WHEN SELECTED */}
       {isSelected && (
-        <div className="absolute inset-0 border border-dashed border-primary/80 pointer-events-none rounded-xs z-20" />
+        <div
+          data-editor-ui="true"
+          className="absolute inset-0 border border-dashed border-primary/80 pointer-events-none rounded-xs z-20"
+        />
       )}
 
       {/* RENDER ICON */}
-      <div className="w-full h-full flex items-center justify-center relative overflow-hidden rounded-xs [&_svg]:!text-foreground [&_svg_*[fill]:not([fill='none'])]:!fill-foreground [&_svg_*[stroke]:not([stroke='none'])]:!stroke-foreground">
+      <div className="w-full h-full flex items-center justify-center relative overflow-hidden rounded-xs">
         <Icon
           icon={config.icon}
-          style={{ width: "100%", height: "100%", color: color }}
+          style={{ width: "100%", height: "100%", color }}
         />
       </div>
 
       {/* TOP ROTATION CONNECTOR & KNOB WHEN SELECTED */}
       {isSelected && (
         <>
-          <div className="w-0.5 h-4 bg-foreground dark:bg-secondary absolute -top-4 left-1/2 -translate-x-1/2 pointer-events-none z-30" />
           <div
+            data-editor-ui="true"
+            className="w-0.5 h-4 bg-foreground dark:bg-secondary absolute -top-4 left-1/2 -translate-x-1/2 pointer-events-none z-30"
+          />
+          <div
+            data-editor-ui="true"
             onPointerDown={handleRotatePointerDown}
             className="rotate-handle absolute -top-8 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-foreground text-primary-foreground dark:bg-muted dark:text-secondary flex items-center justify-center shadow-md cursor-grab active:cursor-grabbing z-40 hover:scale-110 transition-transform"
             title="Rotate icon"
@@ -689,48 +728,56 @@ export default function DocumentIconRenderer({
         <>
           {/* Top-Left */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "nw")}
             className="resize-handle absolute top-0 left-0 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-card border-2 border-primary shadow-md cursor-nwse-resize z-50 hover:scale-125 transition-transform"
             title="Resize icon (Top-Left)"
           />
           {/* Top-Middle */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "n")}
             className="resize-handle absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-card border-2 border-primary shadow-md cursor-ns-resize z-50 hover:scale-125 transition-transform"
             title="Resize icon height (Top-Center)"
           />
           {/* Top-Right */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "ne")}
             className="resize-handle absolute top-0 right-0 translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-card border-2 border-primary shadow-md cursor-nesw-resize z-50 hover:scale-125 transition-transform"
             title="Resize icon (Top-Right)"
           />
           {/* Middle-Right */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "e")}
             className="resize-handle absolute top-1/2 right-0 translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-card border-2 border-primary shadow-md cursor-ew-resize z-50 hover:scale-125 transition-transform"
             title="Resize icon width (Middle-Right)"
           />
           {/* Bottom-Right */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "se")}
             className="resize-handle absolute bottom-0 right-0 translate-x-1/2 translate-y-1/2 w-3.5 h-3.5 rounded-full bg-card border-2 border-primary shadow-md cursor-nwse-resize z-50 hover:scale-125 transition-transform"
             title="Resize icon (Bottom-Right)"
           />
           {/* Bottom-Middle */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "s")}
             className="resize-handle absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-3.5 h-3.5 rounded-full bg-card border-2 border-primary shadow-md cursor-ns-resize z-50 hover:scale-125 transition-transform"
             title="Resize icon height (Bottom-Center)"
           />
           {/* Bottom-Left */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "sw")}
             className="resize-handle absolute bottom-0 left-0 -translate-x-1/2 translate-y-1/2 w-3.5 h-3.5 rounded-full bg-card border-2 border-primary shadow-md cursor-nesw-resize z-50 hover:scale-125 transition-transform"
             title="Resize icon (Bottom-Left)"
           />
           {/* Middle-Left */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "w")}
             className="resize-handle absolute top-1/2 left-0 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-card border-2 border-primary shadow-md cursor-ew-resize z-50 hover:scale-125 transition-transform"
             title="Resize icon width (Middle-Left)"

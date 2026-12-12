@@ -2348,6 +2348,7 @@ export const DocumentSmartArtRenderer: React.FC<DocumentSmartArtRendererProps> =
          -------------------------------------------------------- */}
       {isPrimarySelected && showTextPane && (
         <div
+          data-editor-ui="true"
           className="w-56 shrink-0 h-full border-r border-secondary dark:border-muted bg-muted dark:bg-[#0c1622] rounded-l-xl p-3 flex flex-col justify-between z-20 shadow-xs"
           onClick={(e) => e.stopPropagation()}
         >

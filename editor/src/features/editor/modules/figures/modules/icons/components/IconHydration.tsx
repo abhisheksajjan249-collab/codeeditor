@@ -57,7 +57,7 @@ export const IconHydration: React.FC = () => {
             // fallback
           }
         }
-        config.color = "#000000";
+        config.color = config.color || "#000000";
 
         const existing = mountsRef.current.find(
           (m) => m.id === iconId && m.mountEl === mountEl
@@ -83,7 +83,7 @@ export const IconHydration: React.FC = () => {
           (p, i) =>
             p.id === newMounts[i].id &&
             p.mountEl === newMounts[i].mountEl &&
-            p.config.icon === newMounts[i].config.icon
+            JSON.stringify(p.config) === JSON.stringify(newMounts[i].config)
         )
       ) {
         return prev;

@@ -24,11 +24,17 @@ export interface CanvasShape {
   width: number;
   height: number;
   rotate: number;
+  flipH?: boolean;
+  flipV?: boolean;
   fillColor: string;
   strokeColor: string;
   strokeWidth: number;
   opacity?: number;
+  shadow?: boolean | string;
+  zIndex?: number;
+  wrapMode?: string;
   text?: string;
+  textColor?: string;
   alignment?: "left" | "center" | "right";
   caption?: string;
   selected?: boolean;

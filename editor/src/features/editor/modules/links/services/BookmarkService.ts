@@ -13,6 +13,47 @@ import { extractBookmarksFromDom } from '../utils/extractBookmarks';
 import { generateReferenceId } from '../utils/generateReferenceId';
 
 export class BookmarkService {
+  /** Captures a cloned Range if the current selection sits inside a live document page body. */
+  captureLiveEditorRange(): Range | null {
+    if (typeof window === 'undefined') return null;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return null;
+    const r = sel.getRangeAt(0);
+    const node = r.commonAncestorContainer;
+    const el = node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement;
+    if (!el || el.closest('aside, nav, [role="dialog"], [data-thumb-page-id]')) return null;
+    const pageBody = el.closest('[data-editor-page][contenteditable="true"]');
+    return pageBody ? r.cloneRange() : null;
+  }
+
+  /** Resolves the live editable page body element from saved range, ref, or activePageId. */
+  resolveTargetEditor(
+    preferredEditor?: HTMLElement | null,
+    activePageId?: string | null,
+    savedRange?: Range | null
+  ): HTMLElement | null {
+    const rangeContainer = savedRange?.commonAncestorContainer;
+    const rangeHost = rangeContainer
+      ? ((rangeContainer.nodeType === Node.ELEMENT_NODE
+          ? (rangeContainer as HTMLElement)
+          : rangeContainer.parentElement)?.closest('[data-editor-page][contenteditable="true"]') as HTMLElement | null)
+      : null;
+
+    if (rangeHost && rangeHost.isConnected) return rangeHost;
+    if (preferredEditor && preferredEditor.isConnected) return preferredEditor;
+    if (typeof document === 'undefined') return null;
+    if (activePageId) {
+      const byId = document.querySelector<HTMLElement>(
+        `[data-editor-page="${CSS.escape(activePageId)}"][contenteditable="true"]`
+      );
+      if (byId) return byId;
+    }
+    return (
+      document.querySelector<HTMLElement>('[data-editor-page][contenteditable="true"]:focus') ||
+      document.querySelector<HTMLElement>('[data-editor-page][contenteditable="true"]')
+    );
+  }
+
   /**
    * Scans editor for all bookmarks and their locations.
    */
@@ -28,18 +69,37 @@ export class BookmarkService {
     bookmarkName: string,
     savedRange?: Range | null
   ): BookmarkItem | null {
-    if (!editor || !bookmarkName.trim()) return null;
-
     const trimmedName = bookmarkName.trim();
+    if (!trimmedName) return null;
+
+    // Resolve target page editable root: savedRange host -> provided editor (if connected) -> focused/active editor -> first page
+    const rangeContainer = savedRange?.commonAncestorContainer;
+    const rangeHost =
+      rangeContainer
+        ? ((rangeContainer.nodeType === Node.ELEMENT_NODE
+            ? (rangeContainer as HTMLElement)
+            : rangeContainer.parentElement)?.closest('[data-editor-page][contenteditable="true"]') as HTMLElement | null)
+        : null;
+
+    const targetEditor =
+      (rangeHost && rangeHost.isConnected ? rangeHost : null) ||
+      (editor && editor.isConnected ? editor : null) ||
+      (typeof document !== 'undefined'
+        ? (document.querySelector<HTMLElement>('[data-editor-page][contenteditable="true"]:focus') ||
+          document.querySelector<HTMLElement>('[data-editor-page][contenteditable="true"]'))
+        : null);
+
+    if (!targetEditor) return null;
+
     const id = generateReferenceId('bookmark', trimmedName);
 
-    // If no savedRange provided, try getting current selection from editor
-    const selection = window.getSelection();
-    let range: Range | null = savedRange || null;
+    const selection = typeof window !== 'undefined' ? window.getSelection() : null;
+    let range: Range | null =
+      savedRange && targetEditor.contains(savedRange.commonAncestorContainer) ? savedRange : null;
 
     if (!range && selection && selection.rangeCount > 0) {
       const currentR = selection.getRangeAt(0);
-      if (editor.contains(currentR.commonAncestorContainer)) {
+      if (targetEditor.contains(currentR.commonAncestorContainer)) {
         range = currentR;
       }
     }
@@ -52,12 +112,9 @@ export class BookmarkService {
     anchor.title = `Bookmark: ${trimmedName}`;
 
     let bookmarkElement: HTMLElement;
-
-    // Check if range has actual non-empty text selected
     const selectedText = range ? range.toString().trim() : '';
 
     if (range && selectedText.length > 0) {
-      // User actually selected text in the document
       try {
         range.surroundContents(anchor);
       } catch {
@@ -70,36 +127,83 @@ export class BookmarkService {
       }
       bookmarkElement = anchor;
     } else if (range) {
-      // Cursor position or empty/whitespace selection
-      // Insert BOTH bookmark symbol 🔖 AND bookmark name so text is always present!
       anchor.innerHTML = `🔖 ${escapeHtml(trimmedName)}`;
       try {
-        range.deleteContents();
-        range.insertNode(anchor);
+        // If inside a placeholder empty <p><br></p>, clear the trailing placeholder <br> cleanly
+        const startEl =
+          range.startContainer.nodeType === Node.ELEMENT_NODE
+            ? (range.startContainer as HTMLElement)
+            : range.startContainer.parentElement;
+        const pBlock = startEl?.closest('p');
+        if (pBlock && !pBlock.textContent?.trim() && pBlock.querySelectorAll('br').length === 1 && !pBlock.querySelector('img, svg, table')) {
+          pBlock.innerHTML = '';
+          pBlock.appendChild(anchor);
+        } else {
+          range.deleteContents();
+          range.insertNode(anchor);
+        }
       } catch {
-        editor.appendChild(anchor);
+        const lastP = targetEditor.querySelector('p:last-of-type');
+        if (lastP && targetEditor.contains(lastP)) {
+          lastP.appendChild(anchor);
+        } else {
+          const p = document.createElement('p');
+          p.appendChild(anchor);
+          targetEditor.appendChild(p);
+        }
       }
       bookmarkElement = anchor;
     } else {
-      // Fallback insertion at end of editor
+      // Fallback: place cleanly inside last paragraph (or new paragraph) on page
       anchor.innerHTML = `🔖 ${escapeHtml(trimmedName)}`;
-      editor.appendChild(anchor);
+      const paragraphs = targetEditor.querySelectorAll('p');
+      const lastP = paragraphs.length > 0 ? paragraphs[paragraphs.length - 1] : null;
+      if (lastP) {
+        if (!lastP.textContent?.trim() && lastP.querySelectorAll('br').length === 1 && !lastP.querySelector('img, svg, table')) {
+          lastP.innerHTML = '';
+        } else if (lastP.lastChild) {
+          lastP.appendChild(document.createTextNode(' '));
+        }
+        lastP.appendChild(anchor);
+      } else {
+        const p = document.createElement('p');
+        p.appendChild(anchor);
+        targetEditor.appendChild(p);
+      }
       bookmarkElement = anchor;
     }
 
-    // Determine page number
-    let pageNumber = 1;
-    const pageEl = bookmarkElement.closest('[data-page-id], section[data-page-id]');
-    if (pageEl) {
-      const allPages = Array.from(document.querySelectorAll('[data-page-id]'));
-      const pageIdx = allPages.indexOf(pageEl);
-      if (pageIdx !== -1) {
-        pageNumber = pageIdx + 1;
+    // Add space after inserted bookmark and place caret right after it
+    if (!selectedText) {
+      const space = document.createTextNode('\u00A0');
+      bookmarkElement.after(space);
+      try {
+        if (selection) {
+          const afterRange = document.createRange();
+          afterRange.setStartAfter(space);
+          afterRange.collapse(true);
+          selection.removeAllRanges();
+          selection.addRange(afterRange);
+        }
+      } catch {
+        // Ignore caret placement errors
       }
     }
 
-    // Dispatch input event to sync documentModel
-    editor.dispatchEvent(new Event('input', { bubbles: true }));
+    // Compute accurate 1-based page number from top-level workspace sections
+    let pageNumber = 1;
+    const pageSec = bookmarkElement.closest<HTMLElement>('section[data-page-id]');
+    if (pageSec && typeof document !== 'undefined') {
+      const liveSections = Array.from(document.querySelectorAll<HTMLElement>('section[data-page-id]')).filter(
+        (el) => !el.closest('aside, nav, header, [role="dialog"]') && !el.hasAttribute('data-thumb-page-id')
+      );
+      const pid = pageSec.getAttribute('data-page-id');
+      const idx = liveSections.findIndex((s) => s === pageSec || (pid && s.getAttribute('data-page-id') === pid));
+      if (idx !== -1) pageNumber = idx + 1;
+    }
+
+    // Dispatch input event so React Workspace onInput & documentModel sync immediately
+    targetEditor.dispatchEvent(new Event('input', { bubbles: true }));
 
     return {
       id,
@@ -111,29 +215,35 @@ export class BookmarkService {
     };
   }
 
+  private findLiveBookmarkElement(container: HTMLElement | null, idOrName: string): HTMLElement | null {
+    if (!idOrName) return null;
+    const escaped = CSS.escape(idOrName);
+    const selector = `#${escaped}, [data-bookmark="${escaped}"], [data-bookmark-id="${escaped}"]`;
+    const findIn = (searchRoot: Element | Document): HTMLElement | null => {
+      const matches = Array.from(searchRoot.querySelectorAll<HTMLElement>(selector));
+      return matches.find((el) => !el.closest('aside, nav, [role="dialog"], [data-thumb-page-id]')) || null;
+    };
+    return (container ? findIn(container) : null) || (typeof document !== 'undefined' ? findIn(document) : null);
+  }
+
   /**
    * Deletes bookmark anchor without deleting the inner text.
    */
   deleteBookmark(container: HTMLElement | null, idOrName: string): boolean {
-    if (!container) return false;
-
-    // Search by ID or data-bookmark attribute
-    const escaped = CSS.escape(idOrName);
-    const target = container.querySelector<HTMLElement>(`#${escaped}, [data-bookmark="${escaped}"], [data-bookmark-id="${escaped}"]`);
-
+    const target = this.findLiveBookmarkElement(container, idOrName);
     if (!target) return false;
 
+    const ownerEditor = (target.closest('[data-editor-page][contenteditable="true"]') as HTMLElement | null) || container;
     const parent = target.parentNode;
     if (!parent) return false;
 
-    // Preserve children / text nodes
     while (target.firstChild) {
       parent.insertBefore(target.firstChild, target);
     }
     parent.removeChild(target);
     parent.normalize();
 
-    container.dispatchEvent(new Event('input', { bubbles: true }));
+    ownerEditor?.dispatchEvent(new Event('input', { bubbles: true }));
 
     return true;
   }
@@ -142,19 +252,7 @@ export class BookmarkService {
    * Navigates to target bookmark, smoothly scrolls into view, selects text, and applies highlight flash effect.
    */
   navigateToBookmark(container: HTMLElement | null, idOrName: string): boolean {
-    const root = container || (typeof document !== 'undefined' ? document.body : null);
-    if (!root || !idOrName) return false;
-
-    const escaped = CSS.escape(idOrName);
-    const target =
-      root.querySelector<HTMLElement>(`#${escaped}`) ||
-      root.querySelector<HTMLElement>(`[data-bookmark="${escaped}"]`) ||
-      root.querySelector<HTMLElement>(`[data-bookmark-id="${escaped}"]`) ||
-      (typeof document !== 'undefined'
-        ? document.querySelector<HTMLElement>(`#${escaped}`) ||
-          document.querySelector<HTMLElement>(`[data-bookmark="${escaped}"]`) ||
-          document.querySelector<HTMLElement>(`[data-bookmark-id="${escaped}"]`)
-        : null);
+    const target = this.findLiveBookmarkElement(container, idOrName);
 
     if (!target) return false;
 

@@ -1,6 +1,7 @@
 import type { DocumentModel } from "../store/documentModel";
 
 import { generateWordDocx } from "./docxGeneratorService";
+import { collectLiveDocumentSnapshot } from "../utils/exportSnapshotUtil";
 
 
 export interface DocumentMeta {
@@ -654,6 +655,21 @@ ${html}
      Export DOCX (OpenXML Word Document)
 
   ========================================================== */
+
+
+  async exportLiveDOCX(
+
+    model: DocumentModel,
+
+    options?: { tableAutoFitMode?: "fixed" | "contents" | "window"; exportMarkupMode?: "markup" | "final" | "original" }
+
+  ): Promise<Blob> {
+
+    const snapshot = await collectLiveDocumentSnapshot(model, { forDocx: true });
+
+    return generateWordDocx(snapshot, options);
+
+  },
 
 
   async exportDOCX(

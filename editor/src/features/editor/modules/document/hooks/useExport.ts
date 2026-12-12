@@ -9,9 +9,10 @@
  */
 
 import { useState, useCallback } from "react";
-import { useDocumentModel, type PageModel } from "../../../store/documentModel";
+import { useDocumentModel } from "../../../store/documentModel";
 import { generateWordDocx } from "../../../services/docxGeneratorService";
 import { printService } from "../../../services/printService";
+import { collectLiveDocumentSnapshot, collectAllPagesStructuredText } from "../../../utils/exportSnapshotUtil";
 
 export type ExportFormat = "pdf" | "docx" | "html" | "txt";
 
@@ -24,40 +25,7 @@ export function useExport() {
     const resolvedName = filename || (model.title || "document").replace(/[^a-zA-Z0-9_\-\s]/g, "").trim() || "document";
     try {
       if (format === "docx") {
-        const updatedPageHtml: Record<string, string> = { ...model.pageHtml };
-        const pages = model.pages && model.pages.length > 0
-          ? model.pages
-          : [{ id: "p1", sectionId: model.sections?.[0]?.id || "s1" }];
-
-        pages.forEach((p: PageModel) => {
-          const pageContentEl =
-            (document.querySelector(`[data-editor-page="${p.id}"]`) as HTMLElement | null) ||
-            (document.querySelector(`section[data-page-id="${p.id}"] [data-editor-page]`) as HTMLElement | null) ||
-            (document.querySelector(`section[data-page-id="${p.id}"] [contenteditable="true"]`) as HTMLElement | null) ||
-            (document.querySelector(`[data-page-id="${p.id}"] [contenteditable]`) as HTMLElement | null);
-          if (pageContentEl) {
-            updatedPageHtml[p.id] = pageContentEl.innerHTML;
-          }
-        });
-        const activeModel = {
-          ...model,
-          pages,
-          sections: model.sections && model.sections.length > 0
-            ? model.sections
-            : [{
-                id: "s1",
-                header: "",
-                footer: "",
-                differentFirstPage: false,
-                differentOddEven: false,
-                firstHeader: "",
-                firstFooter: "",
-                evenHeader: "",
-                evenFooter: "",
-                showPageNumbers: false,
-              }],
-          pageHtml: updatedPageHtml,
-        };
+        const activeModel = await collectLiveDocumentSnapshot(model, { forDocx: true });
         const blob = await generateWordDocx(activeModel, {
           tableAutoFitMode: "fixed",
           exportMarkupMode: "markup",
@@ -71,8 +39,10 @@ export function useExport() {
         window.document.body.removeChild(a);
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       } else if (format === "html") {
-        const editorElement = document.querySelector(".prose-doc") || document.body;
-        const content = editorElement.innerHTML;
+        const snapshot = await collectLiveDocumentSnapshot(model, { forDocx: false });
+        const content = snapshot.pages
+          .map((p) => `<section data-page-id="${p.id}">${snapshot.pageHtml[p.id] || ""}</section>`)
+          .join("\n<hr style=\"page-break-after:always;border:none;\"/>\n");
         const blob = new Blob([content], { type: "text/html" });
         const url = URL.createObjectURL(blob);
         const a = window.document.createElement("a");
@@ -81,8 +51,11 @@ export function useExport() {
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       } else if (format === "txt") {
-        const editorElement = document.querySelector(".prose-doc") || document.body;
-        const text = (editorElement as HTMLElement).innerText || "";
+        const structured = collectAllPagesStructuredText(model);
+        const text = structured.pages
+          .map((p) => p.blocks.join("\n"))
+          .filter(Boolean)
+          .join("\n\n---\n\n");
         const blob = new Blob([text], { type: "text/plain" });
         const url = URL.createObjectURL(blob);
         const a = window.document.createElement("a");
@@ -91,7 +64,7 @@ export function useExport() {
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       } else {
-        printService.printDocument();
+        await printService.printDocument();
       }
     } catch (err) {
       console.error("Export failed:", err);

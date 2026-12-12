@@ -62,6 +62,7 @@ export default function Workspace() {
     setPageHtml,
     addPage,
     removePage,
+    updatePage,
     updateSection,
   } = useDocumentModel();
 
@@ -329,7 +330,7 @@ export default function Workspace() {
       {/* WORD HORIZONTAL RULER */}
       {settings?.showRuler !== false && viewMode !== "read" && (
         <DocumentRuler
-          pageWidth={activePageWidth || 794}
+          pageWidth={activePageWidth || 816}
           zoom={zoom || 100}
           marginLeft={activeMarginLeft ?? 96}
           marginRight={activeMarginRight ?? 96}
@@ -445,6 +446,7 @@ export default function Workspace() {
                 }}
                 onChange={(html) => setPageHtml(page.id, html)}
                 onAddPage={addPage}
+                onUpdatePage={updatePage}
                 onRemovePage={removePage}
                 onSetPageHtml={setPageHtml}
                 onSetActivePage={setActivePage}
@@ -710,7 +712,7 @@ function isCursorAtEnd(container: HTMLElement): boolean {
 }
 
 // --------------------------------------------------------------------------
-// Helper: Split a single overflowing paragraph at container boundary
+// Helper: Split a single overflowing paragraph at container boundary (binary search)
 // --------------------------------------------------------------------------
 function splitLongParagraphAtOverflow(
   p: HTMLElement,
@@ -722,23 +724,41 @@ function splitLongParagraphAtOverflow(
     let textNode: Text | null = null;
     let splitOffset = -1;
     const containerBottom = effectiveMaxBottom ?? container.getBoundingClientRect().bottom;
+    const probeRange = document.createRange();
 
     while ((textNode = walker.nextNode() as Text | null)) {
       const len = textNode.textContent?.length || 0;
       if (len === 0) continue;
-      const range = document.createRange();
-      for (let o = 0; o <= len; o++) {
-        range.setStart(textNode, o);
-        range.setEnd(textNode, o);
-        const rect = range.getBoundingClientRect();
-        if (rect.bottom > containerBottom - 4) {
-          const text = textNode.textContent || "";
-          const lastSpace = text.lastIndexOf(" ", o);
-          splitOffset = lastSpace > 0 ? lastSpace + 1 : o;
-          break;
+
+      probeRange.setStart(textNode, len);
+      probeRange.setEnd(textNode, len);
+      if (probeRange.getBoundingClientRect().bottom <= containerBottom - 2) {
+        continue;
+      }
+
+      // Binary search for the exact character offset crossing containerBottom
+      let lo = 0;
+      let hi = len;
+      let firstOverflow = len;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        probeRange.setStart(textNode, mid);
+        probeRange.setEnd(textNode, mid);
+        const r = probeRange.getBoundingClientRect();
+        if (r.height > 0 && r.bottom > containerBottom - 2) {
+          firstOverflow = mid;
+          hi = mid - 1;
+        } else {
+          lo = mid + 1;
         }
       }
-      if (splitOffset !== -1) break;
+
+      if (firstOverflow <= len) {
+        const text = textNode.textContent || "";
+        const lastSpace = text.lastIndexOf(" ", firstOverflow);
+        splitOffset = lastSpace > 0 ? lastSpace + 1 : firstOverflow;
+        break;
+      }
     }
 
     if (textNode && splitOffset > 0) {
@@ -746,7 +766,12 @@ function splitLongParagraphAtOverflow(
       range.setStart(textNode, splitOffset);
       range.setEnd(p, p.childNodes.length);
       const fragment = range.extractContents();
+      const hasContent =
+        (fragment.textContent || "").trim().length > 0 ||
+        Boolean(fragment.querySelector("img, svg, canvas, table, br"));
+      if (!hasContent) return null;
       const newP = p.cloneNode(false) as HTMLElement;
+      newP.removeAttribute("id");
       newP.appendChild(fragment);
       p.parentElement?.insertBefore(newP, p.nextSibling);
       return newP;
@@ -755,6 +780,47 @@ function splitLongParagraphAtOverflow(
     // ignore
   }
   return null;
+}
+
+// --------------------------------------------------------------------------
+// Helper: Split a multi-row table across page boundary cleanly without leaving gaps
+// --------------------------------------------------------------------------
+function splitTableAtOverflow(
+  table: HTMLTableElement,
+  maxBottom: number
+): HTMLTableElement | null {
+  try {
+    const tHead = table.tHead;
+    const bodyRows = Array.from(table.rows).filter((r) => r.parentElement !== tHead);
+    if (bodyRows.length < 2) return null;
+
+    // Require at least the first body row to fit cleanly on the current page
+    const firstRowBottom = bodyRows[0].getBoundingClientRect().bottom;
+    if (firstRowBottom <= 0 || firstRowBottom > maxBottom + 2) return null;
+
+    const firstOverflowIdx = bodyRows.findIndex(
+      (r, idx) => idx > 0 && r.getBoundingClientRect().bottom > maxBottom + 2
+    );
+    if (firstOverflowIdx <= 0 || firstOverflowIdx >= bodyRows.length) return null;
+
+    const contTable = table.cloneNode(false) as HTMLTableElement;
+    contTable.removeAttribute("id");
+    contTable.setAttribute("data-continued-table", "true");
+
+    const colgroup = table.querySelector(":scope > colgroup");
+    if (colgroup) contTable.appendChild(colgroup.cloneNode(true));
+    if (tHead) contTable.appendChild(tHead.cloneNode(true));
+
+    const contTbody = document.createElement("tbody");
+    const movingRows = bodyRows.slice(firstOverflowIdx);
+    movingRows.forEach((tr) => contTbody.appendChild(tr));
+    contTable.appendChild(contTbody);
+
+    table.parentElement?.insertBefore(contTable, table.nextSibling);
+    return contTable;
+  } catch {
+    return null;
+  }
 }
 
 // --------------------------------------------------------------------------
@@ -1073,7 +1139,8 @@ interface DocumentPageProps {
   onSetActiveTable: (table: HTMLTableElement | null) => void;
   onActivate: () => void;
   onChange: (html: string) => void;
-  onAddPage: (afterPageId?: string, initialHtml?: string) => string;
+  onAddPage: (afterPageId?: string, initialHtml?: string, options?: { focus?: boolean; manualBreak?: boolean }) => string;
+  onUpdatePage: (pageId: string, patch: Partial<PageModel>) => void;
   onRemovePage: (pageId: string) => void;
   onSetPageHtml: (pageId: string, html: string) => void;
   onSetActivePage: (id: string | null) => void;
@@ -1103,6 +1170,7 @@ function DocumentPage({
   onActivate,
   onChange,
   onAddPage,
+  onUpdatePage,
   onRemovePage,
   onSetPageHtml,
   onSetActivePage,
@@ -1113,6 +1181,7 @@ function DocumentPage({
   const localEditorRef = useRef<HTMLDivElement | null>(null);
   const lastHtmlRef = useRef<string | null>(null);
   const consecutiveEnterRef = useRef<boolean>(false);
+  const isReflowingRef = useRef<boolean>(false);
   const [isDocumentSurfaceDark, setIsDocumentSurfaceDark] = useState<boolean>(() =>
     isDarkColorValue(section?.pageColor || "#ffffff")
   );
@@ -1593,7 +1662,7 @@ function DocumentPage({
   // If content overflows -> moves ONLY the overflowing children to next page.
   // ------------------------------------------------------------------------
   const checkAndPaginateOverflow = useCallback(() => {
-    if (isEditingChartOnThisPage) return;
+    if (isEditingChartOnThisPage || isWeb || isDraft || isImportedPdfPage || isReflowingRef.current) return;
 
     const container = localEditorRef.current;
     if (!container) return;
@@ -1605,11 +1674,16 @@ function DocumentPage({
     if (containerRect.height === 0) return;
 
     const scale = zoom / 100;
-    // Available writing boundary: container top + contentHeight * scale minus bottom margin tolerance
-    const maxBottom = containerRect.top + contentHeight * scale - Math.max(16, bodyPaddingBottom) * scale;
+    // Available writing boundary: header + content + footer = exact pageHeight
+    const maxBottom = containerRect.top + contentHeight * scale - 2;
 
     if (children.length === 1) {
-      if (container.scrollHeight > contentHeight + 4 || container.offsetHeight > contentHeight + 4) {
+      if (children[0].tagName === "TABLE") {
+        const splitTbl = splitTableAtOverflow(children[0] as HTMLTableElement, maxBottom);
+        if (splitTbl) {
+          children = Array.from(container.children) as HTMLElement[];
+        }
+      } else if (container.scrollHeight > contentHeight + 4 || container.offsetHeight > contentHeight + 4) {
         splitLongParagraphAtOverflow(children[0], container, maxBottom);
         children = Array.from(container.children) as HTMLElement[];
       }
@@ -1627,11 +1701,8 @@ function DocumentPage({
     let splitIdx = -1;
 
     if (breakIdx !== -1 && breakIdx < children.length - 1) {
-      // Forced Page Break: split immediately at the element right after the page break
       splitIdx = breakIdx + 1;
     } else {
-      // Normal Height-based Overflow Check:
-      // Paginate if container height exceeds usable space OR a non-pinned figure extends past bottom boundary
       const hasFlowFigOverflow = elementHasOverflowingFlowFigure(container, maxBottom);
       if (
         !hasFlowFigOverflow &&
@@ -1644,18 +1715,14 @@ function DocumentPage({
       const columnCount = section?.columns?.count ?? 1;
       const isMultiColumn = columnCount > 1;
 
-      // Find the first child whose boundary exceeds the writing area
       for (let i = 0; i < children.length; i++) {
         const childRect = children[i].getBoundingClientRect();
 
         if (isMultiColumn) {
-          // Multi-column layout overflow check:
-          // 1. Child spilled past the right edge of container into an overflow column
           const isPastRightBoundary =
             childRect.right > containerRect.right - marginR * scale + 10 ||
             childRect.left >= containerRect.right - marginR * scale;
 
-          // 2. Child is in the last column and exceeds bottom boundary
           const approxColWidth =
             (containerRect.width - (marginL + marginR) * scale - (columnCount - 1) * (section?.columns?.gap ?? 32) * scale) /
             columnCount;
@@ -1668,10 +1735,9 @@ function DocumentPage({
             break;
           }
         } else {
-          // Single column layout
           if (
             childRect.bottom > maxBottom ||
-            children[i].offsetTop + children[i].offsetHeight > contentHeight - bodyPaddingBottom ||
+            children[i].offsetTop + children[i].offsetHeight > contentHeight + 2 ||
             elementHasOverflowingFlowFigure(children[i], maxBottom)
           ) {
             splitIdx = i;
@@ -1680,33 +1746,32 @@ function DocumentPage({
         }
       }
 
-      // If the very first block is the overflowing block, split it at the page
-      // boundary instead of returning early. This is important when the first
-      // paragraph itself is taller than the usable page area (for example after
-      // Enter or increasing the font size).
-      if (splitIdx === 0 && !isMultiColumn) {
-        const firstBlock = children[0];
-        const isSplittableTextBlock = firstBlock.matches(
-          "p, h1, h2, h3, h4, h5, h6, li, blockquote"
-        );
-        if (isSplittableTextBlock) {
-          const splitBlock = splitLongParagraphAtOverflow(firstBlock, container, maxBottom);
+      // Split a multi-row table cleanly or a long paragraph mid-page instead of creating huge gaps
+      if (splitIdx >= 0 && !isMultiColumn && children[splitIdx]) {
+        const targetBlock = children[splitIdx];
+        if (targetBlock.tagName === "TABLE") {
+          const splitTbl = splitTableAtOverflow(targetBlock as HTMLTableElement, maxBottom);
+          if (splitTbl) {
+            children = Array.from(container.children) as HTMLElement[];
+            splitIdx = splitIdx + 1;
+          }
+        } else if (
+          targetBlock.matches("p, blockquote") &&
+          (splitIdx === 0 || targetBlock.getBoundingClientRect().top < maxBottom - 36 * scale)
+        ) {
+          const splitBlock = splitLongParagraphAtOverflow(targetBlock, container, maxBottom);
           if (splitBlock) {
             children = Array.from(container.children) as HTMLElement[];
-            // The original first block remains on this page; its split-off
-            // continuation is now the first overflow node.
-            splitIdx = 1;
+            splitIdx = splitIdx + 1;
           }
         }
       }
     }
 
-    // If all children fit within available writing space, do nothing!
     if (splitIdx <= 0) {
       return;
     }
 
-    // Keep at least the first child on the page
     const safeSplitIdx = Math.max(1, splitIdx);
     if (safeSplitIdx >= children.length) {
       return;
@@ -1715,64 +1780,36 @@ function DocumentPage({
     const overflowNodes = children.slice(safeSplitIdx);
     if (overflowNodes.length === 0) return;
 
-    const sel = window.getSelection();
-    const isCaretInOverflow = Boolean(
-      sel &&
-      sel.rangeCount > 0 &&
-      overflowNodes.some((node) => node.contains(sel.anchorNode))
-    );
+    isReflowingRef.current = true;
+    try {
+      const sel = window.getSelection();
+      const isCaretInOverflow = Boolean(
+        sel &&
+        sel.rangeCount > 0 &&
+        overflowNodes.some((node) => node.contains(sel.anchorNode))
+      );
 
-    // Build HTML for overflowing content
-    const tempDiv = document.createElement("div");
-    overflowNodes.forEach((node) => tempDiv.appendChild(node.cloneNode(true)));
-    normalizeOverflowingFiguresInTemp(tempDiv);
-    const overflowHtml = cleanChartMountsForHtml(tempDiv.innerHTML.trim());
+      const tempDiv = document.createElement("div");
+      overflowNodes.forEach((node) => tempDiv.appendChild(node.cloneNode(true)));
+      normalizeOverflowingFiguresInTemp(tempDiv);
+      const overflowHtml = cleanChartMountsForHtml(tempDiv.innerHTML.trim());
 
-    // Remove overflowing content from current page
-    overflowNodes.forEach((node) => node.remove());
-    if (breakIdx !== -1 && breakIdx < children.length) {
-      const marker = children[breakIdx];
-      if (marker && marker.parentElement === container) {
-        marker.remove();
-      }
-    }
-    const remainingHtml = cleanChartMountsForHtml(container.innerHTML.trim()) || "<p><br/></p>";
-    lastHtmlRef.current = remainingHtml;
-    onChange(remainingHtml);
-
-    // Distribute overflowing content to next page
-    const currentIdx = allPages.findIndex((p) => p.id === pageId);
-    const nextPage = allPages[currentIdx + 1];
-
-    if (!nextPage) {
-      // Current page is the LAST page and genuinely overflowed:
-      // Create EXACTLY ONE new page using existing addPage function
-      const newPageId = onAddPage(pageId, overflowHtml);
-      if (isCaretInOverflow) {
-        setTimeout(() => {
-          onSetActivePage(newPageId);
-          focusPage(newPageId, "start");
-        }, 50);
-      }
-    } else {
-      const existingNextHtml = pageHtmlMap[nextPage.id] || "";
-      const isNextBlank =
-        !existingNextHtml ||
-        existingNextHtml.trim() === "<p><br/></p>" ||
-        existingNextHtml.trim() === "<p><br></p>" ||
-        existingNextHtml.trim() === "<p></p>";
-
-      if (isNextBlank) {
-        onSetPageHtml(nextPage.id, overflowHtml);
-        if (isCaretInOverflow) {
-          setTimeout(() => {
-            onSetActivePage(nextPage.id);
-            focusPage(nextPage.id, "start");
-          }, 50);
+      overflowNodes.forEach((node) => node.remove());
+      if (breakIdx !== -1 && breakIdx < children.length) {
+        const marker = children[breakIdx];
+        if (marker && marker.parentElement === container) {
+          marker.remove();
         }
-      } else if (breakIdx !== -1) {
-        // Explicit forced page break: insert new page to avoid overwriting or merging into existing next page
-        const newPageId = onAddPage(pageId, overflowHtml);
+      }
+      const remainingHtml = cleanChartMountsForHtml(container.innerHTML.trim()) || "<p><br/></p>";
+      lastHtmlRef.current = remainingHtml;
+      onChange(remainingHtml);
+
+      const currentIdx = allPages.findIndex((p) => p.id === pageId);
+      const nextPage = allPages[currentIdx + 1];
+
+      if (!nextPage) {
+        const newPageId = onAddPage(pageId, overflowHtml, { manualBreak: breakIdx !== -1 });
         if (isCaretInOverflow) {
           setTimeout(() => {
             onSetActivePage(newPageId);
@@ -1780,18 +1817,149 @@ function DocumentPage({
           }, 50);
         }
       } else {
-        // Natural height overflow: prepend overflowing content to next page
-        const mergedHtml = overflowHtml + existingNextHtml;
-        onSetPageHtml(nextPage.id, mergedHtml);
-        if (isCaretInOverflow) {
-          setTimeout(() => {
-            onSetActivePage(nextPage.id);
-            focusPage(nextPage.id, "start");
-          }, 50);
+        const existingNextHtml = pageHtmlMap[nextPage.id] || "";
+        const isNextBlank =
+          !existingNextHtml ||
+          existingNextHtml.trim() === "<p><br/></p>" ||
+          existingNextHtml.trim() === "<p><br></p>" ||
+          existingNextHtml.trim() === "<p></p>";
+
+        if (isNextBlank) {
+          if (breakIdx !== -1) onUpdatePage(nextPage.id, { manualBreak: true });
+          onSetPageHtml(nextPage.id, overflowHtml);
+          if (isCaretInOverflow) {
+            setTimeout(() => {
+              onSetActivePage(nextPage.id);
+              focusPage(nextPage.id, "start");
+            }, 50);
+          }
+        } else if (breakIdx !== -1) {
+          const newPageId = onAddPage(pageId, overflowHtml, { manualBreak: true });
+          if (isCaretInOverflow) {
+            setTimeout(() => {
+              onSetActivePage(newPageId);
+              focusPage(newPageId, "start");
+            }, 50);
+          }
+        } else {
+          const mergedHtml = overflowHtml + existingNextHtml;
+          onSetPageHtml(nextPage.id, mergedHtml);
+          if (isCaretInOverflow) {
+            setTimeout(() => {
+              onSetActivePage(nextPage.id);
+              focusPage(nextPage.id, "start");
+            }, 50);
+          }
         }
       }
+    } finally {
+      setTimeout(() => {
+        isReflowingRef.current = false;
+      }, 40);
     }
-  }, [allPages, bodyPaddingBottom, contentHeight, marginL, marginR, onAddPage, onChange, onSetPageHtml, onSetActivePage, pageHtmlMap, pageId, section, zoom]);
+  }, [allPages, contentHeight, isDraft, isEditingChartOnThisPage, isImportedPdfPage, isWeb, marginL, marginR, onAddPage, onChange, onSetActivePage, onSetPageHtml, onUpdatePage, pageHtmlMap, pageId, section, zoom]);
+
+  // Reverse reflow: pulls fitting blocks back from next page in the same section when space frees up
+  const pullContentFromNextPage = useCallback(() => {
+    if (isEditingChartOnThisPage || isWeb || isDraft || isImportedPdfPage || isReflowingRef.current) return;
+    const container = localEditorRef.current;
+    if (!container) return;
+
+    if (container.querySelector(".page-break, [data-page-break='true']")) return;
+    if ((section?.columns?.count ?? 1) > 1) return;
+
+    const currentIdx = allPages.findIndex((p) => p.id === pageId);
+    const currentPageObj = allPages[currentIdx];
+    const nextPage = allPages[currentIdx + 1];
+    if (!nextPage || nextPage.manualBreak || nextPage.sectionId !== currentPageObj?.sectionId) return;
+
+    const nextRawHtml = (pageHtmlMap[nextPage.id] || "").trim();
+    const isNextEmpty =
+      !nextRawHtml ||
+      nextRawHtml === "<p><br></p>" ||
+      nextRawHtml === "<p><br/></p>" ||
+      nextRawHtml === "<p></p>";
+    if (isNextEmpty) return; // Never disturb intentional blank pages
+
+    const tempNext = document.createElement("div");
+    tempNext.innerHTML = nextRawHtml;
+    const nextChildren = Array.from(tempNext.children) as HTMLElement[];
+    if (nextChildren.length === 0) return;
+
+    const children = Array.from(container.children) as HTMLElement[];
+    const lastChild = children[children.length - 1];
+    const usedHeight = lastChild ? lastChild.offsetTop + lastChild.offsetHeight : 0;
+    const remainingSpace = contentHeight - usedHeight;
+    if (remainingSpace < 28) return;
+
+    // Probe candidate block height inside an identical invisible shadow container (avoids layout flash)
+    const probe = document.createElement("div");
+    probe.className = container.className;
+    probe.style.position = "fixed";
+    probe.style.left = "-99999px";
+    probe.style.top = "0";
+    probe.style.visibility = "hidden";
+    probe.style.pointerEvents = "none";
+    probe.style.width = `${pageWidth}px`;
+    probe.style.paddingLeft = `${marginL}px`;
+    probe.style.paddingRight = `${marginR}px`;
+    probe.style.boxSizing = "border-box";
+    document.body.appendChild(probe);
+
+    const pulledNodes: HTMLElement[] = [];
+    try {
+      let available = remainingSpace - 4;
+      for (const candidate of nextChildren) {
+        if (
+          candidate.classList.contains("page-break") ||
+          candidate.getAttribute("data-page-break") === "true" ||
+          candidate.querySelector("canvas, .page-break, [data-page-break='true']")
+        ) {
+          break;
+        }
+        const clone = candidate.cloneNode(true) as HTMLElement;
+        probe.innerHTML = "";
+        probe.appendChild(clone);
+        const cs = window.getComputedStyle(clone);
+        const mt = parseFloat(cs.marginTop || "0") || 0;
+        const mb = parseFloat(cs.marginBottom || "0") || 0;
+        const blockH = Math.ceil(clone.getBoundingClientRect().height + mt + mb);
+        if (blockH > 0 && blockH <= available) {
+          pulledNodes.push(candidate);
+          available -= blockH;
+        } else {
+          break;
+        }
+      }
+    } finally {
+      probe.remove();
+    }
+
+    if (pulledNodes.length === 0) return;
+
+    isReflowingRef.current = true;
+    try {
+      pulledNodes.forEach((node) => {
+        node.remove();
+        container.appendChild(node);
+      });
+      updateHeadingNumbers(container);
+      const updatedCurrent = cleanChartMountsForHtml(container.innerHTML.trim());
+      lastHtmlRef.current = updatedCurrent;
+      onChange(updatedCurrent);
+
+      const remainingNext = cleanChartMountsForHtml(tempNext.innerHTML.trim());
+      if (!remainingNext || remainingNext === "<p><br></p>" || remainingNext === "<p><br/></p>" || remainingNext === "<p></p>") {
+        onRemovePage(nextPage.id);
+      } else {
+        onSetPageHtml(nextPage.id, remainingNext);
+      }
+    } finally {
+      setTimeout(() => {
+        isReflowingRef.current = false;
+      }, 40);
+    }
+  }, [allPages, contentHeight, isDraft, isEditingChartOnThisPage, isImportedPdfPage, isWeb, marginL, marginR, onChange, onRemovePage, onSetPageHtml, pageHtmlMap, pageId, pageWidth, section, updateHeadingNumbers]);
 
   // Listen for editor reflow events (e.g. font size change, formatting, typing)
   useEffect(() => {
@@ -1804,8 +1972,9 @@ function DocumentPage({
     };
   }, [checkAndPaginateOverflow]);
 
-  // If a forced page break has trailing nodes on this page, or content overflows, trigger pagination
+  // Reflow automatically whenever page content OR layout dimensions/margins/columns change
   useEffect(() => {
+    if (isWeb || isDraft || isImportedPdfPage) return;
     const element = localEditorRef.current;
     if (!element) return;
     if (element.querySelector(".page-break, [data-page-break='true']")) {
@@ -1819,19 +1988,37 @@ function DocumentPage({
       if (bIdx !== -1 && bIdx < children.length - 1) {
         checkAndPaginateOverflow();
       }
-    } else {
-      const elRect = element.getBoundingClientRect();
-      const scale = zoom / 100;
-      const maxBottom = elRect.top + contentHeight * scale - Math.max(16, bodyPaddingBottom) * scale;
-      if (
-        element.scrollHeight > contentHeight + 4 ||
-        element.offsetHeight > contentHeight + 4 ||
-        (elRect.height > 0 && elementHasOverflowingFlowFigure(element, maxBottom))
-      ) {
-        checkAndPaginateOverflow();
-      }
+      return;
     }
-  }, [html, checkAndPaginateOverflow, contentHeight, bodyPaddingBottom, zoom]);
+
+    const elRect = element.getBoundingClientRect();
+    const scale = zoom / 100;
+    const maxBottom = elRect.top + contentHeight * scale - 2;
+    if (
+      element.scrollHeight > contentHeight + 2 ||
+      element.offsetHeight > contentHeight + 2 ||
+      (elRect.height > 0 && elementHasOverflowingFlowFigure(element, maxBottom))
+    ) {
+      checkAndPaginateOverflow();
+    } else {
+      pullContentFromNextPage();
+    }
+  }, [
+    html,
+    checkAndPaginateOverflow,
+    pullContentFromNextPage,
+    contentHeight,
+    marginL,
+    marginR,
+    pageWidth,
+    pageHeight,
+    section?.columns?.count,
+    section?.columns?.gap,
+    isDraft,
+    isImportedPdfPage,
+    isWeb,
+    zoom,
+  ]);
 
   // ------------------------------------------------------------------------
   // KeyDown: Enter, Ctrl+Enter, and Backspace Handlers
@@ -2160,6 +2347,7 @@ function DocumentPage({
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         checkAndPaginateOverflow();
+        pullContentFromNextPage();
       });
     });
   };
@@ -2524,13 +2712,15 @@ function DocumentPage({
           shrink-0
           cursor-text
           box-border
-          border
+          ring-1
           ${isWeb || isDraft
-            ? "shadow-xs border-[#E2E8F0] dark:border-[#294564]"
-            : "shadow-[0_4px_24px_rgba(0,0,0,0.06)] border-[#E2E8F0] dark:border-[#294564] dark:shadow-[0_4px_24px_rgba(0,0,0,0.4)]"
+            ? "shadow-xs ring-[#CBD5E1] dark:ring-[#294564]"
+            : "shadow-[0_2px_10px_rgba(15,23,42,0.08)] ring-[#CBD5E1] dark:ring-[#294564] dark:shadow-[0_4px_24px_rgba(0,0,0,0.45)]"
           }
         `}
         style={{
+          display: "flex",
+          flexDirection: "column",
           width: `${pageWidth}px`,
           minWidth: `${pageWidth}px`,
           minHeight: `${pageHeight}px`,
@@ -2726,10 +2916,11 @@ function DocumentPage({
           ${!isHeaderFooterActive ? "select-none" : "select-text"}
           ${isHeaderFooterActive
                 ? "border-b border-dashed border-brand bg-primary/20 ring-1 ring-navy-300/40 dark:border-primary dark:bg-navy-950/20"
-                : "border-b border-muted hover:bg-primary/15 cursor-pointer dark:border-muted"
+                : "border-b border-transparent hover:border-muted hover:bg-primary/15 cursor-pointer dark:hover:border-muted"
               }
         `}
             style={{
+              flexShrink: 0,
               paddingLeft: `${marginL}px`,
               paddingRight: `${marginR}px`,
               paddingTop: `${headerPaddingTop}px`,
@@ -2903,11 +3094,11 @@ function DocumentPage({
           style={{
             position: "relative",
             isolation: "isolate",
+            flex: isWeb || isDraft || isEditingChartOnThisPage ? "1 0 auto" : "0 0 auto",
             zIndex: isHeaderFooterActive ? 0 : 12,
             minHeight: `${contentHeight}px`,
-            height: isEditingChartOnThisPage ? "auto" : "auto",
-            maxHeight: isEditingChartOnThisPage ? undefined : undefined,
-            lineHeight: "normal",
+            height: "auto",
+            lineHeight: "1.35",
             paddingTop: `${bodyPaddingTop}px`,
             paddingBottom: `${bodyPaddingBottom}px`,
             paddingLeft: `${marginL}px`,
@@ -2932,13 +3123,14 @@ function DocumentPage({
           outline-none
           cursor-text
           text-sm
-          leading-normal
+          leading-snug
           text-black dark:text-white
 
-          [&_p]:my-2
-          [&_p]:leading-normal
-          [&_span]:leading-normal
-          [&_div]:leading-normal
+          [&_p]:mt-0
+          [&_p]:mb-2
+          [&_p]:leading-snug
+          [&_span]:leading-snug
+          [&_div]:leading-snug
           [&_>_*:first-child]:mt-0
           [&_p:first-child]:mt-0
           [&_p]:break-inside-avoid-column
@@ -2947,33 +3139,33 @@ function DocumentPage({
           [&_h2]:break-after-avoid
           [&_h3]:break-after-avoid
 
-          [&_h1]:mb-4
-          [&_h1]:mt-6
+          [&_h1]:mb-3
+          [&_h1]:mt-5
           [&_h1]:text-2xl
           [&_h1]:font-bold
           [&_h1]:leading-tight
 
-          [&_h2]:mb-3
-          [&_h2]:mt-5
+          [&_h2]:mb-2.5
+          [&_h2]:mt-4
           [&_h2]:text-xl
           [&_h2]:font-semibold
           [&_h2]:leading-snug
 
           [&_h3]:mb-2
-          [&_h3]:mt-4
+          [&_h3]:mt-3
           [&_h3]:text-lg
           [&_h3]:font-semibold
           [&_h3]:leading-snug
 
-          [&_ul]:my-3
+          [&_ul]:my-2
           [&_ul]:list-disc
           [&_ul]:pl-6
 
-          [&_ol]:my-3
+          [&_ol]:my-2
           [&_ol]:list-decimal
           [&_ol]:pl-6
 
-          [&_table]:my-4
+          [&_table]:my-3
           [&_table]:box-border
           [&_table]:border-collapse
           [&_table]:table-fixed
@@ -3061,10 +3253,12 @@ function DocumentPage({
           ${!isHeaderFooterActive ? "select-none" : "select-text"}
           ${isHeaderFooterActive
                 ? "border-t border-dashed border-brand bg-primary/20 ring-1 ring-navy-300/40 dark:border-primary dark:bg-navy-950/20"
-                : "border-t border-muted hover:bg-primary/15 cursor-pointer dark:border-muted"
+                : "border-t border-transparent hover:border-muted hover:bg-primary/15 cursor-pointer dark:hover:border-muted"
               }
         `}
             style={{
+              flexShrink: 0,
+              marginTop: "auto",
               paddingLeft: `${marginL}px`,
               paddingRight: `${marginR}px`,
               paddingTop: `${footerPaddingTop}px`,

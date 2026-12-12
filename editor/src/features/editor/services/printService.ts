@@ -1,7 +1,38 @@
 /**
  * Dedicated print and PDF generation service.
- * Clones document pages, removes editor chrome, and invokes native print.
+ * Clones document pages, removes editor chrome, snapshots charts/inputs/canvases, and invokes native print.
  */
+import {
+  convertInputsToStaticSpans,
+  replaceCanvasesWithImages,
+  stripEditorChromeFromClone,
+} from "../utils/exportSnapshotUtil";
+
+const isDarkBackgroundCss = (bg: string | undefined): boolean => {
+  if (!bg) return false;
+  const s = bg.trim().toLowerCase();
+  let r = 255;
+  let g = 255;
+  let b = 255;
+  if (s.startsWith("#")) {
+    const h = s.slice(1);
+    const full = h.length === 3 ? h.split("").map((c) => c + c).join("") : h;
+    if (full.length >= 6) {
+      r = parseInt(full.slice(0, 2), 16) || 0;
+      g = parseInt(full.slice(2, 4), 16) || 0;
+      b = parseInt(full.slice(4, 6), 16) || 0;
+    }
+  } else {
+    const m = s.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+    if (m) {
+      r = parseInt(m[1], 10);
+      g = parseInt(m[2], 10);
+      b = parseInt(m[3], 10);
+    }
+  }
+  const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+  return luma < 140;
+};
 
 export const printService = {
   async printDocument(): Promise<void> {
@@ -29,17 +60,19 @@ export const printService = {
 
       // Page dimensions are held in CSS pixels at 96 dpi. Convert them to
       // physical units so print uses the same paper size and orientation.
-      const widthPx = Number.parseFloat(page.style.width);
-      const heightPx = Number.parseFloat(page.style.height);
+      const rect = page.getBoundingClientRect();
+      const widthPx = Number.parseFloat(page.style.width) || rect.width;
+      const heightPx = Number.parseFloat(page.style.height) || rect.height;
       if (Number.isFinite(widthPx) && Number.isFinite(heightPx) && widthPx > 0 && heightPx > 0) {
-        const widthMm = (widthPx * 25.4) / 96;
-        const heightMm = (heightPx * 25.4) / 96;
+        const widthMm = Math.round(((widthPx * 25.4) / 96) * 100) / 100;
+        const heightMm = Math.round(((heightPx * 25.4) / 96) * 100) / 100;
+        const safePrintHeightMm = Math.max(10, Math.round((heightMm - 0.25) * 100) / 100);
         const pageName = `editor-page-${index}`;
         for (const property of ["width", "min-width", "max-width"]) {
           clone.style.setProperty(property, `${widthMm}mm`, "important");
         }
-        for (const property of ["height", "min-height", "max-height"]) {
-          clone.style.setProperty(property, `${heightMm}mm`, "important");
+        for (const property of ["height", "min-height"]) {
+          clone.style.setProperty(property, `${safePrintHeightMm}mm`, "important");
         }
         clone.style.setProperty("page", pageName);
         clone.style.setProperty("overflow", "hidden", "important");
@@ -56,32 +89,60 @@ export const printService = {
         clone.style.boxShadow = "none";
       }
 
+      // Remove dark-mode utility class from page background unless custom pageColor is set
+      if (!clone.style.backgroundColor) {
+        clone.style.backgroundColor = "#ffffff";
+      }
+
       clone.classList.add("print-page", "print-preview-page");
       if (index === pageElements.length - 1) clone.classList.add("print-last-page");
 
+      // Preserve explicit SVG chart/icon/shape pixel dimensions before media print layout kicks in
+      const liveSvgs = Array.from(page.querySelectorAll<SVGSVGElement>("svg"));
+      const cloneSvgs = Array.from(clone.querySelectorAll<SVGSVGElement>("svg"));
+      liveSvgs.forEach((liveSvg, svgIdx) => {
+        const dstSvg = cloneSvgs[svgIdx];
+        if (!dstSvg) return;
+        if (liveSvg.closest('[data-editor-ui="true"], button, .resize-handle, .rotate-handle')) return;
+        const svgRect = liveSvg.getBoundingClientRect();
+        if (svgRect.width > 0 && svgRect.height > 0 && liveSvg.closest(".recharts-wrapper, .editor-chart-figure")) {
+          dstSvg.setAttribute("width", String(Math.round(svgRect.width)));
+          dstSvg.setAttribute("height", String(Math.round(svgRect.height)));
+          dstSvg.style.width = `${Math.round(svgRect.width)}px`;
+          dstSvg.style.height = `${Math.round(svgRect.height)}px`;
+        }
+      });
+
+      // Convert chart/shape/form inputs (including Chart titles) to static typography spans before print CSS hides <input>
+      convertInputsToStaticSpans(page, clone);
+
       clone.querySelectorAll(
-        "[data-editor-ui], [data-table-control], [data-hf-label], .print\\:hidden, .absolute.-left-12, [data-no-print]"
+        "[data-editor-ui], [data-table-control], [data-hf-label], .print\\:hidden, .absolute.-left-12, [data-no-print], .page-placeholder, [data-placeholder='true']"
       ).forEach((element) => element.remove());
       clone.querySelectorAll("[contenteditable]").forEach((element) => {
         element.removeAttribute("contenteditable");
         element.removeAttribute("suppresscontenteditablewarning");
       });
 
-      // Ensure text and overlays remain readable on white print paper even when Dark Mode is active
+      // Preserve dark-mode surface adaptation when Page Color itself is dark; keep light Page Color readable
+      const isDarkPaper = isDarkBackgroundCss(clone.style.backgroundColor);
+      clone.setAttribute("data-paper-theme", isDarkPaper ? "dark" : "light");
+
       clone.querySelectorAll<HTMLElement>("[data-editor-page]").forEach((editableEl) => {
         editableEl.classList.remove("dark:text-white");
-        editableEl.style.color = "#000000";
+        editableEl.style.color = isDarkPaper ? "#ffffff" : "#000000";
       });
       clone.querySelectorAll<HTMLElement>('[data-watermark="text"] span').forEach((wmSpan) => {
         const inlineColor = wmSpan.style.color.trim().toLowerCase();
         if (
           !inlineColor ||
-          inlineColor === "#e2e8f0" ||
-          inlineColor === "rgb(226, 232, 240)" ||
-          inlineColor === "#ffffff" ||
-          inlineColor === "rgb(255, 255, 255)"
+          (!isDarkPaper &&
+            (inlineColor === "#e2e8f0" ||
+              inlineColor === "rgb(226, 232, 240)" ||
+              inlineColor === "#ffffff" ||
+              inlineColor === "rgb(255, 255, 255)"))
         ) {
-          wmSpan.style.color = "#64748b";
+          wmSpan.style.color = isDarkPaper ? "#e2e8f0" : "#64748b";
         }
       });
 
@@ -99,21 +160,7 @@ export const printService = {
       });
 
       // Canvas drawings are not copied by cloneNode. Snapshot them for print.
-      const sourceCanvases = Array.from(page.querySelectorAll("canvas"));
-      clone.querySelectorAll("canvas").forEach((canvas, canvasIndex) => {
-        const source = sourceCanvases[canvasIndex];
-        if (!source) return;
-        try {
-          const image = document.createElement("img");
-          image.src = source.toDataURL("image/png");
-          image.width = source.width;
-          image.height = source.height;
-          image.style.cssText = source.style.cssText;
-          canvas.replaceWith(image);
-        } catch {
-          // A tainted canvas cannot be read; leave the canvas fallback in place.
-        }
-      });
+      replaceCanvasesWithImages(page, clone);
 
       // Sanitize SmartArt figures for print/PDF export:
       // 1. Prevent editor SmartArtHydration from scanning and wiping cloned mounts.
@@ -303,38 +350,67 @@ export const printService = {
       });
 
       // Strip interactive selection handles, floating UI controls, and selection outlines on print clones
-      clone
-        .querySelectorAll('.resize-handle, .rotate-handle, [data-editor-ui="true"]')
-        .forEach((uiEl) => uiEl.remove());
-      clone.querySelectorAll<HTMLElement>("[data-figure-selected]").forEach((selFig) => {
-        selFig.removeAttribute("data-figure-selected");
-        selFig.style.outline = "none";
-      });
-      clone.querySelectorAll<HTMLElement>(".ring-2, .ring-1, .ring-brand, .ring-primary").forEach((ringEl) => {
-        ringEl.classList.remove("ring-2", "ring-1", "ring-brand", "ring-primary", "shadow-xl");
-      });
+      stripEditorChromeFromClone(clone);
 
       printRoot.appendChild(clone);
     });
 
     const printContrastCss = `
       @media print {
-        #print-root,
-        #print-root .print-page,
-        #print-root [data-editor-page] {
+        #print-root .print-page {
+          position: relative !important;
+        }
+        #print-root [data-watermark="text"],
+        #print-root [data-watermark="image"] {
+          position: absolute !important;
+          inset: 0 !important;
+          z-index: 0 !important;
+          pointer-events: none !important;
+        }
+        #print-root [data-page-border="true"] {
+          z-index: 15 !important;
+          pointer-events: none !important;
+        }
+        #print-root .print-page[data-paper-theme="light"],
+        #print-root .print-page[data-paper-theme="light"] [data-editor-page] {
           color: #000000 !important;
         }
-        #print-root [data-editor-page] :is(p, div, span, li, h1, h2, h3, h4, h5, h6, blockquote, td, th, strong, em, u, s, sub, sup):not([style*="color"]):not(.editor-heading-number) {
+        #print-root .print-page[data-paper-theme="dark"],
+        #print-root .print-page[data-paper-theme="dark"] [data-editor-page] {
+          color: #ffffff !important;
+        }
+        #print-root [data-editor-page] {
+          position: relative !important;
+          z-index: 12 !important;
+        }
+        #print-root [data-editor-page] :is(p, div, span, li, h1, h2, h3, h4, h5, h6, blockquote, td, th, strong, em, u, s, sub, sup):not([style*="color"]):not(.editor-heading-number):not(.print-smartart-figure *):not(.print-chart-figure *):not(.print-shape-figure *):not(.print-icon-figure *):not(.print-picture-figure *) {
           color: inherit !important;
         }
-        #print-root [data-hf-container] {
+        #print-root .print-smartart-mount,
+        #print-root .print-smartart-mount * {
+          overflow: visible !important;
+        }
+        #print-root .print-chart-figure,
+        #print-root .print-smartart-figure,
+        #print-root .print-shape-figure,
+        #print-root .print-icon-figure,
+        #print-root .print-picture-figure {
+          break-inside: avoid;
+          page-break-inside: avoid;
+        }
+        #print-root .print-page[data-paper-theme="light"] [data-hf-container] {
           color: #334155 !important;
+          z-index: 10 !important;
+        }
+        #print-root .print-page[data-paper-theme="dark"] [data-hf-container] {
+          color: #e2e8f0 !important;
+          z-index: 10 !important;
         }
         #print-root [data-hf-container] :not([style*="color"]) {
           color: inherit !important;
         }
         #print-root .editor-heading-number {
-          color: #0f172a !important;
+          color: inherit !important;
         }
       }
     `;

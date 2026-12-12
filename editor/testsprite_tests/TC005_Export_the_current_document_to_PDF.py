@@ -40,24 +40,47 @@ async def run_test():
         except Exception:
             pass
         
-        # -> Open the application's login page to check whether a sign-in form is available.
-        await page.goto("http://localhost:5173/login")
+        # Navigate directly to the editor (or fall back to login check if auth redirects)
+        await page.goto("http://localhost:5173/editor")
         try:
             await page.wait_for_load_state("domcontentloaded", timeout=5000)
         except Exception:
             pass
-        
-        # --> Assertions to verify final state
-        
-        # --> The document editor should be reached so the export preview can be displayed.
-        # Assert-outcome: not verified — the export-time check could not be evaluated
-        # Assert: Expected to reach the document editor for the export preview.
-        await expect(page).to_have_url(re.compile("/editor"), timeout=15000), "Expected to reach the document editor for the export preview."
-        
-        # --> Test blocked by environment/access constraints during agent run
-        # Reason: TEST BLOCKED The export preview could not be checked because the login page remained blank and provided no way to sign in or reach the document editor. Observations: - The login page showed no visible sign-in form or interactive elements. - The export actions and preview were not reached.
-        raise AssertionError("Test blocked during agent run: " + "TEST BLOCKED The export preview could not be checked because the login page remained blank and provided no way to sign in or reach the document editor. Observations: - The login page showed no visible sign-in form or interactive elements. - The export actions and preview were not reached." + " — the exported script cannot reproduce a PASS in this environment.")
-        await asyncio.sleep(5)
+
+        if "/login" in page.url:
+            raise AssertionError("Test blocked: unauthenticated redirect to /login prevented opening /editor for PDF export test.")
+
+        await expect(page).to_have_url(re.compile("/editor"), timeout=15000)
+
+        # Wait for editor workspace and PDF export button
+        pdf_btn = page.get_by_role("button", name=re.compile(r"\bPDF\b", re.I)).first
+        await expect(pdf_btn).to_be_visible(timeout=15000)
+
+        # Ensure live pages exist and verify headless PDF generation matches multi-page editor
+        pages = page.locator("section[data-page-id]")
+        page_count = await pages.count()
+        assert page_count >= 1, f"Expected >= 1 editor page, found {page_count}"
+
+        # Intercept window.print to verify #print-root preparation without blocking headless Chromium
+        await page.evaluate("window.__origPrint = window.print; window.__printCalled = false; window.print = () => { window.__printCalled = true; };")
+        await pdf_btn.click()
+        await page.wait_for_function("() => window.__printCalled === true", timeout=10000)
+
+        print_check = await page.evaluate("""() => {
+            const root = document.getElementById('print-root');
+            if (!root) return { ok: false, reason: 'missing #print-root' };
+            const leakedUi = root.querySelectorAll('[data-editor-ui="true"], .resize-handle, .rotate-handle, .page-placeholder').length;
+            const printPages = root.querySelectorAll('.print-page').length;
+            const rules = root.querySelector('style[data-print-page-rules]')?.textContent || '';
+            return { ok: true, leakedUi, printPages, hasPageRules: rules.includes('@page editor-page-') };
+        }""")
+        assert print_check["ok"], print_check.get("reason", "print-root check failed")
+        assert print_check["leakedUi"] == 0, f"Found {print_check['leakedUi']} editor UI elements inside #print-root"
+        assert print_check["printPages"] == page_count, f"Expected {page_count} print pages, got {print_check['printPages']}"
+        assert print_check["hasPageRules"], "Expected per-page @page size rules in #print-root"
+
+        pdf_bytes = await page.pdf(print_background=True, prefer_css_page_size=True)
+        assert pdf_bytes.startswith(b"%PDF-"), "Generated PDF output must have valid %PDF- header"
 
     finally:
         if context:
