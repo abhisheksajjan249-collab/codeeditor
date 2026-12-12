@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Icon } from "@iconify/react";
-import { Trash2, RotateCw } from "lucide-react";
+import { Trash2, RotateCw, WrapText } from "lucide-react";
 import {
   FIGURE_REPOSITIONED_EVENT,
   FIGURE_RESIZED_EVENT,
@@ -9,8 +9,10 @@ import {
   clampFigureDimensions,
   clampFigureOffset,
   endCrossPageFigureDrag,
+  getPageContentMetrics,
   getWorkspaceScale,
   getWorkspaceScrollTop,
+  reanchorFlowFigureAtClientY,
   requestMoveFigureToPage,
   resolveCrossPageDragTarget,
   triggerWorkspaceReflow,
@@ -23,6 +25,17 @@ import {
   isFigureSelected,
   selectFigureElement,
 } from "@/features/editor/modules/figures/utils/figureSelection";
+import {
+  IMAGE_WRAP_MODE_LABELS,
+  applyImageWrapStylesToElement,
+  getElementPageRelativeCoords,
+  isAbsoluteLayerWrapMode,
+  isSideFloatWrapMode,
+  normalizeImageWrapMode,
+  type ImageWrapAlignment,
+  type ImageWrapMode,
+} from "@/features/editor/modules/figures/utils/imageWrap";
+import { ImageWrapPopover } from "@/features/editor/modules/figures/components/ImageWrapPopover";
 
 export interface IconConfig {
   id: string;
@@ -37,9 +50,9 @@ export interface IconConfig {
   opacity?: number;
   shadow?: boolean | string;
   zIndex?: number;
-  wrapMode?: string;
   color?: string;
-  alignment?: "left" | "center" | "right";
+  wrapMode?: ImageWrapMode;
+  alignment?: ImageWrapAlignment;
   caption?: string;
 }
 
@@ -62,16 +75,32 @@ export default function DocumentIconRenderer({
   const [height, setHeight] = useState<number>(config.height || config.width || 64);
   const [rotate, setRotate] = useState<number>(config.rotate || 0);
   const [color, setColor] = useState<string>(config.color || "#000000");
+  const [wrapMode, setWrapMode] = useState<ImageWrapMode>(() =>
+    normalizeImageWrapMode(
+      config.wrapMode || figureEl.getAttribute("data-wrap-mode"),
+      "inline"
+    )
+  );
+  const [alignment, setAlignment] = useState<ImageWrapAlignment>(
+    () =>
+      (config.alignment ||
+        (figureEl.getAttribute("data-wrap-align") as ImageWrapAlignment) ||
+        "left") as ImageWrapAlignment
+  );
+  const [isWrapMenuOpen, setIsWrapMenuOpen] = useState<boolean>(false);
   const [isSelected, setIsSelected] = useState<boolean>(() => isFigureSelected(figureEl));
   const [contextMenuPos, setContextMenuPos] = useState<{ x: number; y: number } | null>(null);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const wrapBtnRef = useRef<HTMLButtonElement>(null);
 
   // Sync with unified figure selection state
   useEffect(() => {
     ensureFigureFocusable(figureEl);
     const syncSelection = () => {
-      setIsSelected(isFigureSelected(figureEl));
+      const sel = isFigureSelected(figureEl);
+      setIsSelected(sel);
+      if (!sel) setIsWrapMenuOpen(false);
     };
     window.addEventListener(FIGURE_SELECTION_EVENT, syncSelection);
     return () => {
@@ -98,12 +127,13 @@ export default function DocumentIconRenderer({
     }
   }, [figureEl, config.x, config.y, config.zIndex]);
 
-  const stateRef = useRef({ x, y, width, height });
-  stateRef.current = { x, y, width, height };
+  const stateRef = useRef({ x, y, width, height, wrapMode, alignment });
+  stateRef.current = { x, y, width, height, wrapMode, alignment };
 
   const clampAndSyncToPage = () => {
     if (figureEl.hasAttribute("data-dragging-figure")) return;
     const cur = stateRef.current;
+    const isAbs = isAbsoluteLayerWrapMode(cur.wrapMode);
     const clampedDims = clampFigureDimensions(figureEl, cur.width, cur.height, {
       minWidth: 24,
       minHeight: 24,
@@ -111,13 +141,16 @@ export default function DocumentIconRenderer({
       maxHeight: 600,
       preserveAspectRatio: true,
     });
-    const clampedPos = clampFigureOffset(
-      figureEl,
-      cur.x,
-      cur.y,
-      clampedDims.width,
-      clampedDims.height
-    );
+    const clampedPos = isAbs
+      ? clampFigureOffset(
+          figureEl,
+          cur.x,
+          cur.y,
+          clampedDims.width,
+          clampedDims.height,
+          { isAbsolute: true }
+        )
+      : { x: 0, y: 0 };
 
     if (
       clampedDims.width !== cur.width ||
@@ -138,29 +171,36 @@ export default function DocumentIconRenderer({
     }
   };
 
-  // Synchronize figure element styles (position, transform, dimensions)
+  // Synchronize figure element styles (wrap mode, alignment, position, dimensions)
   useEffect(() => {
-    figureEl.style.width = `${width}px`;
-    figureEl.style.maxWidth = "100%";
-    figureEl.style.height = "auto";
-    figureEl.style.position = "relative";
-    figureEl.style.display = "block";
-    figureEl.style.boxSizing = "border-box";
-    figureEl.style.transform = `translate(${x}px, ${y}px)`;
+    applyImageWrapStylesToElement(figureEl, {
+      wrapMode,
+      alignment,
+      width,
+      x,
+      y,
+    });
+    figureEl.style.transform = "none";
 
     const mountEl = figureEl.querySelector(".editor-icon-mount") as HTMLElement | null;
     if (mountEl) {
       mountEl.style.width = "100%";
       mountEl.style.height = `${height}px`;
     }
-  }, [width, height, x, y, figureEl]);
+  }, [width, height, x, y, wrapMode, alignment, figureEl]);
 
   // Clamp icon bounds on initial mount, reflow, and cross-page reposition sync
   useEffect(() => {
     clampAndSyncToPage();
     const handleReflow = () => clampAndSyncToPage();
     const handleRepositioned = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ figureEl?: HTMLElement; x?: number; y?: number }>).detail;
+      const detail = (ev as CustomEvent<{
+        figureEl?: HTMLElement;
+        x?: number;
+        y?: number;
+        wrapMode?: ImageWrapMode;
+        alignment?: ImageWrapAlignment;
+      }>).detail;
       if (!detail || detail.figureEl !== figureEl) return;
       if (typeof detail.x === "number") {
         setX(detail.x);
@@ -169,6 +209,14 @@ export default function DocumentIconRenderer({
       if (typeof detail.y === "number") {
         setY(detail.y);
         stateRef.current.y = detail.y;
+      }
+      if (detail.wrapMode) {
+        setWrapMode(detail.wrapMode);
+        stateRef.current.wrapMode = detail.wrapMode;
+      }
+      if (detail.alignment) {
+        setAlignment(detail.alignment);
+        stateRef.current.alignment = detail.alignment;
       }
     };
     const handleResized = (ev: Event) => {
@@ -295,13 +343,16 @@ export default function DocumentIconRenderer({
   };
 
   const handleSizeChange = (delta: number) => {
+    const isAbs = isAbsoluteLayerWrapMode(stateRef.current.wrapMode);
     const clampedDims = clampFigureDimensions(figureEl, width + delta, height + delta, {
       minWidth: 24,
       minHeight: 24,
       maxWidth: 600,
       maxHeight: 600,
     });
-    const clampedPos = clampFigureOffset(figureEl, x, y, clampedDims.width, clampedDims.height);
+    const clampedPos = isAbs
+      ? clampFigureOffset(figureEl, x, y, clampedDims.width, clampedDims.height, { isAbsolute: true })
+      : { x: 0, y: 0 };
     setWidth(clampedDims.width);
     setHeight(clampedDims.height);
     setX(clampedPos.x);
@@ -313,6 +364,81 @@ export default function DocumentIconRenderer({
       height: clampedDims.height,
       x: clampedPos.x,
       y: clampedPos.y,
+    });
+    notifyDocumentChange();
+    triggerWorkspaceReflow(figureEl);
+  };
+
+  const handleWrapModeChange = (nextWrap: ImageWrapMode) => {
+    const wasAbs = isAbsoluteLayerWrapMode(wrapMode);
+    const willBeAbs = isAbsoluteLayerWrapMode(nextWrap);
+    let nextX = x;
+    let nextY = y;
+
+    if (!wasAbs && willBeAbs) {
+      const coords = getElementPageRelativeCoords(figureEl);
+      const clamped = clampFigureOffset(figureEl, coords.x, coords.y, width, height, {
+        isAbsolute: true,
+      });
+      nextX = clamped.x;
+      nextY = clamped.y;
+    } else if (wasAbs && !willBeAbs) {
+      nextX = 0;
+      nextY = 0;
+    } else if (nextWrap !== wrapMode) {
+      nextX = 0;
+      nextY = 0;
+    }
+
+    const nextAlign: ImageWrapAlignment =
+      nextWrap === "topBottom"
+        ? alignment
+        : alignment === "center"
+          ? "left"
+          : alignment;
+
+    setWrapMode(nextWrap);
+    setAlignment(nextAlign);
+    setX(nextX);
+    setY(nextY);
+    stateRef.current.wrapMode = nextWrap;
+    stateRef.current.alignment = nextAlign;
+    stateRef.current.x = nextX;
+    stateRef.current.y = nextY;
+
+    applyImageWrapStylesToElement(figureEl, {
+      wrapMode: nextWrap,
+      alignment: nextAlign,
+      width,
+      x: nextX,
+      y: nextY,
+    });
+    updateDOMConfig({
+      wrapMode: nextWrap,
+      alignment: nextAlign,
+      x: nextX,
+      y: nextY,
+    });
+    setIsWrapMenuOpen(false);
+    notifyDocumentChange();
+    triggerWorkspaceReflow(figureEl);
+  };
+
+  const handleAlignmentChange = (nextAlign: ImageWrapAlignment) => {
+    setAlignment(nextAlign);
+    setX(0);
+    stateRef.current.alignment = nextAlign;
+    stateRef.current.x = 0;
+    applyImageWrapStylesToElement(figureEl, {
+      wrapMode,
+      alignment: nextAlign,
+      width,
+      x: 0,
+      y,
+    });
+    updateDOMConfig({
+      alignment: nextAlign,
+      x: 0,
     });
     notifyDocumentChange();
     triggerWorkspaceReflow(figureEl);
@@ -390,6 +516,7 @@ export default function DocumentIconRenderer({
       const deltaScreenY = rawDeltaY + (getWorkspaceScrollTop(figureEl) - startScrollTop);
       const deltaX = Math.round(deltaScreenX / scale);
       const deltaY = Math.round(deltaScreenY / scale);
+      const isAbs = isAbsoluteLayerWrapMode(stateRef.current.wrapMode);
 
       const clampedPos = clampFigureOffset(
         figureEl,
@@ -397,7 +524,12 @@ export default function DocumentIconRenderer({
         initialY + deltaY,
         stateRef.current.width,
         stateRef.current.height,
-        { allowCrossPageY: true }
+        {
+          allowCrossPageY: true,
+          isAbsolute: isAbs,
+          currentLeft: isAbs ? 0 : parseFloat(figureEl.style.left) || 0,
+          currentTop: isAbs ? 0 : parseFloat(figureEl.style.top) || 0,
+        }
       );
 
       curX = clampedPos.x;
@@ -405,7 +537,9 @@ export default function DocumentIconRenderer({
       setX(clampedPos.x);
       setY(clampedPos.y);
 
-      figureEl.style.transform = `translate(${clampedPos.x}px, ${clampedPos.y}px)`;
+      figureEl.style.left = `${clampedPos.x}px`;
+      figureEl.style.top = `${clampedPos.y}px`;
+      figureEl.style.transform = "none";
       updateDOMConfig({ x: clampedPos.x, y: clampedPos.y });
 
       const dragTarget = resolveCrossPageDragTarget(figureEl, moveEv.clientY);
@@ -443,22 +577,54 @@ export default function DocumentIconRenderer({
             target: dragTarget,
             width: stateRef.current.width,
             height: stateRef.current.height,
-            usesTransform: true,
+            wrapMode: stateRef.current.wrapMode,
+            alignment: stateRef.current.alignment,
           });
           return;
         }
 
-        const samePagePos = clampFigureOffset(
-          figureEl,
-          curX,
-          curY,
-          stateRef.current.width,
-          stateRef.current.height
-        );
-        setX(samePagePos.x);
-        setY(samePagePos.y);
-        figureEl.style.transform = `translate(${samePagePos.x}px, ${samePagePos.y}px)`;
-        updateDOMConfig({ x: samePagePos.x, y: samePagePos.y });
+        const isAbs = isAbsoluteLayerWrapMode(stateRef.current.wrapMode);
+        if (isAbs) {
+          const samePagePos = clampFigureOffset(
+            figureEl,
+            curX,
+            curY,
+            stateRef.current.width,
+            stateRef.current.height,
+            { isAbsolute: true }
+          );
+          setX(samePagePos.x);
+          setY(samePagePos.y);
+          figureEl.style.left = `${samePagePos.x}px`;
+          figureEl.style.top = `${samePagePos.y}px`;
+          updateDOMConfig({ x: samePagePos.x, y: samePagePos.y });
+        } else {
+          const figCenterX = figureEl.getBoundingClientRect().left + figureEl.getBoundingClientRect().width / 2;
+          let targetAlign = stateRef.current.alignment;
+          if (isSideFloatWrapMode(stateRef.current.wrapMode)) {
+            const metrics = getPageContentMetrics(figureEl);
+            if (metrics) {
+              const pageRect = metrics.pageEl.getBoundingClientRect();
+              const pageMid = pageRect.left + pageRect.width / 2;
+              targetAlign = figCenterX > pageMid ? "right" : "left";
+            }
+          }
+          if (sourcePageEl) {
+            reanchorFlowFigureAtClientY(figureEl, sourcePageEl, upEv.clientY);
+          }
+          setX(0);
+          setY(0);
+          setAlignment(targetAlign);
+          stateRef.current.alignment = targetAlign;
+          applyImageWrapStylesToElement(figureEl, {
+            wrapMode: stateRef.current.wrapMode,
+            alignment: targetAlign,
+            width: stateRef.current.width,
+            x: 0,
+            y: 0,
+          });
+          updateDOMConfig({ x: 0, y: 0, alignment: targetAlign });
+        }
         notifyDocumentChange();
         triggerWorkspaceReflow(figureEl);
       } else {
@@ -547,13 +713,17 @@ export default function DocumentIconRenderer({
         newY = startYPos + (startH - clampedDims.height);
       }
 
-      const clampedPos = clampFigureOffset(
-        figureEl,
-        newX,
-        newY,
-        clampedDims.width,
-        clampedDims.height
-      );
+      const isAbs = isAbsoluteLayerWrapMode(stateRef.current.wrapMode);
+      const clampedPos = isAbs
+        ? clampFigureOffset(
+            figureEl,
+            newX,
+            newY,
+            clampedDims.width,
+            clampedDims.height,
+            { isAbsolute: true }
+          )
+        : { x: 0, y: 0 };
 
       curW = clampedDims.width;
       curH = clampedDims.height;
@@ -567,7 +737,9 @@ export default function DocumentIconRenderer({
 
       figureEl.style.width = `${curW}px`;
       figureEl.style.height = "auto";
-      figureEl.style.transform = `translate(${curX}px, ${curY}px)`;
+      figureEl.style.left = `${curX}px`;
+      figureEl.style.top = `${curY}px`;
+      figureEl.style.transform = "none";
       const mountEl = figureEl.querySelector(".editor-icon-mount") as HTMLElement | null;
       if (mountEl) {
         mountEl.style.height = `${curH}px`;
@@ -811,6 +983,40 @@ export default function DocumentIconRenderer({
           >
             +
           </button>
+
+          <div className="w-px h-3.5 bg-secondary-foreground mx-0.5" />
+
+          {/* Wrap Text & Alignment Popover */}
+          <div className="relative flex items-center">
+            <button
+              ref={wrapBtnRef}
+              type="button"
+              title="Wrap Text & Position"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsWrapMenuOpen((prev) => !prev);
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              className={`flex items-center gap-1 px-2 py-0.5 rounded transition-colors cursor-pointer ${
+                isWrapMenuOpen
+                  ? "bg-primary text-primary-foreground"
+                  : "hover:bg-secondary-foreground text-secondary hover:text-primary-foreground"
+              }`}
+            >
+              <WrapText className="w-3.5 h-3.5" />
+              <span>{IMAGE_WRAP_MODE_LABELS[wrapMode]}</span>
+            </button>
+
+            <ImageWrapPopover
+              isOpen={isWrapMenuOpen}
+              wrapMode={wrapMode}
+              alignment={alignment}
+              anchorRef={wrapBtnRef}
+              onSelectWrap={handleWrapModeChange}
+              onSelectAlignment={handleAlignmentChange}
+              onClose={() => setIsWrapMenuOpen(false)}
+            />
+          </div>
 
           <div className="w-px h-3.5 bg-secondary-foreground mx-0.5" />
 

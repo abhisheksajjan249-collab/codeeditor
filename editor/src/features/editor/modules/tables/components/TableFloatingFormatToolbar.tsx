@@ -91,14 +91,24 @@ const TEXT_COLORS = [
   { label: "Amber", color: "#d97706" },
 ];
 
-// Highlight Color Presets
+// Highlight Color Presets (Microsoft Word Standard Palette)
 const HIGHLIGHT_COLORS = [
-  { label: "Yellow", color: "#fef08a" },
-  { label: "Bright Green", color: "#bbf7d0" },
-  { label: "Cyan", color: "#bae6fd" },
-  { label: "Pink", color: "#fbcfe8" },
-  { label: "Lavender", color: "#e9d5ff" },
-  { label: "No Color", color: "transparent" },
+  { label: "Yellow", color: "#FFFF00" },
+  { label: "Bright Green", color: "#00FF00" },
+  { label: "Turquoise", color: "#00FFFF" },
+  { label: "Pink", color: "#FF00FF" },
+  { label: "Blue", color: "#0000FF" },
+  { label: "Red", color: "#FF0000" },
+  { label: "Dark Blue", color: "#000080" },
+  { label: "Teal", color: "#008080" },
+  { label: "Green", color: "#008000" },
+  { label: "Violet", color: "#800080" },
+  { label: "Dark Red", color: "#800000" },
+  { label: "Dark Yellow", color: "#808000" },
+  { label: "Gray", color: "#808080" },
+  { label: "Light Gray", color: "#C0C0C0" },
+  { label: "Black", color: "#000000" },
+  { label: "Remove Highlight", color: "transparent" },
 ];
 
 interface ToolbarPosition {
@@ -481,11 +491,33 @@ export function TableFloatingFormatToolbar() {
         : commonNode.parentElement;
 
     if (color === "transparent") {
-      const existingHighlight = parentEl?.closest("span[style*='background-color'], mark") as HTMLElement | null;
-      if (existingHighlight) {
-        existingHighlight.style.backgroundColor = "transparent";
-      } else {
-        execFormat("removeFormat");
+      // Remove only background/highlight formatting while preserving bold/italic/underline/color
+      let curr: HTMLElement | null = parentEl;
+      let removed = false;
+      while (curr && !curr.matches("td, th, [data-editor-page]")) {
+        if (curr.tagName === "MARK" || (curr.style?.backgroundColor && curr.style.backgroundColor !== "transparent")) {
+          if (curr.textContent?.trim() === selectedText.trim()) {
+            curr.style.backgroundColor = "";
+            curr.style.background = "";
+            removed = true;
+          }
+        }
+        curr = curr.parentElement;
+      }
+      if (!removed) {
+        try {
+          document.execCommand("hiliteColor", false, "transparent");
+        } catch {
+          // ignore
+        }
+      }
+      if (parentEl) {
+        parentEl.querySelectorAll<HTMLElement>("span[style*='background'], mark").forEach((el) => {
+          if (range.intersectsNode(el)) {
+            el.style.backgroundColor = "";
+            el.style.background = "";
+          }
+        });
       }
     } else {
       const existingHighlight = parentEl?.closest("span[style*='background-color']") as HTMLElement | null;

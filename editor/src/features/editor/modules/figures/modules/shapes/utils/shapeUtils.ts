@@ -1,4 +1,10 @@
 import type { CanvasShape } from "../types/shape";
+import {
+  buildImageWrapStyleString,
+  normalizeImageWrapMode,
+  type ImageWrapAlignment,
+  type ImageWrapMode,
+} from "@/features/editor/modules/figures/utils/imageWrap";
 
 export function createShapeId(): string {
   return `shape-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -12,7 +18,8 @@ export function generateShapeHTML(
     fillColor?: string;
     strokeColor?: string;
     strokeWidth?: number;
-    alignment?: "left" | "center" | "right";
+    wrapMode?: ImageWrapMode;
+    alignment?: ImageWrapAlignment;
     caption?: string;
   }
 ): string {
@@ -22,15 +29,9 @@ export function generateShapeHTML(
   const fillColor = options?.fillColor || "transparent";
   const strokeColor = options?.strokeColor || "#000000";
   const strokeWidth = options?.strokeWidth || 1.5;
-  const alignment = options?.alignment || "center";
+  const wrapMode = normalizeImageWrapMode(options?.wrapMode, "square");
+  const alignment: ImageWrapAlignment = options?.alignment || "left";
   const caption = options?.caption || "";
-
-  const alignStyle =
-    alignment === "left"
-      ? "margin-left: 0; margin-right: auto; text-align: left;"
-      : alignment === "right"
-      ? "margin-left: auto; margin-right: 0; text-align: right;"
-      : "margin-left: auto; margin-right: auto; text-align: center;";
 
   const config: CanvasShape = {
     id,
@@ -43,15 +44,23 @@ export function generateShapeHTML(
     fillColor,
     strokeColor,
     strokeWidth,
+    wrapMode,
     alignment,
     caption,
     selected: true,
   };
 
   const encodedConfig = encodeURIComponent(JSON.stringify(config));
+  const figureStyle = buildImageWrapStyleString({
+    wrapMode,
+    alignment,
+    width,
+    x: 0,
+    y: 0,
+  });
 
   return `
-<figure id="${id}" class="editor-figure editor-shape-figure" data-shape-figure="true" data-shape-id="${id}" data-shape-type="${shapeType}" data-shape-selected="true" data-shape-config="${encodedConfig}" contenteditable="false" oncontextmenu="event.preventDefault();" style="${alignStyle} width: ${width}px; max-width: 100%; box-sizing: border-box; margin-top: 14px; margin-bottom: 14px; display: block; position: relative; user-select: none;">
+<figure id="${id}" class="editor-figure editor-shape-figure" data-shape-figure="true" data-shape-id="${id}" data-shape-type="${shapeType}" data-shape-selected="true" data-wrap-mode="${wrapMode}" data-wrap-align="${alignment}" data-shape-config="${encodedConfig}" contenteditable="false" oncontextmenu="event.preventDefault();" style="${figureStyle}">
   <div class="editor-shape-mount" data-shape-mount-id="${id}" style="width: 100%; min-height: ${height}px; display: flex; align-items: center; justify-content: center;"></div>
   ${caption ? `<figcaption style="margin-top: 6px; font-size: 10.5pt; font-weight: 600; color: #475569; text-align: center; font-family: Calibri, 'Segoe UI', Arial, sans-serif;">${caption}</figcaption>` : ""}
 </figure>

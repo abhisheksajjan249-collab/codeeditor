@@ -21,6 +21,7 @@ import {
 import { useDocumentModel, type PageModel } from "../store/documentModel";
 import { loadGoogleFont } from "../modules/document/api/fontapi";
 import {
+  FIGURE_SELECTOR,
   clearAllFigureSelections,
   getFiguresInSelectionRange,
   getSelectedFigureElements,
@@ -1381,58 +1382,260 @@ export function EditorProvider({
       }
       // Case B: Highlight Color ("hiliteColor" / "backColor")
       else if ((cmdLower === "hilitecolor" || cmdLower === "backcolor") && value) {
+        const isRemoving = value === "transparent" || value === "none";
+
         if (fullRange.collapsed) {
-          const span = document.createElement("span");
-          span.style.backgroundColor = value === "transparent" ? "" : value;
-          span.innerHTML = "&#8203;";
-          fullRange.insertNode(span);
+          if (!isRemoving) {
+            const span = document.createElement("span");
+            span.style.backgroundColor = value;
+            span.innerHTML = "&#8203;";
+            fullRange.insertNode(span);
 
-          const newRange = document.createRange();
-          newRange.setStart(span.firstChild || span, 1);
-          newRange.collapse(true);
-          sel.removeAllRanges();
-          sel.addRange(newRange);
+            const newRange = document.createRange();
+            newRange.setStart(span.firstChild || span, 1);
+            newRange.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(newRange);
 
-          const newSaved = saveSelectionData(startPageEl, endPageEl, newRange);
-          if (newSaved) savedSelectionRef.current = newSaved;
+            const newSaved = saveSelectionData(startPageEl, endPageEl, newRange);
+            if (newSaved) savedSelectionRef.current = newSaved;
 
-          startPageEl.dispatchEvent(new Event("input", { bubbles: true }));
+            startPageEl.dispatchEvent(new Event("input", { bubbles: true }));
+          }
           return;
         }
 
+        const isHighlightNode = (el: HTMLElement): boolean => {
+          if (el.tagName === "MARK" && el.getAttribute("data-find-highlight") !== "true") return true;
+          const bg = el.style?.backgroundColor;
+          return Boolean(bg && bg !== "transparent" && bg !== "rgba(0, 0, 0, 0)" && bg !== "inherit" && bg !== "initial");
+        };
+
+        const isBlockTag = (el: HTMLElement): boolean =>
+          /^(P|DIV|H[1-6]|LI|UL|OL|BLOCKQUOTE|TD|TH|TR|TABLE|THEAD|TBODY|FIGURE|FIGCAPTION|SECTION)$/i.test(el.tagName);
+
+        const stripHighlightFromElement = (el: HTMLElement) => {
+          el.style.removeProperty("background-color");
+          el.style.removeProperty("background");
+          if (el.getAttribute("style")?.trim() === "") {
+            el.removeAttribute("style");
+          }
+          if (
+            (el.tagName === "SPAN" || el.tagName === "MARK") &&
+            el.attributes.length === 0
+          ) {
+            const parent = el.parentNode;
+            if (parent) {
+              while (el.firstChild) {
+                parent.insertBefore(el.firstChild, el);
+              }
+              el.remove();
+            }
+          }
+        };
+
+        const splitInlineElementAroundRange = (
+          el: HTMLElement,
+          startCharOff: number,
+          endCharOff: number,
+          containerEl: HTMLElement
+        ) => {
+          if (!el.isConnected || isBlockTag(el)) return;
+          const fullElRange = document.createRange();
+          fullElRange.selectNodeContents(el);
+          const elStart = getCharacterOffsetInContainer(containerEl, el, 0);
+          const elEnd = getCharacterOffsetInContainer(containerEl, el, el.childNodes.length);
+          if (elStart === null || elEnd === null) return;
+
+          if (startCharOff <= elStart && endCharOff >= elEnd) {
+            stripHighlightFromElement(el);
+            return;
+          }
+
+          if (endCharOff <= elStart || startCharOff >= elEnd) {
+            return;
+          }
+
+          const startPt = getTextPointAtOffset(containerEl, Math.max(startCharOff, elStart));
+          const endPt = getTextPointAtOffset(containerEl, Math.min(endCharOff, elEnd));
+          if (!startPt || !endPt || !el.contains(startPt.node) || !el.contains(endPt.node)) {
+            return;
+          }
+
+          const parent = el.parentNode;
+          if (!parent) return;
+
+          if (startCharOff > elStart) {
+            const prefixRange = document.createRange();
+            prefixRange.setStart(el, 0);
+            prefixRange.setEnd(startPt.node, startPt.offset);
+            const prefixFrag = prefixRange.extractContents();
+            if (prefixFrag.textContent || prefixFrag.querySelector("*")) {
+              const prefixClone = el.cloneNode(false) as HTMLElement;
+              prefixClone.appendChild(prefixFrag);
+              parent.insertBefore(prefixClone, el);
+            }
+          }
+
+          const updatedEndPt = getTextPointAtOffset(containerEl, Math.min(endCharOff, elEnd));
+          if (updatedEndPt && el.contains(updatedEndPt.node)) {
+            const midRange = document.createRange();
+            midRange.setStart(el, 0);
+            midRange.setEnd(updatedEndPt.node, updatedEndPt.offset);
+            const midFrag = midRange.extractContents();
+            if (midFrag.textContent || midFrag.querySelector("*")) {
+              const midClone = el.cloneNode(false) as HTMLElement;
+              midClone.style.removeProperty("background-color");
+              midClone.style.removeProperty("background");
+              if (midClone.getAttribute("style")?.trim() === "") {
+                midClone.removeAttribute("style");
+              }
+              if ((midClone.tagName === "SPAN" || midClone.tagName === "MARK") && midClone.attributes.length === 0) {
+                parent.insertBefore(midFrag, el);
+              } else {
+                midClone.appendChild(midFrag);
+                parent.insertBefore(midClone, el);
+              }
+            }
+          }
+
+          if (!el.textContent && !el.querySelector("*")) {
+            el.remove();
+          }
+        };
+
         preserveSelectionRef.current = true;
         const pagesToFormat = getPagesInSelection(startPageEl, endPageEl);
+        let finalSelectionRange: Range | null = null;
+
         pagesToFormat.forEach((pEl) => {
           const subRange = createPageSubRange(pEl, fullRange, startPageEl!, endPageEl!);
           if (subRange.collapsed) return;
 
-          const span = document.createElement("span");
-          if (value && value !== "transparent") {
-            span.style.backgroundColor = value;
-          }
+          const startCharOff = getCharacterOffsetInContainer(pEl, subRange.startContainer, subRange.startOffset);
+          const endCharOff = getCharacterOffsetInContainer(pEl, subRange.endContainer, subRange.endOffset);
+          if (startCharOff === null || endCharOff === null || endCharOff <= startCharOff) return;
 
-          try {
-            subRange.surroundContents(span);
-          } catch {
-            const fragment = subRange.extractContents();
-            span.appendChild(fragment);
-            subRange.insertNode(span);
-          }
-
-          span.querySelectorAll<HTMLElement>("span[style*='background-color']").forEach((inner) => {
-            inner.style.backgroundColor = "";
+          // 1. Split any ancestor inline highlight elements cleanly around the selection
+          const ancestorsToProcess: HTMLElement[] = [];
+          const seenAnc = new Set<HTMLElement>();
+          [subRange.startContainer, subRange.endContainer].forEach((boundaryNode) => {
+            let curr: HTMLElement | null =
+              boundaryNode.nodeType === Node.ELEMENT_NODE
+                ? (boundaryNode as HTMLElement)
+                : boundaryNode.parentElement;
+            while (curr && curr !== pEl) {
+              if (!isBlockTag(curr) && isHighlightNode(curr) && !seenAnc.has(curr)) {
+                seenAnc.add(curr);
+                ancestorsToProcess.push(curr);
+              }
+              curr = curr.parentElement;
+            }
+          });
+          ancestorsToProcess.forEach((ancEl) => {
+            splitInlineElementAroundRange(ancEl, startCharOff, endCharOff, pEl);
           });
 
-          const newRange = document.createRange();
-          newRange.selectNodeContents(span);
-          sel.removeAllRanges();
-          sel.addRange(newRange);
+          // 2. Strip any remaining descendant highlight elements inside the selected character span
+          const curStart = getTextPointAtOffset(pEl, startCharOff);
+          const curEnd = getTextPointAtOffset(pEl, endCharOff);
+          if (curStart && curEnd) {
+            const cleanRange = document.createRange();
+            cleanRange.setStart(curStart.node, curStart.offset);
+            cleanRange.setEnd(curEnd.node, curEnd.offset);
 
-          const newSaved = saveSelectionData(startPageEl, endPageEl, newRange);
-          if (newSaved) savedSelectionRef.current = newSaved;
+            const innerHighlighted = Array.from(
+              pEl.querySelectorAll<HTMLElement>("span, mark, font, b, strong, i, em, u, s")
+            ).filter((el) => isHighlightNode(el) && cleanRange.intersectsNode(el));
+
+            innerHighlighted.forEach((el) => {
+              splitInlineElementAroundRange(el, startCharOff, endCharOff, pEl);
+            });
+          }
+
+          // 3. Apply new highlight color per text node run cleanly without disturbing blocks/formatting
+          if (!isRemoving) {
+            const appStart = getTextPointAtOffset(pEl, startCharOff);
+            const appEnd = getTextPointAtOffset(pEl, endCharOff);
+            if (appStart && appEnd) {
+              const applyRange = document.createRange();
+              applyRange.setStart(appStart.node, appStart.offset);
+              applyRange.setEnd(appEnd.node, appEnd.offset);
+
+              const textNodes: Text[] = [];
+              const walker = document.createTreeWalker(pEl, NodeFilter.SHOW_TEXT);
+              let node: Node | null;
+              while ((node = walker.nextNode())) {
+                const tn = node as Text;
+                if (!tn.data.length) continue;
+                const parentEl = tn.parentElement;
+                if (parentEl?.closest(`${FIGURE_SELECTOR}, [contenteditable='false']`)) continue;
+                try {
+                  if (applyRange.intersectsNode(tn)) {
+                    textNodes.push(tn);
+                  }
+                } catch {
+                  // ignore
+                }
+              }
+
+              textNodes.forEach((tn) => {
+                let targetText: Text = tn;
+                const isStart = targetText === applyRange.startContainer;
+                const isEnd = targetText === applyRange.endContainer;
+                const sOff = isStart ? applyRange.startOffset : 0;
+                const eOff = isEnd ? applyRange.endOffset : targetText.data.length;
+
+                if (eOff <= sOff) return;
+                if (eOff < targetText.data.length) {
+                  targetText.splitText(eOff);
+                }
+                if (sOff > 0) {
+                  targetText = targetText.splitText(sOff);
+                }
+
+                const parent = targetText.parentElement;
+                if (
+                  parent &&
+                  parent.tagName === "SPAN" &&
+                  parent.childNodes.length === 1 &&
+                  !parent.hasAttribute("data-tc")
+                ) {
+                  parent.style.backgroundColor = value;
+                } else {
+                  const span = document.createElement("span");
+                  span.style.backgroundColor = value;
+                  targetText.parentNode?.insertBefore(span, targetText);
+                  span.appendChild(targetText);
+                }
+              });
+            }
+          }
+
+          pEl.normalize();
+
+          // 4. Restore exact selected range on page
+          const restoredStart = getTextPointAtOffset(pEl, startCharOff);
+          const restoredEnd = getTextPointAtOffset(pEl, endCharOff);
+          if (restoredStart && restoredEnd) {
+            const newRange = document.createRange();
+            newRange.setStart(restoredStart.node, restoredStart.offset);
+            newRange.setEnd(restoredEnd.node, restoredEnd.offset);
+            finalSelectionRange = newRange;
+            sel.removeAllRanges();
+            sel.addRange(newRange);
+
+            const newSaved = saveSelectionData(startPageEl, endPageEl, newRange);
+            if (newSaved) savedSelectionRef.current = newSaved;
+          }
 
           pEl.dispatchEvent(new Event("input", { bubbles: true }));
         });
+
+        if (finalSelectionRange) {
+          sel.removeAllRanges();
+          sel.addRange(finalSelectionRange);
+        }
       }
       // Case C: Standard Character or Paragraph Formatting Commands
       else {
@@ -2121,8 +2324,8 @@ export function EditorProvider({
 
     const isInlineOrWrappedImageInsert =
       isFigureInsert &&
-      (/data-picture-figure="true"/i.test(html) || /data-wrap-mode="(?:inline|square|tight|through|behind|inFront)"/i.test(html)) &&
-      !/data-wrap-mode="topBottom"/i.test(html);
+      (/data-wrap-mode="(?:inline|behind|inFront)"/i.test(html) ||
+        (/data-picture-figure="true"/i.test(html) && !/data-wrap-mode="topBottom"/i.test(html)));
 
     let lastInsertedNode: Node | null = null;
     let inlineInserted = false;

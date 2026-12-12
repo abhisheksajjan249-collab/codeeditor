@@ -37,6 +37,7 @@ import {
   Check,
   Quote,
   TrendingUp,
+  WrapText,
 } from 'lucide-react';
 import type { SmartArtModel, SmartArtNode, SmartArtStyle } from '@/features/editor/modules/figures/modules/smartart/types';
 import {
@@ -51,10 +52,32 @@ import {
   selectFigureElement,
 } from '@/features/editor/modules/figures/utils/figureSelection';
 import {
+  FIGURE_REPOSITIONED_EVENT,
+  autoScrollWorkspaceDuringDrag,
+  beginCrossPageFigureDrag,
   clampFigureDimensions,
+  clampFigureOffset,
+  endCrossPageFigureDrag,
+  getPageContentMetrics,
   getWorkspaceScale,
+  getWorkspaceScrollTop,
+  reanchorFlowFigureAtClientY,
+  requestMoveFigureToPage,
+  resolveCrossPageDragTarget,
   triggerWorkspaceReflow,
+  updateCrossPageDropPreview,
 } from '@/features/editor/modules/figures/utils/figurePositioning';
+import {
+  IMAGE_WRAP_MODE_LABELS,
+  applyImageWrapStylesToElement,
+  getElementPageRelativeCoords,
+  isAbsoluteLayerWrapMode,
+  isSideFloatWrapMode,
+  normalizeImageWrapMode,
+  type ImageWrapAlignment,
+  type ImageWrapMode,
+} from '@/features/editor/modules/figures/utils/imageWrap';
+import { ImageWrapPopover } from '@/features/editor/modules/figures/components/ImageWrapPopover';
 
 interface DocumentSmartArtRendererProps {
   smartArt: SmartArtModel;
@@ -138,6 +161,48 @@ export const DocumentSmartArtRenderer: React.FC<DocumentSmartArtRendererProps> =
   const [showColorDropdown, setShowColorDropdown] = useState(false);
   const [showLayoutDropdown, setShowLayoutDropdown] = useState(false);
   const [showStyleDropdown, setShowStyleDropdown] = useState(false);
+  const [isWrapMenuOpen, setIsWrapMenuOpen] = useState(false);
+  const wrapBtnRef = useRef<HTMLButtonElement>(null);
+
+  const effectiveWrapMode = normalizeImageWrapMode(
+    smartArt.wrapMode || propFigureEl?.getAttribute('data-wrap-mode'),
+    'topBottom'
+  );
+  const effectiveAlignment: ImageWrapAlignment = smartArt.alignment || 'center';
+
+  useEffect(() => {
+    if (!isSelected) {
+      setIsWrapMenuOpen(false);
+    }
+  }, [isSelected]);
+
+  useEffect(() => {
+    const figEl = getFigureElement();
+    if (!figEl) return;
+    const handleRepositioned = (ev: Event) => {
+      const detail = (ev as CustomEvent<{
+        figureEl?: HTMLElement;
+        x?: number;
+        y?: number;
+        wrapMode?: ImageWrapMode;
+        alignment?: ImageWrapAlignment;
+      }>).detail;
+      if (!detail || detail.figureEl !== figEl) return;
+      const nextPos = {
+        x: typeof detail.x === 'number' ? detail.x : (smartArt.position?.x || 0),
+        y: typeof detail.y === 'number' ? detail.y : (smartArt.position?.y || 0),
+      };
+      onUpdateSmartArt({
+        ...smartArt,
+        position: nextPos,
+        ...(detail.wrapMode ? { wrapMode: detail.wrapMode } : {}),
+        ...(detail.alignment ? { alignment: detail.alignment } : {}),
+        updatedAt: new Date().toISOString(),
+      });
+    };
+    window.addEventListener(FIGURE_REPOSITIONED_EVENT, handleRepositioned);
+    return () => window.removeEventListener(FIGURE_REPOSITIONED_EVENT, handleRepositioned);
+  }, [getFigureElement, onUpdateSmartArt, smartArt]);
 
   // Resizing state
   const resizeStartRef = useRef<{ startX: number; startY: number; startW: number; startH: number; handle: string } | null>(null);
@@ -452,10 +517,244 @@ export const DocumentSmartArtRenderer: React.FC<DocumentSmartArtRendererProps> =
 
   // Alignment change
   const handleAlignment = (align: 'left' | 'center' | 'right') => {
+    const figEl = getFigureElement();
     onUpdateSmartArt({
       ...smartArt,
       alignment: align,
+      position: { x: 0, y: 0 },
+      updatedAt: new Date().toISOString(),
     });
+    if (figEl) {
+      applyImageWrapStylesToElement(figEl, {
+        wrapMode: effectiveWrapMode,
+        alignment: align,
+        width: smartArt.width || 600,
+        x: 0,
+        y: smartArt.position?.y || 0,
+      });
+      triggerWorkspaceReflow(figEl);
+    }
+  };
+
+  // Word text wrap mode change
+  const handleWrapModeChange = (nextWrap: ImageWrapMode) => {
+    const figEl = getFigureElement();
+    const curPos = smartArt.position || { x: 0, y: 0 };
+    const wasAbs = isAbsoluteLayerWrapMode(effectiveWrapMode);
+    const willBeAbs = isAbsoluteLayerWrapMode(nextWrap);
+    let nextX = curPos.x;
+    let nextY = curPos.y;
+
+    if (!wasAbs && willBeAbs && figEl) {
+      const coords = getElementPageRelativeCoords(figEl);
+      const clamped = clampFigureOffset(
+        figEl,
+        coords.x,
+        coords.y,
+        smartArt.width || 600,
+        smartArt.height || 340,
+        { isAbsolute: true }
+      );
+      nextX = clamped.x;
+      nextY = clamped.y;
+    } else if (wasAbs && !willBeAbs) {
+      nextX = 0;
+      nextY = 0;
+    } else if (nextWrap !== effectiveWrapMode) {
+      nextX = 0;
+      nextY = 0;
+    }
+
+    const nextAlign: ImageWrapAlignment =
+      nextWrap === 'topBottom'
+        ? effectiveAlignment
+        : effectiveAlignment === 'center'
+          ? 'left'
+          : effectiveAlignment;
+
+    const updated: SmartArtModel = {
+      ...smartArt,
+      wrapMode: nextWrap,
+      alignment: nextAlign,
+      position: { x: nextX, y: nextY },
+      updatedAt: new Date().toISOString(),
+    };
+    onUpdateSmartArt(updated);
+    if (figEl) {
+      applyImageWrapStylesToElement(figEl, {
+        wrapMode: nextWrap,
+        alignment: nextAlign,
+        width: smartArt.width || 600,
+        x: nextX,
+        y: nextY,
+      });
+      triggerWorkspaceReflow(figEl);
+    }
+    setIsWrapMenuOpen(false);
+  };
+
+  // Drag & move handler (same-page reanchoring/layering & cross-page drop)
+  const handleContainerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (
+      isSmartArtTextEditingTarget(target) ||
+      target?.closest('button') ||
+      target?.closest('input') ||
+      target?.closest('textarea') ||
+      target?.closest('.resize-handle') ||
+      target?.closest('[data-editor-ui="true"]')
+    ) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    const fig = getFigureElement();
+    const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+    if (additive && fig) {
+      const stillSelected = selectFigureElement(fig, {
+        additive: true,
+        focus: true,
+      });
+      if (stillSelected) {
+        setActiveSmartArt(smartArt);
+      } else if (activeSmartArtId === smartArt.id) {
+        setActiveSmartArt(null);
+      }
+      return;
+    }
+    if (fig) {
+      selectFigureElement(fig, { additive: false, focus: true });
+    }
+    setActiveSmartArt(smartArt);
+
+    if (!fig) return;
+    // Do not hijack drags initiated inside the Text Pane editor sidebar
+    if (target?.closest('[data-smartart-text-pane="true"]')) return;
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startScrollTop = getWorkspaceScrollTop(fig);
+    const initialX = smartArt.position?.x || 0;
+    const initialY = smartArt.position?.y || 0;
+    const scale = getWorkspaceScale(fig);
+    const figW = smartArt.width || 600;
+    const figH = smartArt.height || 340;
+    const isAbs = isAbsoluteLayerWrapMode(effectiveWrapMode);
+
+    let isDraggingStarted = false;
+    let prevSectionZIndex = '';
+    let curX = initialX;
+    let curY = initialY;
+
+    const onPointerMove = (moveEv: PointerEvent) => {
+      const deltaScreenX = moveEv.clientX - startX;
+      const rawDeltaY = moveEv.clientY - startY;
+
+      if (!isDraggingStarted && Math.hypot(deltaScreenX, rawDeltaY) > 4) {
+        isDraggingStarted = true;
+        prevSectionZIndex = beginCrossPageFigureDrag(fig);
+        document.body.style.cursor = 'move';
+        document.body.style.userSelect = 'none';
+      }
+      if (!isDraggingStarted) return;
+
+      moveEv.preventDefault();
+      autoScrollWorkspaceDuringDrag(moveEv.clientY, fig);
+
+      const deltaScreenY = rawDeltaY + (getWorkspaceScrollTop(fig) - startScrollTop);
+      const deltaX = Math.round(deltaScreenX / scale);
+      const deltaY = Math.round(deltaScreenY / scale);
+
+      const clampedPos = clampFigureOffset(fig, initialX + deltaX, initialY + deltaY, figW, figH, {
+        allowCrossPageY: true,
+        isAbsolute: isAbs,
+        currentLeft: isAbs ? 0 : parseFloat(fig.style.left) || 0,
+        currentTop: isAbs ? 0 : parseFloat(fig.style.top) || 0,
+      });
+      curX = clampedPos.x;
+      curY = clampedPos.y;
+      fig.style.left = `${clampedPos.x}px`;
+      fig.style.top = `${clampedPos.y}px`;
+      fig.style.transform = 'none';
+      updateToolbarPosition();
+
+      const dragTarget = resolveCrossPageDragTarget(fig, moveEv.clientY);
+      updateCrossPageDropPreview(dragTarget, fig);
+    };
+
+    const onPointerUp = (upEv: PointerEvent) => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+
+      if (isDraggingStarted) {
+        upEv.preventDefault();
+        const dragTarget = resolveCrossPageDragTarget(fig, upEv.clientY);
+        endCrossPageFigureDrag(fig, prevSectionZIndex);
+        const sourcePageEl = fig.closest<HTMLElement>(
+          '[data-editor-page][contenteditable="true"], [contenteditable="true"][data-page-id]:not([data-hf-type])'
+        );
+
+        if (dragTarget && dragTarget.kind !== 'same' && sourcePageEl) {
+          requestMoveFigureToPage({
+            figureEl: fig,
+            sourcePageEl,
+            target: dragTarget,
+            width: figW,
+            height: figH,
+            wrapMode: effectiveWrapMode,
+            alignment: effectiveAlignment,
+          });
+          return;
+        }
+
+        if (isAbs) {
+          const samePagePos = clampFigureOffset(fig, curX, curY, figW, figH, {
+            isAbsolute: true,
+          });
+          onUpdateSmartArt({
+            ...smartArt,
+            wrapMode: effectiveWrapMode,
+            alignment: effectiveAlignment,
+            position: samePagePos,
+            updatedAt: new Date().toISOString(),
+          });
+        } else {
+          const figCenterX = fig.getBoundingClientRect().left + fig.getBoundingClientRect().width / 2;
+          let targetAlign = effectiveAlignment;
+          if (isSideFloatWrapMode(effectiveWrapMode)) {
+            const metrics = getPageContentMetrics(fig);
+            if (metrics) {
+              const pageRect = metrics.pageEl.getBoundingClientRect();
+              const pageMid = pageRect.left + pageRect.width / 2;
+              targetAlign = figCenterX > pageMid ? 'right' : 'left';
+            }
+          }
+          if (sourcePageEl) {
+            reanchorFlowFigureAtClientY(fig, sourcePageEl, upEv.clientY);
+          }
+          onUpdateSmartArt({
+            ...smartArt,
+            wrapMode: effectiveWrapMode,
+            alignment: targetAlign,
+            position: { x: 0, y: 0 },
+            updatedAt: new Date().toISOString(),
+          });
+        }
+        triggerWorkspaceReflow(fig);
+        updateToolbarPosition();
+      } else {
+        endCrossPageFigureDrag(fig, prevSectionZIndex);
+      }
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
   };
 
   // Context Menu - prevent browser default context menu (user uses top contextual toolbar)
@@ -2272,32 +2571,7 @@ export const DocumentSmartArtRenderer: React.FC<DocumentSmartArtRendererProps> =
     <>
       <div
         ref={containerRef}
-      onPointerDown={(e) => {
-        const target = e.target as HTMLElement | null;
-        if (isSmartArtTextEditingTarget(target) || target?.closest('button')) {
-          return;
-        }
-        e.preventDefault();
-        e.stopPropagation();
-        const fig = getFigureElement();
-        const additive = e.shiftKey || e.ctrlKey || e.metaKey;
-        if (additive && fig) {
-          const stillSelected = selectFigureElement(fig, {
-            additive: true,
-            focus: true,
-          });
-          if (stillSelected) {
-            setActiveSmartArt(smartArt);
-          } else if (activeSmartArtId === smartArt.id) {
-            setActiveSmartArt(null);
-          }
-          return;
-        }
-        if (fig) {
-          selectFigureElement(fig, { additive: false, focus: true });
-        }
-        setActiveSmartArt(smartArt);
-      }}
+      onPointerDown={handleContainerPointerDown}
       onFocusCapture={(e) => {
         if (isSmartArtTextEditingTarget(e.target)) {
           const fig = getFigureElement();
@@ -2349,6 +2623,7 @@ export const DocumentSmartArtRenderer: React.FC<DocumentSmartArtRendererProps> =
       {isPrimarySelected && showTextPane && (
         <div
           data-editor-ui="true"
+          data-smartart-text-pane="true"
           className="w-56 shrink-0 h-full border-r border-secondary dark:border-muted bg-muted dark:bg-[#0c1622] rounded-l-xl p-3 flex flex-col justify-between z-20 shadow-xs"
           onClick={(e) => e.stopPropagation()}
         >
@@ -2786,6 +3061,43 @@ export const DocumentSmartArtRenderer: React.FC<DocumentSmartArtRendererProps> =
             >
               <AlignRight className="w-3.5 h-3.5" />
             </button>
+          </div>
+
+          <div className="w-px h-4 bg-secondary dark:bg-secondary-foreground mx-0.5" />
+
+          {/* Wrap Text & Position */}
+          <div className="relative flex items-center">
+            <button
+              ref={wrapBtnRef}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowColorDropdown(false);
+                setShowLayoutDropdown(false);
+                setShowStyleDropdown(false);
+                setIsWrapMenuOpen((prev) => !prev);
+              }}
+              className={`flex items-center gap-1 px-1.5 py-1 rounded text-11px font-medium transition-colors cursor-pointer ${
+                isWrapMenuOpen
+                  ? 'bg-primary text-primary-foreground'
+                  : 'hover:bg-muted dark:hover:bg-muted'
+              }`}
+              title="Wrap Text & Position"
+            >
+              <WrapText className="w-3.5 h-3.5" />
+              <span>{IMAGE_WRAP_MODE_LABELS[effectiveWrapMode]}</span>
+              <ChevronDown className="w-3 h-3 opacity-60" />
+            </button>
+
+            <ImageWrapPopover
+              isOpen={isWrapMenuOpen}
+              wrapMode={effectiveWrapMode}
+              alignment={effectiveAlignment}
+              anchorRef={wrapBtnRef}
+              onSelectWrap={handleWrapModeChange}
+              onSelectAlignment={handleAlignment}
+              onClose={() => setIsWrapMenuOpen(false)}
+            />
           </div>
 
           <div className="w-px h-4 bg-secondary dark:bg-secondary-foreground mx-0.5" />

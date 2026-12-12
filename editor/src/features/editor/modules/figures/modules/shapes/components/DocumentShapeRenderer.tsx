@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Trash2, Type } from "lucide-react";
+import { Trash2, Type, WrapText } from "lucide-react";
 import ShapeIcon from "./ShapeIcon";
 import type { CanvasShape } from "../types/shape";
 import {
@@ -10,8 +10,10 @@ import {
   clampFigureDimensions,
   clampFigureOffset,
   endCrossPageFigureDrag,
+  getPageContentMetrics,
   getWorkspaceScale,
   getWorkspaceScrollTop,
+  reanchorFlowFigureAtClientY,
   requestMoveFigureToPage,
   resolveCrossPageDragTarget,
   triggerWorkspaceReflow,
@@ -24,6 +26,17 @@ import {
   isFigureSelected,
   selectFigureElement,
 } from "@/features/editor/modules/figures/utils/figureSelection";
+import {
+  IMAGE_WRAP_MODE_LABELS,
+  applyImageWrapStylesToElement,
+  getElementPageRelativeCoords,
+  isAbsoluteLayerWrapMode,
+  isSideFloatWrapMode,
+  normalizeImageWrapMode,
+  type ImageWrapAlignment,
+  type ImageWrapMode,
+} from "@/features/editor/modules/figures/utils/imageWrap";
+import { ImageWrapPopover } from "@/features/editor/modules/figures/components/ImageWrapPopover";
 
 interface DocumentShapeRendererProps {
   config: CanvasShape;
@@ -47,9 +60,23 @@ export default function DocumentShapeRenderer({
   const [strokeWidth, setStrokeWidth] = useState<number>(config.strokeWidth || 1.5);
   const [rotate, setRotate] = useState<number>(config.rotate || 0);
   const [text, setText] = useState<string>(config.text || "");
+  const [wrapMode, setWrapMode] = useState<ImageWrapMode>(() =>
+    normalizeImageWrapMode(
+      config.wrapMode || figureEl.getAttribute("data-wrap-mode"),
+      "square"
+    )
+  );
+  const [alignment, setAlignment] = useState<ImageWrapAlignment>(
+    () =>
+      (config.alignment ||
+        (figureEl.getAttribute("data-wrap-align") as ImageWrapAlignment) ||
+        "left") as ImageWrapAlignment
+  );
+  const [isWrapMenuOpen, setIsWrapMenuOpen] = useState<boolean>(false);
   const [isEditingText, setIsEditingText] = useState(false);
   const [contextMenuPos, setContextMenuPos] = useState<{ x: number; y: number } | null>(null);
   const textInputRef = useRef<HTMLInputElement>(null);
+  const wrapBtnRef = useRef<HTMLButtonElement>(null);
   const initialSelected =
     config.selected !== undefined
       ? config.selected
@@ -63,7 +90,17 @@ export default function DocumentShapeRenderer({
     y: config.y || 0,
     width: config.width || 140,
     height: config.height || 100,
+    wrapMode: normalizeImageWrapMode(
+      config.wrapMode || figureEl.getAttribute("data-wrap-mode"),
+      "square"
+    ),
+    alignment: (config.alignment ||
+      (figureEl.getAttribute("data-wrap-align") as ImageWrapAlignment) ||
+      "left") as ImageWrapAlignment,
   });
+
+  stateRef.current.wrapMode = wrapMode;
+  stateRef.current.alignment = alignment;
 
   // Sync state if config prop updates
   useEffect(() => {
@@ -88,6 +125,15 @@ export default function DocumentShapeRenderer({
     if (config.strokeWidth !== undefined) setStrokeWidth(config.strokeWidth);
     if (config.rotate !== undefined) setRotate(config.rotate);
     if (config.text !== undefined) setText(config.text);
+    if (config.wrapMode) {
+      const normalized = normalizeImageWrapMode(config.wrapMode, "square");
+      setWrapMode(normalized);
+      stateRef.current.wrapMode = normalized;
+    }
+    if (config.alignment) {
+      setAlignment(config.alignment);
+      stateRef.current.alignment = config.alignment;
+    }
   }, [
     config.width,
     config.height,
@@ -98,7 +144,15 @@ export default function DocumentShapeRenderer({
     config.strokeWidth,
     config.rotate,
     config.text,
+    config.wrapMode,
+    config.alignment,
   ]);
+
+  useEffect(() => {
+    if (!isSelected) {
+      setIsWrapMenuOpen(false);
+    }
+  }, [isSelected]);
 
   // Restore saved translate/zIndex on figure container after reload
   useEffect(() => {
@@ -202,18 +256,22 @@ export default function DocumentShapeRenderer({
   const clampAndSyncToPage = () => {
     if (figureEl.hasAttribute("data-dragging-figure")) return;
     const cur = stateRef.current;
+    const isAbs = isAbsoluteLayerWrapMode(cur.wrapMode);
     const clampedDims = clampFigureDimensions(figureEl, cur.width, cur.height, {
       minWidth: 20,
       minHeight: 20,
       preserveAspectRatio: true,
     });
-    const clampedPos = clampFigureOffset(
-      figureEl,
-      cur.x,
-      cur.y,
-      clampedDims.width,
-      clampedDims.height
-    );
+    const clampedPos = isAbs
+      ? clampFigureOffset(
+          figureEl,
+          cur.x,
+          cur.y,
+          clampedDims.width,
+          clampedDims.height,
+          { isAbsolute: true }
+        )
+      : { x: 0, y: 0 };
 
     if (
       clampedDims.width !== cur.width ||
@@ -238,15 +296,16 @@ export default function DocumentShapeRenderer({
     }
   };
 
-  // Synchronize figure element styles (position, transform, dimensions)
+  // Synchronize figure element styles (wrap mode, alignment, position, dimensions)
   useEffect(() => {
-    figureEl.style.width = `${width}px`;
-    figureEl.style.maxWidth = "100%";
-    figureEl.style.height = "auto";
-    figureEl.style.position = "relative";
-    figureEl.style.display = "block";
-    figureEl.style.boxSizing = "border-box";
-    figureEl.style.transform = `translate(${x}px, ${y}px)`;
+    applyImageWrapStylesToElement(figureEl, {
+      wrapMode,
+      alignment,
+      width,
+      x,
+      y,
+    });
+    figureEl.style.transform = "none";
 
     const mountEl = figureEl.querySelector(".editor-shape-mount") as HTMLElement | null;
     if (mountEl) {
@@ -254,14 +313,20 @@ export default function DocumentShapeRenderer({
       mountEl.style.height = `${height}px`;
       mountEl.style.minHeight = `${height}px`;
     }
-  }, [width, height, x, y, figureEl]);
+  }, [width, height, x, y, wrapMode, alignment, figureEl]);
 
   // Clamp shape bounds on initial mount, reflow, and cross-page reposition sync
   useEffect(() => {
     clampAndSyncToPage();
     const handleReflow = () => clampAndSyncToPage();
     const handleRepositioned = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ figureEl?: HTMLElement; x?: number; y?: number }>).detail;
+      const detail = (ev as CustomEvent<{
+        figureEl?: HTMLElement;
+        x?: number;
+        y?: number;
+        wrapMode?: ImageWrapMode;
+        alignment?: ImageWrapAlignment;
+      }>).detail;
       if (!detail || detail.figureEl !== figureEl) return;
       if (typeof detail.x === "number") {
         stateRef.current.x = detail.x;
@@ -270,6 +335,14 @@ export default function DocumentShapeRenderer({
       if (typeof detail.y === "number") {
         stateRef.current.y = detail.y;
         setY(detail.y);
+      }
+      if (detail.wrapMode) {
+        stateRef.current.wrapMode = detail.wrapMode;
+        setWrapMode(detail.wrapMode);
+      }
+      if (detail.alignment) {
+        stateRef.current.alignment = detail.alignment;
+        setAlignment(detail.alignment);
       }
     };
     const handleResized = (ev: Event) => {
@@ -340,6 +413,81 @@ export default function DocumentShapeRenderer({
     if (pageContainer) {
       pageContainer.dispatchEvent(new Event("input", { bubbles: true }));
     }
+  };
+
+  const handleWrapModeChange = (nextWrap: ImageWrapMode) => {
+    const wasAbs = isAbsoluteLayerWrapMode(wrapMode);
+    const willBeAbs = isAbsoluteLayerWrapMode(nextWrap);
+    let nextX = x;
+    let nextY = y;
+
+    if (!wasAbs && willBeAbs) {
+      const coords = getElementPageRelativeCoords(figureEl);
+      const clamped = clampFigureOffset(figureEl, coords.x, coords.y, width, height, {
+        isAbsolute: true,
+      });
+      nextX = clamped.x;
+      nextY = clamped.y;
+    } else if (wasAbs && !willBeAbs) {
+      nextX = 0;
+      nextY = 0;
+    } else if (nextWrap !== wrapMode) {
+      nextX = 0;
+      nextY = 0;
+    }
+
+    const nextAlign: ImageWrapAlignment =
+      nextWrap === "topBottom"
+        ? alignment
+        : alignment === "center"
+          ? "left"
+          : alignment;
+
+    setWrapMode(nextWrap);
+    setAlignment(nextAlign);
+    setX(nextX);
+    setY(nextY);
+    stateRef.current.wrapMode = nextWrap;
+    stateRef.current.alignment = nextAlign;
+    stateRef.current.x = nextX;
+    stateRef.current.y = nextY;
+
+    applyImageWrapStylesToElement(figureEl, {
+      wrapMode: nextWrap,
+      alignment: nextAlign,
+      width,
+      x: nextX,
+      y: nextY,
+    });
+    updateDOMConfig({
+      wrapMode: nextWrap,
+      alignment: nextAlign,
+      x: nextX,
+      y: nextY,
+    });
+    setIsWrapMenuOpen(false);
+    notifyDocumentChange();
+    triggerWorkspaceReflow(figureEl);
+  };
+
+  const handleAlignmentChange = (nextAlign: ImageWrapAlignment) => {
+    setAlignment(nextAlign);
+    setX(0);
+    stateRef.current.alignment = nextAlign;
+    stateRef.current.x = 0;
+    applyImageWrapStylesToElement(figureEl, {
+      wrapMode,
+      alignment: nextAlign,
+      width,
+      x: 0,
+      y,
+    });
+    updateDOMConfig({
+      alignment: nextAlign,
+      x: 0,
+    });
+    notifyDocumentChange();
+    triggerWorkspaceReflow(figureEl);
   };
 
   // Pointer drag & move handler on shape body
@@ -413,6 +561,7 @@ export default function DocumentShapeRenderer({
       const deltaScreenY = rawDeltaY + (getWorkspaceScrollTop(figureEl) - startScrollTop);
       const deltaX = Math.round(deltaScreenX / scale);
       const deltaY = Math.round(deltaScreenY / scale);
+      const isAbs = isAbsoluteLayerWrapMode(stateRef.current.wrapMode);
 
       const clampedPos = clampFigureOffset(
         figureEl,
@@ -420,7 +569,12 @@ export default function DocumentShapeRenderer({
         initialY + deltaY,
         stateRef.current.width,
         stateRef.current.height,
-        { allowCrossPageY: true }
+        {
+          allowCrossPageY: true,
+          isAbsolute: isAbs,
+          currentLeft: isAbs ? 0 : parseFloat(figureEl.style.left) || 0,
+          currentTop: isAbs ? 0 : parseFloat(figureEl.style.top) || 0,
+        }
       );
 
       curX = clampedPos.x;
@@ -430,7 +584,9 @@ export default function DocumentShapeRenderer({
       setX(clampedPos.x);
       setY(clampedPos.y);
 
-      figureEl.style.transform = `translate(${clampedPos.x}px, ${clampedPos.y}px)`;
+      figureEl.style.left = `${clampedPos.x}px`;
+      figureEl.style.top = `${clampedPos.y}px`;
+      figureEl.style.transform = "none";
       updateDOMConfig({ x: clampedPos.x, y: clampedPos.y });
 
       const dragTarget = resolveCrossPageDragTarget(figureEl, moveEv.clientY);
@@ -468,24 +624,59 @@ export default function DocumentShapeRenderer({
             target: dragTarget,
             width: stateRef.current.width,
             height: stateRef.current.height,
-            usesTransform: true,
+            wrapMode: stateRef.current.wrapMode,
+            alignment: stateRef.current.alignment,
           });
           return;
         }
 
-        const samePagePos = clampFigureOffset(
-          figureEl,
-          curX,
-          curY,
-          stateRef.current.width,
-          stateRef.current.height
-        );
-        stateRef.current.x = samePagePos.x;
-        stateRef.current.y = samePagePos.y;
-        setX(samePagePos.x);
-        setY(samePagePos.y);
-        figureEl.style.transform = `translate(${samePagePos.x}px, ${samePagePos.y}px)`;
-        updateDOMConfig({ x: samePagePos.x, y: samePagePos.y });
+        const isAbs = isAbsoluteLayerWrapMode(stateRef.current.wrapMode);
+        if (isAbs) {
+          const samePagePos = clampFigureOffset(
+            figureEl,
+            curX,
+            curY,
+            stateRef.current.width,
+            stateRef.current.height,
+            { isAbsolute: true }
+          );
+          stateRef.current.x = samePagePos.x;
+          stateRef.current.y = samePagePos.y;
+          setX(samePagePos.x);
+          setY(samePagePos.y);
+          figureEl.style.left = `${samePagePos.x}px`;
+          figureEl.style.top = `${samePagePos.y}px`;
+          updateDOMConfig({ x: samePagePos.x, y: samePagePos.y });
+        } else {
+          // Re-anchor in DOM order & align side float cleanly so surrounding text wraps instead of overlapping
+          const figCenterX = figureEl.getBoundingClientRect().left + figureEl.getBoundingClientRect().width / 2;
+          let targetAlign = stateRef.current.alignment;
+          if (isSideFloatWrapMode(stateRef.current.wrapMode)) {
+            const metrics = getPageContentMetrics(figureEl);
+            if (metrics) {
+              const pageRect = metrics.pageEl.getBoundingClientRect();
+              const pageMid = pageRect.left + pageRect.width / 2;
+              targetAlign = figCenterX > pageMid ? "right" : "left";
+            }
+          }
+          if (sourcePageEl) {
+            reanchorFlowFigureAtClientY(figureEl, sourcePageEl, upEv.clientY);
+          }
+          stateRef.current.x = 0;
+          stateRef.current.y = 0;
+          stateRef.current.alignment = targetAlign;
+          setX(0);
+          setY(0);
+          setAlignment(targetAlign);
+          applyImageWrapStylesToElement(figureEl, {
+            wrapMode: stateRef.current.wrapMode,
+            alignment: targetAlign,
+            width: stateRef.current.width,
+            x: 0,
+            y: 0,
+          });
+          updateDOMConfig({ x: 0, y: 0, alignment: targetAlign });
+        }
         notifyDocumentChange();
         triggerWorkspaceReflow(figureEl);
       } else {
@@ -572,13 +763,17 @@ export default function DocumentShapeRenderer({
         newY = startYPos + (startH - clampedDims.height);
       }
 
-      const clampedPos = clampFigureOffset(
-        figureEl,
-        newX,
-        newY,
-        clampedDims.width,
-        clampedDims.height
-      );
+      const isAbs = isAbsoluteLayerWrapMode(stateRef.current.wrapMode);
+      const clampedPos = isAbs
+        ? clampFigureOffset(
+            figureEl,
+            newX,
+            newY,
+            clampedDims.width,
+            clampedDims.height,
+            { isAbsolute: true }
+          )
+        : { x: 0, y: 0 };
 
       curW = clampedDims.width;
       curH = clampedDims.height;
@@ -601,7 +796,9 @@ export default function DocumentShapeRenderer({
       }
       figureEl.style.width = `${curW}px`;
       figureEl.style.height = "auto";
-      figureEl.style.transform = `translate(${curX}px, ${curY}px)`;
+      figureEl.style.left = `${curX}px`;
+      figureEl.style.top = `${curY}px`;
+      figureEl.style.transform = "none";
       const mountEl = figureEl.querySelector(".editor-shape-mount") as HTMLElement | null;
       if (mountEl) {
         mountEl.style.height = `${curH}px`;
@@ -798,6 +995,40 @@ export default function DocumentShapeRenderer({
             <Type className="w-3.5 h-3.5" />
             <span>Edit</span>
           </button>
+
+          <div className="w-px h-3.5 bg-secondary-foreground mx-0.5" />
+
+          {/* Wrap Text & Alignment Popover */}
+          <div className="relative flex items-center">
+            <button
+              ref={wrapBtnRef}
+              type="button"
+              title="Wrap Text & Position"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsWrapMenuOpen((prev) => !prev);
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              className={`flex items-center gap-1 px-2 py-0.5 rounded transition-colors cursor-pointer ${
+                isWrapMenuOpen
+                  ? "bg-primary text-primary-foreground"
+                  : "hover:bg-secondary-foreground text-secondary hover:text-primary-foreground"
+              }`}
+            >
+              <WrapText className="w-3.5 h-3.5" />
+              <span>{IMAGE_WRAP_MODE_LABELS[wrapMode]}</span>
+            </button>
+
+            <ImageWrapPopover
+              isOpen={isWrapMenuOpen}
+              wrapMode={wrapMode}
+              alignment={alignment}
+              anchorRef={wrapBtnRef}
+              onSelectWrap={handleWrapModeChange}
+              onSelectAlignment={handleAlignmentChange}
+              onClose={() => setIsWrapMenuOpen(false)}
+            />
+          </div>
 
           <div className="w-px h-3.5 bg-secondary-foreground mx-0.5" />
 

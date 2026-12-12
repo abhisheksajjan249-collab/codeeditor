@@ -8,6 +8,11 @@ import {
   ensureFigureFocusable,
 } from "@/features/editor/modules/figures/utils/figureSelection";
 import { triggerWorkspaceReflow } from "@/features/editor/modules/figures/utils/figurePositioning";
+import {
+  applyImageWrapStylesToElement,
+  normalizeImageWrapMode,
+  type ImageWrapAlignment,
+} from "@/features/editor/modules/figures/utils/imageWrap";
 
 interface ShapeMountInfo {
   id: string;
@@ -54,6 +59,8 @@ export const ShapeHydration: React.FC = () => {
           fillColor: "transparent",
           strokeColor: "#000000",
           strokeWidth: 1.5,
+          wrapMode: normalizeImageWrapMode(figEl.getAttribute("data-wrap-mode"), "square"),
+          alignment: (figEl.getAttribute("data-wrap-align") as ImageWrapAlignment) || "left",
           selected: isSel,
         };
 
@@ -66,6 +73,27 @@ export const ShapeHydration: React.FC = () => {
           } catch {
             // fallback
           }
+        }
+
+        const effectiveWrap = normalizeImageWrapMode(
+          config.wrapMode || figEl.getAttribute("data-wrap-mode"),
+          "square"
+        );
+        const effectiveAlign: ImageWrapAlignment =
+          config.alignment ||
+          (figEl.getAttribute("data-wrap-align") as ImageWrapAlignment) ||
+          "left";
+        config.wrapMode = effectiveWrap;
+        config.alignment = effectiveAlign;
+
+        if (!figEl.hasAttribute("data-dragging-figure")) {
+          applyImageWrapStylesToElement(figEl, {
+            wrapMode: effectiveWrap,
+            alignment: effectiveAlign,
+            width: config.width || 140,
+            x: config.x || 0,
+            y: config.y || 0,
+          });
         }
 
         const existing = mountsRef.current.find(

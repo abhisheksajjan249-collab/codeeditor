@@ -1,6 +1,6 @@
 import React, { useRef, useState, useLayoutEffect, useEffect, useCallback } from 'react';
 import ReactDOM from 'react-dom';
-import { X } from 'lucide-react';
+import { X, AlignLeft, AlignCenter, AlignRight } from 'lucide-react';
 import type { ChartModel, TextWrapMode, ChartPositionMode } from '../types/chart.types';
 export type { TextWrapMode, ChartPositionMode };
 
@@ -157,9 +157,36 @@ export const ChartLayoutOptions: React.FC<ChartLayoutOptionsProps> = ({
   if (!isOpen) return null;
 
   const handleSelectWrap = (mode: TextWrapMode) => {
+    const isSideMode = mode === 'square' || mode === 'tight' || mode === 'through';
+    const nextAlignment =
+      isSideMode && (!chart.alignment || chart.alignment === 'center')
+        ? 'left'
+        : chart.alignment || 'center';
+
+    let nextWidth = chart.width || 560;
+    let nextHeight = chart.height || 340;
+    if (isSideMode && nextWidth > 420) {
+      const ratio = nextHeight / nextWidth;
+      nextWidth = 380;
+      nextHeight = Math.max(180, Math.round(380 * ratio));
+    }
+
     onUpdateChart({
       ...chart,
       wrapMode: mode,
+      alignment: nextAlignment,
+      width: nextWidth,
+      height: nextHeight,
+      position: { x: 0, y: 0 },
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const handleSelectAlignment = (alignment: 'left' | 'center' | 'right') => {
+    onUpdateChart({
+      ...chart,
+      alignment,
+      position: { x: 0, y: 0 },
       updatedAt: new Date().toISOString(),
     });
   };
@@ -258,7 +285,64 @@ export const ChartLayoutOptions: React.FC<ChartLayoutOptionsProps> = ({
           With Text Wrapping
         </p>
         <div className="grid grid-cols-3 gap-1.5">
-          {/* Top and Bottom */}
+          {/* 1. Square */}
+          <button
+            type="button"
+            onClick={() => handleSelectWrap('square')}
+            className={`p-1 rounded-xs border transition-all flex items-center justify-center ${selectedWrap === 'square'
+              ? 'border-primary bg-[#1a1a1a] ring-1 ring-primary'
+              : 'border-[#555555] hover:border-border bg-[#1e1e1e]'
+              }`}
+            title="Square"
+          >
+            <svg width="40" height="30" viewBox="0 0 40 30" fill="none">
+              <line x1="3" y1="6" x2="37" y2="6" stroke="#38bdf8" strokeWidth="1.8" strokeLinecap="round" />
+              <line x1="25" y1="12" x2="37" y2="12" stroke="#38bdf8" strokeWidth="1.8" strokeLinecap="round" />
+              <line x1="25" y1="18" x2="37" y2="18" stroke="#38bdf8" strokeWidth="1.8" strokeLinecap="round" />
+              <line x1="3" y1="24" x2="37" y2="24" stroke="#38bdf8" strokeWidth="1.8" strokeLinecap="round" />
+              <rect x="6" y="10" width="14" height="10" rx="1.5" stroke="#ffffff" strokeWidth="1.8" fill="none" />
+            </svg>
+          </button>
+
+          {/* 2. Tight */}
+          <button
+            type="button"
+            onClick={() => handleSelectWrap('tight')}
+            className={`p-1 rounded-xs border transition-all flex items-center justify-center ${selectedWrap === 'tight'
+              ? 'border-primary bg-[#1a1a1a] ring-1 ring-primary'
+              : 'border-[#555555] hover:border-border bg-[#1e1e1e]'
+              }`}
+            title="Tight"
+          >
+            <svg width="40" height="30" viewBox="0 0 40 30" fill="none">
+              <line x1="3" y1="6" x2="37" y2="6" stroke="#38bdf8" strokeWidth="1.8" strokeLinecap="round" />
+              <line x1="23" y1="12" x2="37" y2="12" stroke="#38bdf8" strokeWidth="1.8" strokeLinecap="round" />
+              <line x1="24" y1="18" x2="37" y2="18" stroke="#38bdf8" strokeWidth="1.8" strokeLinecap="round" />
+              <line x1="3" y1="24" x2="37" y2="24" stroke="#38bdf8" strokeWidth="1.8" strokeLinecap="round" />
+              <path d="M 7 21 C 7 11, 20 11, 20 21" stroke="#ffffff" strokeWidth="2.2" fill="none" strokeLinecap="round" />
+            </svg>
+          </button>
+
+          {/* 3. Through */}
+          <button
+            type="button"
+            onClick={() => handleSelectWrap('through')}
+            className={`p-1 rounded-xs border transition-all flex items-center justify-center ${selectedWrap === 'through'
+              ? 'border-primary bg-[#1a1a1a] ring-1 ring-primary'
+              : 'border-[#555555] hover:border-border bg-[#1e1e1e]'
+              }`}
+            title="Through"
+          >
+            <svg width="40" height="30" viewBox="0 0 40 30" fill="none">
+              <line x1="3" y1="6" x2="37" y2="6" stroke="#38bdf8" strokeWidth="1.8" strokeLinecap="round" />
+              <line x1="21" y1="12" x2="37" y2="12" stroke="#38bdf8" strokeWidth="1.8" strokeLinecap="round" />
+              <line x1="23" y1="18" x2="37" y2="18" stroke="#38bdf8" strokeWidth="1.8" strokeLinecap="round" />
+              <line x1="3" y1="24" x2="37" y2="24" stroke="#38bdf8" strokeWidth="1.8" strokeLinecap="round" />
+              <path d="M 7 21 C 7 11, 20 11, 20 21" stroke="#ffffff" strokeWidth="2" strokeDasharray="2 1.5" fill="none" strokeLinecap="round" />
+            </svg>
+          </button>
+
+          {/* 4. Top and Bottom */}
           <button
             type="button"
             onClick={() => handleSelectWrap('topBottom')}
@@ -316,6 +400,46 @@ export const ChartLayoutOptions: React.FC<ChartLayoutOptionsProps> = ({
               <path d="M 13 24 C 13 13, 27 13, 27 24" stroke="#ffffff" strokeWidth="3" fill="#242424" strokeLinecap="round" />
             </svg>
           </button>
+        </div>
+      </div>
+
+      {/* Section 2b: Horizontal Alignment */}
+      <div className="mt-3 pt-2 border-t border-[#383838]">
+        <p className="text-11px font-bold text-primary-foreground mb-1.5">
+          Alignment
+        </p>
+        <div className="grid grid-cols-3 gap-1.5">
+          {(
+            [
+              { id: 'left', label: 'Left', Icon: AlignLeft },
+              { id: 'center', label: 'Center', Icon: AlignCenter },
+              { id: 'right', label: 'Right', Icon: AlignRight },
+            ] as const
+          ).map(({ id, label, Icon }) => {
+            const active = (chart.alignment || 'center') === id;
+            const disabled =
+              (selectedWrap === 'square' || selectedWrap === 'tight' || selectedWrap === 'through') &&
+              id === 'center';
+            return (
+              <button
+                key={id}
+                type="button"
+                disabled={disabled}
+                onClick={() => handleSelectAlignment(id)}
+                className={`flex items-center justify-center gap-1 py-1 rounded-xs border text-10px transition-all ${
+                  disabled
+                    ? 'border-[#333333] bg-[#1a1a1a] text-[#666666] cursor-not-allowed opacity-50'
+                    : active
+                      ? 'border-primary bg-[#1a1a1a] text-primary ring-1 ring-primary cursor-pointer'
+                      : 'border-[#555555] hover:border-border bg-[#1e1e1e] text-primary-foreground cursor-pointer'
+                }`}
+                title={`Align ${label}`}
+              >
+                <Icon className="w-3 h-3" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
