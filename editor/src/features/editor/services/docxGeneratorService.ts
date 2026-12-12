@@ -321,6 +321,7 @@ interface ParseState {
 
   listType?: "ul" | "ol" | null;
   listIndex?: number;
+  listMarginLeftPx?: number;
   isTableCell?: boolean;
   isHeaderFooter?: boolean;
   collapsedBeforePx?: number;
