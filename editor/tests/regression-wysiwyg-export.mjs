@@ -553,6 +553,8 @@ async function run() {
     const hdr1Xml = await docxZip.file("word/header_s_port1.xml").async("string");
     const mediaFiles = Object.keys(docxZip.files).filter((f) => f.startsWith("word/media/"));
 
+    const ftr1Xml = await docxZip.file("word/footer_s_port1.xml").async("string");
+
     // Validate every XML/rels part is strictly well-formed
     const xmlPairs = [];
     for (const f of Object.keys(docxZip.files)) {
@@ -575,11 +577,16 @@ async function run() {
       returnByValue: true,
     })).result.value;
 
-    // Assertions: DOCX
+    // Assertions: DOCX (5-page clinical document + exact Word pagination parity)
     assert.deepEqual(xmlErrs, [], "All DOCX XML/rels parts must be well-formed");
     assert.equal(mediaFiles.length >= 5, true, "Pictures, shapes, icons, charts, SmartArt embedded in word/media");
     assert(stylesXml.includes('<w:sz w:val="21"/>'), "Normal style font size matches editor 14px (10.5pt = 21 half-pts)");
     assert(stylesXml.includes('<w:spacing w:before="0" w:after="0"'), "docDefaults avoids phantom extra after-spacing");
+    assert(stylesXml.includes('<w:widowControl w:val="0"/>'), "docDefaults/Normal disables implicit Word widowControl push");
+    assert.equal(countOccurrences(stylesXml, 'w:lineRule="auto"'), 0, "styles.xml must not use w:lineRule=\"auto\" (prevents Calibri +22% height bloat)");
+    assert.equal(countOccurrences(docXml, 'w:lineRule="auto"'), 0, "document.xml must not use w:lineRule=\"auto\" (uses exact CSS atLeast/exact twips)");
+    assert.equal(countOccurrences(ftr1Xml, "<w:p>"), 1, "Footer text + auto page number sit on ONE single tab-aligned line");
+    assert(ftr1Xml.includes("<w:tabs>") && ftr1Xml.includes("<w:tab/>"), "Footer merges auto page number using Word tab stop");
     assert(docXml.includes("<w:keepNext/><w:keepLines/>"), "Headings include w:keepNext and w:keepLines");
     console.log("Sample tcMar:", docXml.match(/<w:tcMar>.*?<\/w:tcMar>/)?.[0]);
     assert(docXml.includes("<w:tcMar>") && docXml.includes('w:type="dxa"'), "Table cells preserve w:tcMar cell margins");
@@ -619,6 +626,117 @@ async function run() {
     assert.equal(emailPdfPages.length, 5, "EmailLinkService PDF blob must preserve 5 pages");
     assert.equal(emailPdfPages[2].orientation, "landscape", "EmailLinkService PDF blob Page 3 preserves landscape MediaBox");
 
+    // 3) Multi-page Scalability Matrix: 1-page, 10-page, and 20-page documents (portrait & landscape)
+    const multiPageResults = [];
+    for (const targetCount of [1, 10, 20]) {
+      await cdp.send("Runtime.evaluate", { expression: "window.__wysiwyg.setZoom(100)" });
+      await cdp.send("Runtime.evaluate", {
+        expression: `(() => {
+          const N = ${targetCount};
+          const f = window.__figureFactories;
+          const shapeSnippet = f.generateShapeHTML("rounded-rectangle", {
+            width: 140, height: 50, fillColor: "#EFF6FF", strokeColor: "#2563EB",
+            strokeWidth: 2, wrapMode: "inline", alignment: "center", caption: ""
+          });
+          const makeSection = (id, orientation, extra = {}) => ({
+            id,
+            header: "Multi-Page Report",
+            headerHtml: "<p>Multi-Page Report</p>",
+            footer: "Page Footer",
+            footerHtml: "<p>Page Footer</p>",
+            differentFirstPage: false,
+            differentOddEven: false,
+            firstHeader: "", firstFooter: "", evenHeader: "", evenFooter: "",
+            showPageNumbers: true,
+            pageNumberPosition: "footer",
+            pageNumberAlignment: "right",
+            orientation,
+            marginConfig: { top: 96, bottom: 96, left: 96, right: 96 },
+            paperSize: { name: "Letter", width: 816, height: 1056 },
+            columns: { type: "one", count: 1 },
+            ...extra,
+          });
+          const sections = N >= 5
+            ? [
+                makeSection("sec_a", "portrait"),
+                makeSection("sec_b", "landscape", { linkToPrevious: false }),
+                makeSection("sec_c", "portrait", { linkToPrevious: false }),
+              ]
+            : [makeSection("sec_a", "portrait")];
+          const landIdx = N >= 5 ? 3 : -1;
+          const pages = [];
+          const pageHtml = {};
+          for (let i = 1; i <= N; i++) {
+            const pid = "mp_" + i;
+            const isLand = i === landIdx;
+            const sid = landIdx < 0 ? "sec_a" : i < landIdx ? "sec_a" : isLand ? "sec_b" : "sec_c";
+            // Keep pages packed (~88-95% of printable body height) so Workspace maintains N real full pages without underflow or overflow
+            pages.push({ id: pid, sectionId: sid, manualBreak: i > 1 && i % 4 === 0 });
+            const hasTable = i % 4 === 0 && !isLand;
+            const paraCount = isLand ? 13 : hasTable ? 14 : i === 1 ? 15 : 17;
+            const filler = Array.from({ length: paraCount }, (_, k) =>
+              isLand
+                ? "<p>Section " + i + "." + (k + 1) + ": Exact line-height and paragraph spacing verification line across wide landscape multi-page Word and PDF documents today.</p>"
+                : "<p>Section " + i + "." + (k + 1) + ": Exact line-height and paragraph spacing check across continuous Word and PDF exports.</p>"
+            ).join("");
+            const tbl = hasTable
+              ? '<table style="width:100%;border-collapse:collapse;"><thead><tr><th>Metric</th><th>Value</th></tr></thead><tbody><tr><td>Compliance</td><td>99.4%</td></tr></tbody></table>'
+              : "";
+            pageHtml[pid] = "<h2>Page " + i + " Heading</h2>" + filler + tbl + (i === 1 ? shapeSnippet : "");
+          }
+          window.__wysiwyg.setModel({ id: "scale-" + N, title: "Scale " + N, pages, sections, pageHtml, styleOverrides: {} });
+        })()`,
+      });
+      await new Promise((r) => setTimeout(r, 900));
+      const actualDomCount = (await cdp.send("Runtime.evaluate", {
+        expression: `({ dom: document.querySelectorAll('section[data-page-id]').length, model: window.__wysiwyg.getModel()?.pages?.length, cls: document.documentElement.className + ' ' + document.body.className })`,
+        returnByValue: true,
+      })).result.value;
+      console.log(`Scale N=${targetCount} counts:`, actualDomCount);
+      assert.equal(actualDomCount.dom, targetCount, `Expected DOM page count ${targetCount}, got ${JSON.stringify(actualDomCount)}`);
+      await new Promise((r) => setTimeout(r, 250));
+
+      const scaleOut = (await cdp.send("Runtime.evaluate", {
+        expression: `window.__wysiwyg.exportSnapshotAndDocx()`,
+        awaitPromise: true,
+        returnByValue: true,
+      })).result.value;
+
+      const scaleZip = await JSZip.loadAsync(Buffer.from(scaleOut.docxB64, "base64"));
+      const sDocXml = await scaleZip.file("word/document.xml").async("string");
+      const sStylesXml = await scaleZip.file("word/styles.xml").async("string");
+      const expectedSections = targetCount >= 5 ? 3 : 1;
+      const expectedPageBreaks = targetCount - expectedSections;
+
+      assert.equal(scaleOut.snapshot.pages.length, targetCount, `Snapshot preserves exact ${targetCount} pages`);
+      assert.equal(countOccurrences(sDocXml, "<w:sectPr"), expectedSections, `${targetCount}-page DOCX emits exact ${expectedSections} section(s)`);
+      assert.equal(countOccurrences(sDocXml, "<w:pageBreakBefore/>"), expectedPageBreaks, `${targetCount}-page DOCX emits exact ${expectedPageBreaks} intra-section breaks`);
+      assert.equal(countOccurrences(sDocXml, '<w:br w:type="page"/>'), 0, `${targetCount}-page DOCX must not leave duplicate standalone br breaks`);
+      assert.equal(countOccurrences(sDocXml, 'w:lineRule="auto"'), 0, `${targetCount}-page DOCX emits zero auto lineRule bloat`);
+      assert(sStylesXml.includes('<w:widowControl w:val="0"/>'), `${targetCount}-page styles disable implicit widowControl`);
+
+      await cdp.send("Runtime.evaluate", {
+        expression: `(async () => {
+          window.print = () => {};
+          const mod = await import('/src/features/editor/services/printService.ts');
+          await mod.printService.printDocument();
+        })()`,
+        awaitPromise: true,
+      });
+      const scalePdf = await cdp.send("Page.printToPDF", { printBackground: true, preferCSSPageSize: true });
+      const scalePdfInfo = await inspectPdfPagesWithPdfJs(Buffer.from(scalePdf.data, "base64"));
+      assert.equal(scalePdfInfo.numPages, targetCount, `${targetCount}-page PDF matches exact ${targetCount} page count`);
+      if (targetCount >= 5) {
+        assert.equal(scalePdfInfo.pages[2].orientation, "landscape", `${targetCount}-page PDF page 3 stays landscape`);
+      }
+      multiPageResults.push({
+        targetCount,
+        docxSectPr: countOccurrences(sDocXml, "<w:sectPr"),
+        docxPageBreakBefore: countOccurrences(sDocXml, "<w:pageBreakBefore/>"),
+        pdfNumPages: scalePdfInfo.numPages,
+      });
+    }
+
     console.log(JSON.stringify({
       status: "PASS",
       editorPages: editorStats.length,
@@ -627,6 +745,7 @@ async function run() {
       pdfPages,
       emailPdfPages,
       printPreviewChartSvgs: printPreviewReport.chartSvgs,
+      multiPageResults,
     }, null, 2));
   } finally {
     try { cdp.close(); } catch {}

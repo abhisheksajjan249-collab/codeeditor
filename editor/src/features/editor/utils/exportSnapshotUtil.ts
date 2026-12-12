@@ -538,17 +538,42 @@ const FOREIGN_OBJECT_STYLE_PROPS = [
   "list-style",
 ];
 
-function hasVisibleShadowOrFilter(liveRoot: HTMLElement): boolean {
-  if (typeof window === "undefined") return false;
+function measureShadowExtentPx(shadowOrFilter: string): number {
+  if (!shadowOrFilter || shadowOrFilter === "none") return 0;
+  let maxExt = 0;
+  // Split comma-separated shadow layers outside rgba()/rgb()
+  const layers = shadowOrFilter.split(/,(?![^(]*\))/);
+  for (const layer of layers) {
+    const pxMatches = layer.match(/-?\d+(?:\.\d+)?px/g);
+    if (!pxMatches || pxMatches.length === 0) continue;
+    const nums = pxMatches.map((m) => parseFloat(m) || 0);
+    const ox = Math.abs(nums[0] ?? 0);
+    const oy = Math.abs(nums[1] ?? 0);
+    const blur = Math.max(0, nums[2] ?? 0);
+    const spread = Math.max(0, nums[3] ?? 0);
+    // Subtle card shadows (e.g. Tailwind shadow-xs / shadow-sm with blur <= 3px) fit cleanly without extra box padding
+    if (blur <= 3 && spread <= 1 && ox <= 2 && oy <= 2) continue;
+    maxExt = Math.max(maxExt, blur + spread + Math.max(ox, oy));
+  }
+  return maxExt;
+}
+
+function measureVisibleShadowPad(liveRoot: HTMLElement): number {
+  if (typeof window === "undefined") return 0;
+  let maxExt = 0;
   const all = [liveRoot, ...Array.from(liveRoot.querySelectorAll<HTMLElement>("*"))];
-  return all.some((el) => {
-    if (el.closest('[data-editor-ui="true"], button, .resize-handle, .rotate-handle')) return false;
+  for (const el of all) {
+    if (el.closest('[data-editor-ui="true"], button, .resize-handle, .rotate-handle')) continue;
     const cs = window.getComputedStyle(el);
-    return (
-      (cs.boxShadow && cs.boxShadow !== "none") ||
-      (cs.filter && cs.filter !== "none")
-    );
-  });
+    if (cs.boxShadow && cs.boxShadow !== "none") {
+      maxExt = Math.max(maxExt, measureShadowExtentPx(cs.boxShadow));
+    }
+    if (cs.filter && cs.filter !== "none" && cs.filter.includes("drop-shadow")) {
+      maxExt = Math.max(maxExt, measureShadowExtentPx(cs.filter));
+    }
+  }
+  if (maxExt <= 4) return 0;
+  return Math.min(8, Math.ceil(maxExt * 0.4));
 }
 
 function measureVisibleContentBox(liveMount: HTMLElement): { width: number; height: number; pad: number } {
@@ -577,7 +602,7 @@ function measureVisibleContentBox(liveMount: HTMLElement): { width: number; heig
 
   const width = Math.max(16, Math.ceil((maxR - minL) / scale) || liveMount.offsetWidth || 320);
   const height = Math.max(16, Math.ceil((maxB - minT) / scale) || liveMount.offsetHeight || 200);
-  const pad = hasVisibleShadowOrFilter(liveMount) ? 12 : 0;
+  const pad = measureVisibleShadowPad(liveMount);
   return { width, height, pad };
 }
 
