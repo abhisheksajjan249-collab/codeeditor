@@ -10,10 +10,41 @@
 
 import type { BookmarkItem } from '../types';
 
-export const extractBookmarksFromDom = (container: HTMLElement | null): BookmarkItem[] => {
-  if (!container) return [];
+function getLiveWorkspaceSections(): HTMLElement[] {
+  if (typeof document === 'undefined') return [];
+  const raw = Array.from(document.querySelectorAll<HTMLElement>('section[data-page-id]')).filter(
+    (el) =>
+      !el.closest('aside, nav, header, [role="dialog"]') &&
+      !el.hasAttribute('data-thumb-page-id')
+  );
+  const seen = new Set<string>();
+  const pages: HTMLElement[] = [];
+  for (const s of raw) {
+    const pid = s.getAttribute('data-page-id');
+    if (pid && !seen.has(pid)) {
+      seen.add(pid);
+      pages.push(s);
+    }
+  }
+  return pages;
+}
 
-  const elements = container.querySelectorAll<HTMLElement>('a[data-bookmark], [data-bookmark-id], a.bookmark-anchor');
+export const extractBookmarksFromDom = (container: HTMLElement | null): BookmarkItem[] => {
+  if (typeof document === 'undefined') return [];
+
+  const scanRoot =
+    (document.querySelector('[data-page-wrapper]')?.parentElement as HTMLElement | null) ||
+    container;
+  if (!scanRoot) return [];
+
+  const elements = Array.from(
+    scanRoot.querySelectorAll<HTMLElement>('a[data-bookmark], [data-bookmark-id], a.bookmark-anchor')
+  ).filter(
+    (el) =>
+      !el.closest('aside, nav, [role="dialog"], [data-thumb-page-id]')
+  );
+
+  const livePages = getLiveWorkspaceSections();
   const bookmarks: BookmarkItem[] = [];
   const seenIds = new Set<string>();
 
@@ -25,17 +56,12 @@ export const extractBookmarksFromDom = (container: HTMLElement | null): Bookmark
     const name = el.getAttribute('data-bookmark') || el.getAttribute('title') || el.innerText || `Bookmark ${index + 1}`;
     const text = el.innerText || el.textContent || '';
 
-    // Determine page number if nested inside a page container
     let pageNumber = 1;
-    const pageEl = el.closest('[data-page-id], section[data-page-id]');
-    if (pageEl) {
-      const pageIndexAttr = pageEl.getAttribute('data-page-id');
-      const allPages = container.querySelectorAll('[data-page-id]');
-      allPages.forEach((p, idx) => {
-        if (p === pageEl || p.getAttribute('data-page-id') === pageIndexAttr) {
-          pageNumber = idx + 1;
-        }
-      });
+    const pageSec = el.closest<HTMLElement>('section[data-page-id]');
+    if (pageSec && livePages.length > 0) {
+      const pid = pageSec.getAttribute('data-page-id');
+      const idx = livePages.findIndex((p) => p === pageSec || (pid && p.getAttribute('data-page-id') === pid));
+      if (idx !== -1) pageNumber = idx + 1;
     }
 
     bookmarks.push({

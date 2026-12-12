@@ -1,5 +1,8 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useEditor } from '../../../context/EditorContext';
+import { useDocumentModel } from '../../../store/documentModel';
+import { documentService } from '../../../services/documentService';
+import { printService } from '../../../services/printService';
 import { sendMessageWithTools } from '../api/aiApi';
 import { AIRepository } from '../repository/aiRepository';
 import type { ChatMessage } from '../repository/aiRepository';
@@ -26,6 +29,9 @@ export function useAI() {
     applyFontFamily,
     restoreEditorSelection,
   } = useEditor();
+  const { model } = useDocumentModel();
+  const modelRef = useRef(model);
+  modelRef.current = model;
 
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
     return AIRepository.getHistory();
@@ -194,8 +200,16 @@ export function useAI() {
               loadTemplate: () => { },
               saveDocument: () => { },
               saveDocumentAs: () => { },
-              exportPDF: () => window.print(),
-              exportDOCX: () => { },
+              exportPDF: () => { void printService.printDocument(); },
+              exportDOCX: async () => {
+                const liveModel = modelRef.current;
+                const blob = await documentService.exportLiveDOCX(liveModel, {
+                  tableAutoFitMode: "fixed",
+                  exportMarkupMode: "markup",
+                });
+                const safeTitle = (liveModel.title || "document").replace(/[^a-zA-Z0-9_\-\s]/g, "").trim() || "document";
+                documentService.download(blob, `${safeTitle}.docx`);
+              },
               toggleTrackChanges: () => { },
               resizeImage: () => { },
               removeImage: () => {

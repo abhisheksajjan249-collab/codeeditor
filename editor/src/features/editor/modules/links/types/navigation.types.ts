@@ -45,6 +45,11 @@ export interface PageThumbnailItem {
   pageId: string;
   snippet: string;
   html?: string;
+  previewElement?: HTMLElement | null;
+  revision?: number;
+  widthPx?: number;
+  heightPx?: number;
+  pageColor?: string;
   element?: HTMLElement;
   isActive: boolean;
 }

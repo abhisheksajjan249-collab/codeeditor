@@ -136,6 +136,7 @@ export interface PageModel {
   id: string;
   sectionId: string;
   pageBorders?: PageBorderConfig;
+  manualBreak?: boolean;
 }
 
 export interface DocumentModel {
@@ -215,6 +216,7 @@ const createDefaultSection = (
   pageNumberFormat: "1",
   marginPreset: "normal",
   marginConfig: { top: 96, bottom: 96, left: 96, right: 96 },
+  paperSize: { name: "Letter", width: 816, height: 1056 },
   columns: { type: "one", count: 1 },
 });
 
@@ -283,10 +285,17 @@ function normalizeDoc(doc: DocumentModel): DocumentModel {
     Array.isArray(doc.sections) && doc.sections.length > 0
       ? doc.sections
       : [createDefaultSection()]
-  ).map((sec) => ({
-    ...sec,
-    pageBorders: sec.pageBorders ? normalizeBorderConfig(sec.pageBorders) : undefined,
-  }));
+  ).map((sec) => {
+    const rawBorders = sec.pageBorders || sec.pageBordersConfig;
+    const rawColumns = sec.columns || sec.columnsConfig;
+    const rawPaper = sec.paperSize || sec.paperSizeConfig || { name: "Letter", width: 816, height: 1056 };
+    return {
+      ...sec,
+      columns: rawColumns,
+      paperSize: rawPaper,
+      pageBorders: rawBorders ? normalizeBorderConfig(rawBorders) : undefined,
+    };
+  });
   const pages = (
     Array.isArray(doc.pages) && doc.pages.length > 0
       ? doc.pages
@@ -409,8 +418,19 @@ function syncActiveDomToDoc(doc: DocumentModel): DocumentModel {
       const isFirstPage = (sectionPages[0]?.id === page?.id) || pageIndex === 0;
       const isEvenPage = (pageIndex + 1) % 2 === 0;
 
-      nextSections = doc.sections.map((sec) => {
-        if (sec.id !== secId && sec.linkToPrevious === false) return sec;
+      let rootIdx = doc.sections.findIndex((s) => s.id === secId);
+      if (rootIdx < 0) rootIdx = 0;
+      while (rootIdx > 0 && doc.sections[rootIdx].linkToPrevious) {
+        rootIdx--;
+      }
+      const linkedIndices = new Set<number>([rootIdx]);
+      for (let i = rootIdx + 1; i < doc.sections.length; i++) {
+        if (doc.sections[i].linkToPrevious) linkedIndices.add(i);
+        else break;
+      }
+
+      nextSections = doc.sections.map((sec, idx) => {
+        if (!linkedIndices.has(idx)) return sec;
 
         const updated: SectionModel = { ...sec };
         if (activeHeader) {
@@ -692,7 +712,7 @@ interface DocumentContextType {
   addPage: (
     afterPageId?: string,
     initialHtml?: string,
-    options?: { focus?: boolean }
+    options?: { focus?: boolean; manualBreak?: boolean }
   ) => string;
   pendingFocusPageId: string | null;
   clearPendingFocusPageId: () => void;
@@ -903,7 +923,7 @@ export function DocumentModelProvider({
   ============================================================ */
 
   const addPage = useCallback(
-    (afterPageId?: string, initialHtml?: string, options?: { focus?: boolean }) => {
+    (afterPageId?: string, initialHtml?: string, options?: { focus?: boolean; manualBreak?: boolean }) => {
       const newPageId = "page_" + uid();
 
       setModel((prev) => {
@@ -919,9 +939,15 @@ export function DocumentModelProvider({
           prev.sections[0]?.id ??
           "section_1";
 
+        const isManualBlankOrBreak =
+          options?.manualBreak !== undefined
+            ? options.manualBreak
+            : initialHtml === undefined;
+
         const newPage: PageModel = {
           id: newPageId,
           sectionId,
+          ...(isManualBlankOrBreak ? { manualBreak: true } : {}),
         };
 
         return {
@@ -1228,15 +1254,32 @@ export function DocumentModelProvider({
           return p;
         });
 
-        const newSections = [...prev.sections, newSection];
+        // Keep model.sections ordered by first appearance in newPages so export/navigation see sections in page order
+        const combinedSections = [...prev.sections, newSection];
         if (postSection) {
-          newSections.push(postSection);
+          combinedSections.push(postSection);
+        }
+        const sectionById = new Map(combinedSections.map((s) => [s.id, s]));
+        const seenSectionIds = new Set<string>();
+        const orderedSections: SectionModel[] = [];
+        for (const p of newPages) {
+          const s = sectionById.get(p.sectionId);
+          if (s && !seenSectionIds.has(s.id)) {
+            seenSectionIds.add(s.id);
+            orderedSections.push(s);
+          }
+        }
+        for (const s of combinedSections) {
+          if (!seenSectionIds.has(s.id)) {
+            seenSectionIds.add(s.id);
+            orderedSections.push(s);
+          }
         }
 
         return {
           ...prev,
           pages: newPages,
-          sections: newSections,
+          sections: orderedSections,
         };
       });
     },

@@ -285,10 +285,7 @@ export const PictureHydration: React.FC = () => {
           (p, i) =>
             p.id === newMounts[i].id &&
             p.mountEl === newMounts[i].mountEl &&
-            p.config.src === newMounts[i].config.src &&
-            p.config.selected === newMounts[i].config.selected &&
-            p.config.wrapMode === newMounts[i].config.wrapMode &&
-            p.config.alignment === newMounts[i].config.alignment
+            JSON.stringify(p.config) === JSON.stringify(newMounts[i].config)
         )
       ) {
         return prev;

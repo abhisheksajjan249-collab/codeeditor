@@ -26,11 +26,16 @@ export interface CanvasShape {
   width: number;
   height: number;
   rotate: number;
+  flipH?: boolean;
+  flipV?: boolean;
   fillColor: string;
   strokeColor: string;
   strokeWidth: number;
   opacity?: number;
+  shadow?: boolean | string;
+  zIndex?: number;
   text?: string;
+  textColor?: string;
   wrapMode?: ImageWrapMode;
   alignment?: "left" | "center" | "right";
   caption?: string;

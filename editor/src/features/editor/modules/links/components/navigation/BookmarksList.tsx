@@ -7,10 +7,12 @@
  * --------------------------------------------------------
  */
 
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Bookmark, Plus, Edit2, Trash2, Check, X, AlertCircle } from 'lucide-react';
 import { useBookmarks } from '../../context/BookmarkContext';
 import { useEditor } from '@/features/editor/context/EditorContext';
+import { useDocumentModel } from '@/features/editor/store/documentModel';
+import { bookmarkService } from '../../services/BookmarkService';
 import { cn } from '@/lib/utils';
 import type { BookmarkItem } from '../../types';
 
@@ -25,6 +27,7 @@ export function BookmarksList({
 }: BookmarksListProps) {
   const { bookmarks, addBookmark, removeBookmark, isNameTaken } = useBookmarks();
   const { editorRef } = useEditor();
+  const { activePage, setPageHtml } = useDocumentModel();
 
   const [isAdding, setIsAdding] = useState(false);
   const [newBookmarkName, setNewBookmarkName] = useState('');
@@ -32,6 +35,17 @@ export function BookmarksList({
   const [renameValue, setRenameValue] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const savedRangeRef = useRef<Range | null>(null);
+
+  useEffect(() => {
+    const captureRange = () => {
+      const r = bookmarkService.captureLiveEditorRange();
+      if (r) savedRangeRef.current = r;
+    };
+    captureRange();
+    document.addEventListener('selectionchange', captureRange);
+    return () => document.removeEventListener('selectionchange', captureRange);
+  }, []);
 
   const selectedItem = bookmarks.find(
     (b) => b.id === selectedBookmarkId || b.name === selectedBookmarkId
@@ -42,12 +56,6 @@ export function BookmarksList({
     if (!trimmed) {
       return 'Bookmark name cannot be empty.';
     }
-    if (!/^[a-zA-Z]/.test(trimmed)) {
-      return 'Bookmark name must start with a letter.';
-    }
-    if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(trimmed)) {
-      return 'Only letters, numbers, and underscores are allowed (no spaces).';
-    }
     if (
       (!currentOldName || trimmed.toLowerCase() !== currentOldName.toLowerCase()) &&
       isNameTaken(trimmed)
@@ -57,7 +65,19 @@ export function BookmarksList({
     return null;
   };
 
+  const syncEditorPageHtml = (targetEditor: HTMLElement) => {
+    const targetPageId =
+      targetEditor.getAttribute('data-editor-page') ||
+      targetEditor.closest('section[data-page-id]')?.getAttribute('data-page-id') ||
+      activePage;
+    if (targetPageId) {
+      setPageHtml(targetPageId, targetEditor.innerHTML);
+    }
+  };
+
   const handleStartAdd = () => {
+    const currentRange = bookmarkService.captureLiveEditorRange();
+    if (currentRange) savedRangeRef.current = currentRange;
     setErrorMessage(null);
     setSuccessMessage(null);
     setRenamingId(null);
@@ -73,20 +93,21 @@ export function BookmarksList({
       return;
     }
 
-    const activeEditor =
-      editorRef.current ||
-      (typeof document !== 'undefined'
-        ? (document.querySelector('[contenteditable="true"]:focus') as HTMLElement) ||
-          (document.querySelector('[contenteditable="true"]') as HTMLElement)
-        : null);
+    const activeEditor = bookmarkService.resolveTargetEditor(
+      editorRef.current,
+      activePage,
+      savedRangeRef.current
+    );
 
     if (!activeEditor) {
       setErrorMessage('Please click inside the document editor first.');
       return;
     }
 
-    const created = addBookmark(activeEditor, newBookmarkName.trim());
+    const created = addBookmark(activeEditor, newBookmarkName.trim(), savedRangeRef.current);
     if (created) {
+      savedRangeRef.current = null;
+      syncEditorPageHtml(activeEditor);
       setIsAdding(false);
       setNewBookmarkName('');
       setSuccessMessage(`Added "${created.name}"`);
@@ -114,12 +135,12 @@ export function BookmarksList({
       return;
     }
 
-    const editor = editorRef.current || (typeof document !== 'undefined' ? document.body : null);
+    const editor = bookmarkService.resolveTargetEditor(editorRef.current, activePage, savedRangeRef.current);
     if (!editor) return;
 
-    // Word behavior: rename = insert new bookmark name & remove old
     removeBookmark(editor, target.id);
-    const created = addBookmark(editor, renameValue.trim());
+    const created = addBookmark(editor, renameValue.trim(), savedRangeRef.current);
+    syncEditorPageHtml(editor);
 
     setRenamingId(null);
     if (created) {
@@ -131,11 +152,12 @@ export function BookmarksList({
 
   const handleDelete = (target: BookmarkItem) => {
     setErrorMessage(null);
-    const editor = editorRef.current || (typeof document !== 'undefined' ? document.body : null);
+    const editor = bookmarkService.resolveTargetEditor(editorRef.current, activePage, null);
     if (!editor) return;
 
     const removed = removeBookmark(editor, target.id);
     if (removed) {
+      syncEditorPageHtml(editor);
       setSuccessMessage(`Removed "${target.name}"`);
       setTimeout(() => setSuccessMessage(null), 2500);
     }
@@ -153,6 +175,10 @@ export function BookmarksList({
         <div className="flex items-center gap-0.5">
           <button
             type="button"
+            onMouseDown={() => {
+              const r = bookmarkService.captureLiveEditorRange();
+              if (r) savedRangeRef.current = r;
+            }}
             onClick={handleStartAdd}
             className="p-1 rounded text-slate-600 hover:text-blue-600 hover:bg-blue-50 dark:text-slate-400 dark:hover:text-blue-400 dark:hover:bg-blue-950/40 transition cursor-pointer"
             title="Add bookmark at cursor"
@@ -200,8 +226,14 @@ export function BookmarksList({
                 setErrorMessage(null);
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') handleSaveNewBookmark();
-                if (e.key === 'Escape') setIsAdding(false);
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  handleSaveNewBookmark();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setIsAdding(false);
+                }
               }}
               className="flex-1 h-7 text-xs px-2 rounded border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 outline-none focus:ring-1 focus:ring-blue-500"
             />
@@ -266,8 +298,14 @@ export function BookmarksList({
                     value={renameValue}
                     onChange={(e) => setRenameValue(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleSaveRename(bm);
-                      if (e.key === 'Escape') setRenamingId(null);
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        handleSaveRename(bm);
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setRenamingId(null);
+                      }
                     }}
                     className="flex-1 h-6 text-xs px-1.5 rounded border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 outline-none"
                   />

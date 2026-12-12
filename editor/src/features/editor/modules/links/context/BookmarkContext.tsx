@@ -37,11 +37,23 @@ export function BookmarkProvider({ children }: { children: ReactNode }) {
   }, [bookmarks]);
 
   const refreshBookmarks = useCallback((editor: HTMLElement | null): BookmarkItem[] => {
-    if (!editor) return bookmarks;
-    const extracted = bookmarkService.listBookmarks(editor);
-    setBookmarks(extracted);
+    const scanTarget =
+      (typeof document !== 'undefined'
+        ? (document.querySelector('[data-page-wrapper]')?.parentElement as HTMLElement | null)
+        : null) || editor;
+    if (!scanTarget) return [];
+    const extracted = bookmarkService.listBookmarks(scanTarget);
+    setBookmarks((prev) => {
+      if (
+        prev.length === extracted.length &&
+        prev.every((b, idx) => b.id === extracted[idx]?.id && b.pageNumber === extracted[idx]?.pageNumber && b.name === extracted[idx]?.name)
+      ) {
+        return prev;
+      }
+      return extracted;
+    });
     return extracted;
-  }, [bookmarks]);
+  }, []);
 
   const addBookmark = useCallback(
     (editor: HTMLElement | null, name: string, savedRange?: Range | null): BookmarkItem | null => {

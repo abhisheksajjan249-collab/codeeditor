@@ -64,36 +64,95 @@ export function NavigationPanel({ initialSubTab = 'headings' }: NavigationPanelP
   const [activePageNumber, setActivePageNumber] = useState<number>(1);
   const [selectedBookmarkId, setSelectedBookmarkId] = useState<string | null>(null);
 
-  const editDebounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const editDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mutationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const canvasFollowupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrollSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const programmaticScrollUntilRef = useRef<number>(0);
+  const prevPageHtmlRef = useRef<Record<string, string> | undefined>(undefined);
+  const pendingDirtyPagesRef = useRef<Set<string>>(new Set());
+  const activeSubTabRef = useRef<NavigationSubTab>(activeSubTab);
+  activeSubTabRef.current = activeSubTab;
 
-  // 1. Scan and refresh Headings & Pages from document
-  const refreshOutlineAndPages = useCallback(() => {
-    const root = editorRef.current || (typeof document !== 'undefined' ? document.body : null);
-    if (!root) return;
+  // 1. Scan and refresh Headings, Bookmarks & Pages (only cloning visual thumbnails when Pages tab is visible)
+  const refreshOutlineAndPages = useCallback(
+    (forcePagesRefresh = false) => {
+      const root = editorRef.current || (typeof document !== 'undefined' ? document.body : null);
+      if (!root) return;
 
-    // Scan Headings
-    const flat = navigationOutlineService.extractFlatHeadings(root);
-    const tree = navigationOutlineService.buildHeadingTree(flat, query);
-    setHeadingNodes(tree);
+      const flat = navigationOutlineService.extractFlatHeadings(root);
+      const tree = navigationOutlineService.buildHeadingTree(flat, query);
+      setHeadingNodes(tree);
 
-    // Scan Pages using deduplicated sections and model HTML
-    const scannedPages = navigationPagesService.getPages(activePage ?? undefined, model?.pageHtml);
-    setPages(scannedPages);
+      const shouldBuildPreviews = forcePagesRefresh || activeSubTabRef.current === 'pages';
+      const scannedPages = navigationPagesService.getPages(activePage ?? undefined, model?.pageHtml, {
+        buildPreviews: shouldBuildPreviews,
+      });
+      setPages(scannedPages);
 
-    // Refresh Bookmarks
-    refreshBookmarks(root);
-  }, [editorRef, query, activePage, model?.pageHtml, refreshBookmarks]);
+      refreshBookmarks(root);
+    },
+    [editorRef, query, activePage, model?.pageHtml, refreshBookmarks]
+  );
 
-  // Initial scan and background interval (poll every 4s while panel is open)
+  // Sync active page number when documentModel's activePage changes
   useEffect(() => {
-    refreshOutlineAndPages();
+    if (!activePage || !model?.pages?.length) return;
+    const idx = model.pages.findIndex((p) => p.id === activePage);
+    if (idx >= 0) {
+      setActivePageNumber(idx + 1);
+    }
+  }, [activePage, model?.pages]);
 
-    const interval = setInterval(() => {
-      refreshOutlineAndPages();
-    }, 4000);
+  // Refresh immediately after model layout/section/page/content changes settle in DOM
+  useEffect(() => {
+    const prevHtml = prevPageHtmlRef.current;
+    const currHtml = model?.pageHtml;
+    if (prevHtml && currHtml && prevHtml !== currHtml) {
+      const changedIds: string[] = [];
+      const keys = new Set([...Object.keys(prevHtml), ...Object.keys(currHtml)]);
+      keys.forEach((k) => {
+        if (prevHtml[k] !== currHtml[k]) changedIds.push(k);
+      });
+      if (changedIds.length > 0) {
+        navigationPagesService.invalidatePages(changedIds);
+      }
+    }
+    prevPageHtmlRef.current = currHtml;
 
-    return () => clearInterval(interval);
-  }, [refreshOutlineAndPages]);
+    let rafId = 0;
+    const timer = setTimeout(() => {
+      rafId = requestAnimationFrame(() => refreshOutlineAndPages());
+    }, 60);
+
+    return () => {
+      clearTimeout(timer);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [model?.pages, model?.sections, model?.pageColor, model?.pageHtml, refreshOutlineAndPages]);
+
+  // When Pages tab is selected, immediately invalidate stale thumbnails & render live clones
+  const refreshOutlineAndPagesRef = useRef(refreshOutlineAndPages);
+  refreshOutlineAndPagesRef.current = refreshOutlineAndPages;
+  useEffect(() => {
+    if (activeSubTab === 'pages') {
+      navigationPagesService.invalidatePages('all');
+      const rafId = requestAnimationFrame(() => refreshOutlineAndPagesRef.current(true));
+      return () => cancelAnimationFrame(rafId);
+    }
+  }, [activeSubTab]);
+
+  // Invalidate all thumbnails when section structure/layout changes
+  useEffect(() => {
+    navigationPagesService.invalidatePages('all');
+  }, [model?.sections, model?.pageColor, model?.pages?.length]);
+
+  // Cleanup thumbnail cache on unmount
+  useEffect(() => {
+    return () => {
+      navigationPagesService.clearCache();
+    };
+  }, []);
 
   // Automatically switch to 'results' tab when searching if in pages or bookmarks
   useEffect(() => {
@@ -113,9 +172,8 @@ export function NavigationPanel({ initialSubTab = 'headings' }: NavigationPanelP
       if (!anchor) return;
 
       const element = anchor.nodeType === Node.ELEMENT_NODE ? (anchor as HTMLElement) : anchor.parentElement;
-      if (!element) return;
+      if (!element || element.closest('aside, [data-thumb-page-id]')) return;
 
-      // Check if cursor is inside a document page
       const pageEl = element.closest('section[data-page-id]');
       if (pageEl) {
         const pageId = pageEl.getAttribute('data-page-id');
@@ -126,7 +184,6 @@ export function NavigationPanel({ initialSubTab = 'headings' }: NavigationPanelP
         setActivePageNumber(pageNum);
       }
 
-      // Check if cursor is near a heading
       const headingEl = element.closest(
         'h1, h2, h3, h4, h5, h6, [data-heading], [data-style*="Heading"], [data-style*="heading"]'
       );
@@ -139,16 +196,146 @@ export function NavigationPanel({ initialSubTab = 'headings' }: NavigationPanelP
     return () => document.removeEventListener('selectionchange', handleSelectionChange);
   }, [activePage, setActivePage]);
 
-  // 3. Document edited while search is active:
+  // 3. Real-time MutationObserver + input/change sync for ONLY mutated page(s)
+  // Captures text edits, objects (images/charts/shapes/icons/SmartArt), tables, formatting, and H/F edits.
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof MutationObserver === 'undefined') return;
+
+    const flushDirtyPages = () => {
+      const dirty = Array.from(pendingDirtyPagesRef.current);
+      pendingDirtyPagesRef.current.clear();
+      if (dirty.length === 0) return;
+
+      navigationPagesService.invalidatePages(dirty);
+      requestAnimationFrame(() => refreshOutlineAndPages());
+
+      // Charts/diagrams using <canvas> may finish drawing asynchronously after attribute/DOM update
+      const hasCanvas = dirty.some((pid) => {
+        const sec = document.querySelector(`section[data-page-id="${pid}"]`);
+        return Boolean(sec?.querySelector('canvas'));
+      });
+      if (hasCanvas) {
+        if (canvasFollowupTimerRef.current) clearTimeout(canvasFollowupTimerRef.current);
+        canvasFollowupTimerRef.current = setTimeout(() => {
+          navigationPagesService.invalidatePages(dirty);
+          requestAnimationFrame(() => refreshOutlineAndPages());
+        }, 350);
+      }
+    };
+
+    const scheduleDirtyPage = (pageId: string) => {
+      pendingDirtyPagesRef.current.add(pageId);
+      if (mutationTimerRef.current) clearTimeout(mutationTimerRef.current);
+      mutationTimerRef.current = setTimeout(flushDirtyPages, 120);
+    };
+
+    const workspaceRoot =
+      document.querySelector('[data-page-wrapper]')?.parentElement || document.body;
+
+    const observer = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        const targetEl = m.target.nodeType === Node.ELEMENT_NODE ? (m.target as HTMLElement) : m.target.parentElement;
+        if (!targetEl) continue;
+        if (targetEl.closest('aside, nav, [role="dialog"], [data-thumb-page-id]')) continue;
+        const pageSec = targetEl.closest('section[data-page-id]');
+        const pageId = pageSec?.getAttribute('data-page-id');
+        if (pageId) {
+          scheduleDirtyPage(pageId);
+        }
+      }
+    });
+
+    observer.observe(workspaceRoot, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['style', 'class', 'src', 'width', 'height', 'data-wrap-mode', 'data-chart-config', 'data-smartart-config'],
+    });
+
+    const handlePageControlInput = (ev: Event) => {
+      const target = ev.target as HTMLElement | null;
+      if (!target || target.closest('aside, nav, [data-thumb-page-id]')) return;
+      const pageSec = target.closest('section[data-page-id]');
+      const pageId = pageSec?.getAttribute('data-page-id');
+      if (pageId) {
+        scheduleDirtyPage(pageId);
+      }
+    };
+
+    document.addEventListener('input', handlePageControlInput, true);
+    document.addEventListener('change', handlePageControlInput, true);
+    document.addEventListener('load', handlePageControlInput, true);
+
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('input', handlePageControlInput, true);
+      document.removeEventListener('change', handlePageControlInput, true);
+      document.removeEventListener('load', handlePageControlInput, true);
+      if (mutationTimerRef.current) clearTimeout(mutationTimerRef.current);
+      if (canvasFollowupTimerRef.current) clearTimeout(canvasFollowupTimerRef.current);
+    };
+  }, [refreshOutlineAndPages]);
+
+  // 4. Sync active page thumbnail with manual workspace scrolling
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const handleScroll = (ev: Event) => {
+      const target = ev.target as HTMLElement | null;
+      if (target && target.closest && target.closest('aside')) return;
+      if (Date.now() < programmaticScrollUntilRef.current) return;
+
+      if (scrollSyncTimerRef.current) clearTimeout(scrollSyncTimerRef.current);
+      scrollSyncTimerRef.current = setTimeout(() => {
+        if (Date.now() < programmaticScrollUntilRef.current) return;
+        const sections = navigationPagesService.getLivePageSections();
+        if (sections.length === 0) return;
+
+        const viewportMid = window.innerHeight * 0.45;
+        let bestSection: HTMLElement | null = null;
+        let bestDist = Infinity;
+
+        for (const sec of sections) {
+          const rect = sec.getBoundingClientRect();
+          if (rect.bottom < 0 || rect.top > window.innerHeight) continue;
+          const secMid = rect.top + rect.height / 2;
+          const dist = Math.abs(secMid - viewportMid);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestSection = sec;
+          }
+        }
+
+        if (bestSection) {
+          const pid = bestSection.getAttribute('data-page-id');
+          if (pid && pid !== activePage) {
+            setActivePage(pid);
+          }
+          const num = navigationOutlineService.getPageNumber(bestSection);
+          setActivePageNumber(num);
+        }
+      }, 100);
+    };
+
+    window.addEventListener('scroll', handleScroll, true);
+    return () => {
+      window.removeEventListener('scroll', handleScroll, true);
+      if (scrollSyncTimerRef.current) clearTimeout(scrollSyncTimerRef.current);
+    };
+  }, [activePage, setActivePage]);
+
+  // 5. Document edited while search is active:
   // Re-run search after 500 ms of no typing, and keep current result when possible.
   useEffect(() => {
-    const handleDocumentInput = () => {
+    const handleDocumentInput = (ev: Event) => {
+      const target = ev.target as HTMLElement | null;
+      if (target?.closest('aside')) return;
       if (editDebounceTimerRef.current) {
         clearTimeout(editDebounceTimerRef.current);
       }
 
       editDebounceTimerRef.current = setTimeout(async () => {
-        refreshOutlineAndPages();
         const currentQuery = useNavigationStore.getState().query;
         if (currentQuery.trim()) {
           const prevIdx = useNavigationStore.getState().currentIndex;
@@ -165,24 +352,26 @@ export function NavigationPanel({ initialSubTab = 'headings' }: NavigationPanelP
       document.removeEventListener('input', handleDocumentInput);
       if (editDebounceTimerRef.current) clearTimeout(editDebounceTimerRef.current);
     };
-  }, [refreshOutlineAndPages]);
+  }, []);
 
   // Actions
   const handleSelectHeading = (node: HeadingNode) => {
+    programmaticScrollUntilRef.current = Date.now() + 700;
     setActiveHeadingId(node.id);
     setActivePageNumber(node.pageNumber);
     navigationOutlineService.navigateToHeading(node);
   };
 
   const handleSelectPage = (page: PageThumbnailItem) => {
+    programmaticScrollUntilRef.current = Date.now() + 700;
     setActivePage(page.pageId);
     setActivePageNumber(page.pageNumber);
     navigationPagesService.navigateToPage(page);
   };
 
   const handleSelectMatch = (match: SearchResultItem) => {
+    programmaticScrollUntilRef.current = Date.now() + 700;
     setActivePageNumber(match.pageNumber);
-    // Find page ID corresponding to pageNumber and update activePage
     const matchingPage = pages.find((p) => p.pageNumber === match.pageNumber);
     if (matchingPage) {
       setActivePage(matchingPage.pageId);
@@ -190,6 +379,7 @@ export function NavigationPanel({ initialSubTab = 'headings' }: NavigationPanelP
   };
 
   const handleSelectBookmark = (bm: BookmarkItem) => {
+    programmaticScrollUntilRef.current = Date.now() + 700;
     setSelectedBookmarkId(bm.id);
     if (bm.pageNumber) {
       setActivePageNumber(bm.pageNumber);

@@ -14,6 +14,7 @@ import { getAuthHeaders } from '@/shared/api/axios';
 import type { EmailLinkData } from '../types';
 import { buildMailtoUri } from '../utils/emailParser';
 import { createHyperlinkHtml } from '../utils/parseHyperlink';
+import { collectAllPagesStructuredText } from '../../../utils/exportSnapshotUtil';
 
 /**
  * Pure math fallback converter for oklch(L C H / A) -> sRGB HEX / RGBA.
@@ -155,71 +156,123 @@ export class EmailLinkService {
    * Extracts plain text content from all active document pages in the DOM.
    */
   extractDocumentText(pageHtmlMap?: Record<string, string>): string {
-    const pageNodes = Array.from(
-      document.querySelectorAll('section[data-page-id] [contenteditable="true"], [contenteditable="true"]')
+    const structured = collectAllPagesStructuredText(
+      pageHtmlMap
+        ? ({
+            title: 'Document',
+            pages: Object.keys(pageHtmlMap).map((id) => ({ id, sectionId: 's1' })),
+            sections: [],
+            pageHtml: pageHtmlMap,
+          } as any)
+        : undefined
     );
 
-    if (pageNodes.length > 0) {
-      const texts = pageNodes
-        .map((node) => (node as HTMLElement).innerText?.trim() || '')
-        .filter(Boolean);
-      if (texts.length > 0) {
-        return texts.join('\n\n---\n\n');
-      }
-    }
+    const pageTexts = structured.pages
+      .map((p) => p.blocks.join('\n'))
+      .filter(Boolean);
 
-    if (pageHtmlMap && Object.keys(pageHtmlMap).length > 0) {
-      const texts = Object.values(pageHtmlMap)
-        .map((html) => {
-          const temp = document.createElement('div');
-          temp.innerHTML = html;
-          return temp.innerText?.trim() || '';
-        })
-        .filter(Boolean);
-      if (texts.length > 0) {
-        return texts.join('\n\n---\n\n');
-      }
+    if (pageTexts.length > 0) {
+      return pageTexts.join('\n\n---\n\n');
     }
 
     return '';
   }
 
   /**
-   * Generates a genuine PDF Blob from the current live editor content
-   * using a standards-compliant client-side PDF generator without any external dependencies.
+   * Generates a multi-page genuine PDF Blob from all live editor pages
+   * using a standards-compliant client-side PDF generator without external dependencies.
    */
   async generatePdfBlob(documentTitle = 'Document'): Promise<Blob> {
-    const textContent = this.extractDocumentText();
-    const cleanTitle = documentTitle.replace(/[^\x20-\x7E]/g, '');
-    const lines = textContent
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean);
+    const structured = collectAllPagesStructuredText();
+    const cleanTitle = (documentTitle || structured.title || 'Document').replace(/[^\x20-\x7E]/g, '') || 'Document';
 
-    const textStream = [
-      'BT',
-      '/F1 16 Tf',
-      '50 770 Td',
-      `(${cleanTitle.replace(/[()\\]/g, '\\$&')}) Tj`,
-      '/F1 10 Tf',
-      '0 -24 Td',
-      ...lines.slice(0, 50).map((l) => `(${l.substring(0, 85).replace(/[()\\]/g, '\\$&')}) '`),
-      'ET',
-    ].join('\n');
+    const sanitizePdfText = (s: string) =>
+      s.replace(/[^\x20-\x7E]/g, ' ').replace(/[()\\]/g, '\\$&');
 
-    const streamLength = new TextEncoder().encode(textStream).length;
-    const contentStream = `<< /Length ${streamLength} >>\nstream\n${textStream}\nendstream`;
+    const wrapLine = (text: string, maxChars = 88): string[] => {
+      const clean = sanitizePdfText(text.trim());
+      if (!clean) return [];
+      const words = clean.split(/\s+/);
+      const wrapped: string[] = [];
+      let current = '';
+      for (const word of words) {
+        if (!current) {
+          current = word;
+        } else if (current.length + 1 + word.length <= maxChars) {
+          current += ` ${word}`;
+        } else {
+          wrapped.push(current);
+          current = word;
+        }
+      }
+      if (current) wrapped.push(current);
+      return wrapped;
+    };
 
-    const objects = [
+    // Paginate live document pages (respecting logical page boundaries and overflowing cleanly onto continuation pages)
+    const pdfPageStreams: string[] = [];
+    const maxLinesPerPage = 48;
+
+    const sourcePages =
+      structured.pages.length > 0 ? structured.pages : [{ pageNumber: 1, blocks: ['(Empty Document)'] }];
+
+    sourcePages.forEach((srcPage, pageIdx) => {
+      const wrappedLines: string[] = [];
+      srcPage.blocks.forEach((block) => {
+        wrappedLines.push(...wrapLine(block, 88));
+      });
+      if (wrappedLines.length === 0) {
+        wrappedLines.push(' ');
+      }
+
+      for (let i = 0; i < wrappedLines.length; i += maxLinesPerPage) {
+        const chunk = wrappedLines.slice(i, i + maxLinesPerPage);
+        const cmds: string[] = ['BT'];
+        if (pageIdx === 0 && i === 0) {
+          cmds.push('/F1 15 Tf', '50 785 Td', `(${sanitizePdfText(cleanTitle)}) Tj`, '/F1 10 Tf', '0 -24 Td');
+        } else {
+          cmds.push('/F1 10 Tf', '50 785 Td');
+        }
+        chunk.forEach((line, lineIdx) => {
+          cmds.push(`(${line}) Tj`);
+          if (lineIdx < chunk.length - 1) {
+            cmds.push('0 -14 Td');
+          }
+        });
+        cmds.push('ET');
+        pdfPageStreams.push(cmds.join('\n'));
+      }
+    });
+
+    if (pdfPageStreams.length === 0) {
+      pdfPageStreams.push(`BT\n/F1 15 Tf\n50 785 Td\n(${sanitizePdfText(cleanTitle)}) Tj\nET`);
+    }
+
+    // Object numbering:
+    // 1: Catalog, 2: Pages, 3: Font Helvetica
+    // For each page i (0..N-1): pageObjId = 4 + i*2, contentObjId = 5 + i*2
+    const pageCount = pdfPageStreams.length;
+    const pageRefs = Array.from({ length: pageCount }, (_, i) => `${4 + i * 2} 0 R`).join(' ');
+    const objects: string[] = [
       '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj',
-      '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj',
-      '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>\nendobj',
-      `4 0 obj\n${contentStream}\nendobj`,
+      `2 0 obj\n<< /Type /Pages /Kids [${pageRefs}] /Count ${pageCount} >>\nendobj`,
+      '3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj',
     ];
 
-    let xref = 'xref\n0 5\n0000000000 65535 f \n';
-    let offset = 9;
+    pdfPageStreams.forEach((streamText, i) => {
+      const pageObjId = 4 + i * 2;
+      const contentObjId = 5 + i * 2;
+      const streamLength = new TextEncoder().encode(streamText).length;
+      objects.push(
+        `${pageObjId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${contentObjId} 0 R /Resources << /Font << /F1 3 0 R >> >> >>\nendobj`,
+        `${contentObjId} 0 obj\n<< /Length ${streamLength} >>\nstream\n${streamText}\nendstream\nendobj`
+      );
+    });
+
+    const totalObjs = objects.length + 1;
+    let xref = `xref\n0 ${totalObjs}\n0000000000 65535 f \n`;
     let body = '%PDF-1.4\n';
+    let offset = body.length;
 
     for (const obj of objects) {
       const padded = ('0000000000' + offset).slice(-10);
@@ -228,7 +281,7 @@ export class EmailLinkService {
       offset = body.length;
     }
 
-    const trailer = `trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${offset}\n%%EOF`;
+    const trailer = `trailer\n<< /Size ${totalObjs} /Root 1 0 R >>\nstartxref\n${offset}\n%%EOF`;
     const pdfData = `${body}${xref}${trailer}`;
 
     return new Blob([new TextEncoder().encode(pdfData)], { type: 'application/pdf' });

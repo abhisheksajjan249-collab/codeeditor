@@ -25,6 +25,12 @@ interface IconMountInfo {
     y?: number;
     width: number;
     height: number;
+    rotate?: number;
+    flipH?: boolean;
+    flipV?: boolean;
+    opacity?: number;
+    shadow?: boolean | string;
+    zIndex?: number;
     color: string;
     wrapMode?: ImageWrapMode;
     alignment?: ImageWrapAlignment;
@@ -70,7 +76,7 @@ export const IconHydration: React.FC = () => {
             // fallback
           }
         }
-        config.color = "#000000";
+        config.color = config.color || "#000000";
         const effectiveWrap = normalizeImageWrapMode(
           config.wrapMode || figEl.getAttribute("data-wrap-mode"),
           "inline"
@@ -116,7 +122,7 @@ export const IconHydration: React.FC = () => {
           (p, i) =>
             p.id === newMounts[i].id &&
             p.mountEl === newMounts[i].mountEl &&
-            p.config.icon === newMounts[i].config.icon
+            JSON.stringify(p.config) === JSON.stringify(newMounts[i].config)
         )
       ) {
         return prev;

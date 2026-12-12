@@ -810,7 +810,26 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
       <div
         className="relative w-full h-full flex items-center justify-center"
         style={{
-          transform: rotate ? `rotate(${rotate}deg)` : undefined,
+          opacity: config.opacity ?? 1,
+          boxShadow:
+            typeof config.shadow === "string"
+              ? config.shadow
+              : config.shadow
+                ? "0 8px 20px rgba(0, 0, 0, 0.22)"
+                : undefined,
+          border:
+            config.borderWidth && config.borderWidth > 0
+              ? `${config.borderWidth}px solid ${config.borderColor || "#000000"}`
+              : undefined,
+          borderRadius: config.borderRadius !== undefined ? `${config.borderRadius}px` : undefined,
+          transform:
+            [
+              rotate ? `rotate(${rotate}deg)` : "",
+              config.flipH ? "scaleX(-1)" : "",
+              config.flipV ? "scaleY(-1)" : "",
+            ]
+              .filter(Boolean)
+              .join(" ") || undefined,
         }}
       >
         {/* SELECTION OVERLAY BOUNDING BOX WHEN SELECTED */}
@@ -820,7 +839,15 @@ export const DocumentPictureRenderer: React.FC<DocumentPictureRendererProps> = (
 
         {/* RENDER PICTURE IMAGE */}
         {config.src && (
-          <div className="w-full h-full flex items-center justify-center relative overflow-hidden rounded-xs pointer-events-none">
+          <div
+            className="w-full h-full flex items-center justify-center relative overflow-hidden rounded-xs pointer-events-none"
+            style={{
+              borderRadius: config.borderRadius !== undefined ? `${config.borderRadius}px` : undefined,
+              clipPath: config.crop
+                ? `inset(${config.crop.top ?? 0}% ${config.crop.right ?? 0}% ${config.crop.bottom ?? 0}% ${config.crop.left ?? 0}%)`
+                : undefined,
+            }}
+          >
             <img
               src={config.src}
               alt={config.title || "Picture"}

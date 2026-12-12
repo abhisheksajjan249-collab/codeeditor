@@ -439,6 +439,13 @@ export const SmartArtHydration: React.FC = () => {
       setMounts((prev) =>
         prev.map((m) => (m.id === smartArtId ? { ...m, smartArt: normalizedUpdated } : m))
       );
+
+      // Persist updated SmartArt config/caption into DocumentModel immediately on Save/Export
+      const editable = mount.figureEl.closest('[contenteditable="true"]');
+      if (editable) {
+        editable.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+
       triggerWorkspaceReflow(mount.figureEl);
     },
     [scanDocumentForSmartArt, setActiveSmartArt]

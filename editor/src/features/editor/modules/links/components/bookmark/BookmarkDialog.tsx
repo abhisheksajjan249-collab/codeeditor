@@ -7,7 +7,7 @@
  * --------------------------------------------------------
  */
 
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Bookmark, AlertCircle } from 'lucide-react';
 import {
   Dialog,
@@ -19,6 +19,8 @@ import {
 import { LinkButton } from '../common/LinkButton';
 import { useBookmarks } from '../../context/BookmarkContext';
 import { useEditor } from '@/features/editor/context/EditorContext';
+import { useDocumentModel } from '@/features/editor/store/documentModel';
+import { bookmarkService } from '../../services/BookmarkService';
 
 export interface BookmarkDialogProps {
   open: boolean;
@@ -28,9 +30,26 @@ export interface BookmarkDialogProps {
 
 export function BookmarkDialog({ open, onOpenChange, onSuccess }: BookmarkDialogProps) {
   const { editorRef } = useEditor();
+  const { activePage, setPageHtml } = useDocumentModel();
   const { addBookmark, isNameTaken } = useBookmarks();
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const savedRangeRef = useRef<Range | null>(null);
+
+  useEffect(() => {
+    const updateSavedRange = () => {
+      const liveRange = bookmarkService.captureLiveEditorRange();
+      if (liveRange) {
+        savedRangeRef.current = liveRange;
+      }
+    };
+    if (open) {
+      updateSavedRange();
+      setError(null);
+    }
+    document.addEventListener('selectionchange', updateSavedRange);
+    return () => document.removeEventListener('selectionchange', updateSavedRange);
+  }, [open]);
 
   const handleCreate = () => {
     const trimmed = name.trim();
@@ -44,8 +63,25 @@ export function BookmarkDialog({ open, onOpenChange, onSuccess }: BookmarkDialog
       return;
     }
 
-    const created = addBookmark(editorRef.current, trimmed);
+    const targetEditor = bookmarkService.resolveTargetEditor(
+      editorRef.current,
+      activePage,
+      savedRangeRef.current
+    );
+    if (!targetEditor) {
+      setError('Please click inside a document page first.');
+      return;
+    }
+
+    const created = addBookmark(targetEditor, trimmed, savedRangeRef.current);
     if (created) {
+      const targetPageId =
+        targetEditor.getAttribute('data-editor-page') ||
+        targetEditor.closest('section[data-page-id]')?.getAttribute('data-page-id') ||
+        activePage;
+      if (targetPageId) {
+        setPageHtml(targetPageId, targetEditor.innerHTML);
+      }
       setName('');
       setError(null);
       onOpenChange(false);
@@ -76,7 +112,11 @@ export function BookmarkDialog({ open, onOpenChange, onSuccess }: BookmarkDialog
                 setError(null);
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') handleCreate();
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  handleCreate();
+                }
               }}
               placeholder="e.g. Protocol_Objectives_Sec2"
               className="h-8 w-full rounded-md border border-secondary bg-card px-3 outline-none dark:border-secondary-foreground dark:bg-[#07131E] dark:text-primary-foreground focus:border-warning-500"

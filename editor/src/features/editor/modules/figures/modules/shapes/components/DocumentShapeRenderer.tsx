@@ -55,10 +55,10 @@ export default function DocumentShapeRenderer({
   const [y, setY] = useState<number>(config.y || 0);
   const [width, setWidth] = useState<number>(config.width || 140);
   const [height, setHeight] = useState<number>(config.height || 100);
-  const [fillColor] = useState<string>(config.fillColor || "transparent");
-  const [strokeColor] = useState<string>(config.strokeColor || "#000000");
-  const [strokeWidth] = useState<number>(config.strokeWidth || 1.5);
-  const [rotate] = useState<number>(config.rotate || 0);
+  const [fillColor, setFillColor] = useState<string>(config.fillColor || "transparent");
+  const [strokeColor, setStrokeColor] = useState<string>(config.strokeColor || "#000000");
+  const [strokeWidth, setStrokeWidth] = useState<number>(config.strokeWidth || 1.5);
+  const [rotate, setRotate] = useState<number>(config.rotate || 0);
   const [text, setText] = useState<string>(config.text || "");
   const [wrapMode, setWrapMode] = useState<ImageWrapMode>(() =>
     normalizeImageWrapMode(
@@ -120,6 +120,11 @@ export default function DocumentShapeRenderer({
       setY(config.y);
       stateRef.current.y = config.y;
     }
+    if (config.fillColor !== undefined) setFillColor(config.fillColor);
+    if (config.strokeColor !== undefined) setStrokeColor(config.strokeColor);
+    if (config.strokeWidth !== undefined) setStrokeWidth(config.strokeWidth);
+    if (config.rotate !== undefined) setRotate(config.rotate);
+    if (config.text !== undefined) setText(config.text);
     if (config.wrapMode) {
       const normalized = normalizeImageWrapMode(config.wrapMode, "square");
       setWrapMode(normalized);
@@ -129,13 +134,38 @@ export default function DocumentShapeRenderer({
       setAlignment(config.alignment);
       stateRef.current.alignment = config.alignment;
     }
-  }, [config.width, config.height, config.x, config.y, config.wrapMode, config.alignment]);
+  }, [
+    config.width,
+    config.height,
+    config.x,
+    config.y,
+    config.fillColor,
+    config.strokeColor,
+    config.strokeWidth,
+    config.rotate,
+    config.text,
+    config.wrapMode,
+    config.alignment,
+  ]);
 
   useEffect(() => {
     if (!isSelected) {
       setIsWrapMenuOpen(false);
     }
   }, [isSelected]);
+
+  // Restore saved translate/zIndex on figure container after reload
+  useEffect(() => {
+    const px = config.x || 0;
+    const py = config.y || 0;
+    if ((px !== 0 || py !== 0) && figureEl.style.position !== "absolute") {
+      figureEl.style.transform = `translate(${px}px, ${py}px)`;
+    }
+    if (config.zIndex !== undefined) {
+      figureEl.style.zIndex = String(config.zIndex);
+      figureEl.setAttribute("data-z-index", String(config.zIndex));
+    }
+  }, [figureEl, config.x, config.y, config.zIndex]);
 
   // On mount, if initialSelected is true, select via unified selection manager;
   // subscribe to unified selection events so single & multi-select stay synchronized.
@@ -816,12 +846,29 @@ export default function DocumentShapeRenderer({
       style={{
         width: `${width}px`,
         height: `${height}px`,
-        transform: rotate ? `rotate(${rotate}deg)` : undefined,
+        opacity: config.opacity ?? 1,
+        filter:
+          typeof config.shadow === "string"
+            ? config.shadow
+            : config.shadow
+              ? "drop-shadow(0 4px 8px rgba(0,0,0,0.22))"
+              : undefined,
+        transform:
+          [
+            rotate ? `rotate(${rotate}deg)` : "",
+            config.flipH ? "scaleX(-1)" : "",
+            config.flipV ? "scaleY(-1)" : "",
+          ]
+            .filter(Boolean)
+            .join(" ") || undefined,
       }}
     >
       {/* EXACTLY ONE SELECTION CONTAINER OVERLAY WHEN SELECTED */}
       {isSelected && (
-        <div className="absolute inset-0 border border-dashed border-primary/90 pointer-events-none rounded-xs z-20" />
+        <div
+          data-editor-ui="true"
+          className="absolute inset-0 border border-dashed border-primary/90 pointer-events-none rounded-xs z-20"
+        />
       )}
 
       {/* SHAPE ICON SVG */}
@@ -869,48 +916,56 @@ export default function DocumentShapeRenderer({
         <>
           {/* 1. Top-Left */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "nw")}
             className="resize-handle absolute top-0 left-0 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-card border-2 border-primary shadow-md cursor-nwse-resize z-50 hover:scale-125 transition-transform"
             title="Resize shape (Top-Left)"
           />
           {/* 2. Top-Center */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "n")}
             className="resize-handle absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-card border-2 border-primary shadow-md cursor-ns-resize z-50 hover:scale-125 transition-transform"
             title="Resize shape height (Top-Center)"
           />
           {/* 3. Top-Right */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "ne")}
             className="resize-handle absolute top-0 right-0 translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-card border-2 border-primary shadow-md cursor-nesw-resize z-50 hover:scale-125 transition-transform"
             title="Resize shape (Top-Right)"
           />
           {/* 4. Middle-Right */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "e")}
             className="resize-handle absolute top-1/2 right-0 translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-card border-2 border-primary shadow-md cursor-ew-resize z-50 hover:scale-125 transition-transform"
             title="Resize shape width (Middle-Right)"
           />
           {/* 5. Bottom-Right */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "se")}
             className="resize-handle absolute bottom-0 right-0 translate-x-1/2 translate-y-1/2 w-3.5 h-3.5 rounded-full bg-card border-2 border-primary shadow-md cursor-nwse-resize z-50 hover:scale-125 transition-transform"
             title="Resize shape (Bottom-Right)"
           />
           {/* 6. Bottom-Center */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "s")}
             className="resize-handle absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-3.5 h-3.5 rounded-full bg-card border-2 border-primary shadow-md cursor-ns-resize z-50 hover:scale-125 transition-transform"
             title="Resize shape height (Bottom-Center)"
           />
           {/* 7. Bottom-Left */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "sw")}
             className="resize-handle absolute bottom-0 left-0 -translate-x-1/2 translate-y-1/2 w-3.5 h-3.5 rounded-full bg-card border-2 border-primary shadow-md cursor-nesw-resize z-50 hover:scale-125 transition-transform"
             title="Resize shape (Bottom-Left)"
           />
           {/* 8. Middle-Left */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, "w")}
             className="resize-handle absolute top-1/2 left-0 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-card border-2 border-primary shadow-md cursor-ew-resize z-50 hover:scale-125 transition-transform"
             title="Resize shape width (Middle-Left)"

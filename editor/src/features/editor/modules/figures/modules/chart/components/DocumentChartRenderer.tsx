@@ -994,12 +994,14 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
     >
       {/* SPREADSHEET DATA EDITOR (DOCKED DIRECTLY ABOVE THIS ORIGINAL CHART) */}
       {isEditingThisChart && (
-        <ChartSpreadsheetEditor
-          chart={chart}
-          onUpdateChart={onUpdateChart}
-          onClose={() => setIsSpreadsheetOpen(false)}
-          onOpenChangeType={() => setIsChangeTypeModalOpen(true)}
-        />
+        <div data-editor-ui="true">
+          <ChartSpreadsheetEditor
+            chart={chart}
+            onUpdateChart={onUpdateChart}
+            onClose={() => setIsSpreadsheetOpen(false)}
+            onOpenChangeType={() => setIsChangeTypeModalOpen(true)}
+          />
+        </div>
       )}
 
       {/* ORIGINAL CHART FRAME (CLEAN Visual Frame without floating toolbar overlay) */}
@@ -1010,7 +1012,11 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
           zIndex: chart.wrapMode === 'behind' ? 0 : (chart.wrapMode === 'inFront' ? 25 : 10),
           backgroundColor: chart.wrapMode === 'behind' ? 'transparent' : (chart.backgroundColor || '#ffffff'),
           borderRadius: `${chart.borderRadius || 8}px`,
-          border: isEditingThisChart ? '1px solid #e2e8f0' : undefined,
+          border: isEditingThisChart
+            ? '1px solid #e2e8f0'
+            : chart.borderWidth && chart.borderWidth > 0 && chart.borderColor
+              ? `${chart.borderWidth}px solid ${chart.borderColor}`
+              : undefined,
           boxShadow: isEditingThisChart ? '0 1px 2px 0 rgba(0,0,0,0.04)' : undefined,
         }}
         onContextMenu={handleContextMenu}
@@ -1045,12 +1051,14 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
         <>
           {/* Visual selection outline overlay when selected (renders above text at z-30) */}
           <div
+            data-editor-ui="true"
             className="absolute inset-0 ring-2 ring-primary rounded-lg pointer-events-none z-30"
           />
 
           {/* Anchor indicator for text-wrapping modes (MS Word-style) */}
           {chart.wrapMode && chart.wrapMode !== 'inline' && (
             <div
+              data-editor-ui="true"
               className="absolute -left-7 top-1 text-brand dark:text-sky-400 select-none pointer-events-none z-30"
               title="Anchored to text"
             >
@@ -1059,48 +1067,56 @@ export const DocumentChartRenderer: React.FC<DocumentChartRendererProps> = ({
           )}
           {/* Top-Left */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, 'nw')}
             className="resize-handle absolute top-0 left-0 -translate-x-1/2 -translate-y-1/2 w-3 h-3 bg-card border-2 border-primary rounded-xs shadow-xs cursor-nwse-resize z-30 hover:scale-125 transition-transform"
             title="Resize chart"
           />
           {/* Top-Middle */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, 'n')}
             className="resize-handle absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 bg-card border-2 border-primary rounded-xs shadow-xs cursor-ns-resize z-30 hover:scale-125 transition-transform"
             title="Resize chart height"
           />
           {/* Top-Right */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, 'ne')}
             className="resize-handle absolute top-0 right-0 translate-x-1/2 -translate-y-1/2 w-3 h-3 bg-card border-2 border-primary rounded-xs shadow-xs cursor-nesw-resize z-30 hover:scale-125 transition-transform"
             title="Resize chart"
           />
           {/* Middle-Right */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, 'e')}
             className="resize-handle absolute top-1/2 right-0 translate-x-1/2 -translate-y-1/2 w-3 h-3 bg-card border-2 border-primary rounded-xs shadow-xs cursor-ew-resize z-30 hover:scale-125 transition-transform"
             title="Resize chart width"
           />
           {/* Bottom-Right */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, 'se')}
             className="resize-handle absolute bottom-0 right-0 translate-x-1/2 translate-y-1/2 w-3 h-3 bg-card border-2 border-primary rounded-xs shadow-xs cursor-nwse-resize z-30 hover:scale-125 transition-transform"
             title="Resize chart"
           />
           {/* Bottom-Middle */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, 's')}
             className="resize-handle absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-3 h-3 bg-card border-2 border-primary rounded-xs shadow-xs cursor-ns-resize z-30 hover:scale-125 transition-transform"
             title="Resize chart height"
           />
           {/* Bottom-Left */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, 'sw')}
             className="resize-handle absolute bottom-0 left-0 -translate-x-1/2 translate-y-1/2 w-3 h-3 bg-card border-2 border-primary rounded-xs shadow-xs cursor-nesw-resize z-30 hover:scale-125 transition-transform"
             title="Resize chart"
           />
           {/* Middle-Left */}
           <div
+            data-editor-ui="true"
             onPointerDown={(e) => handleResizePointerDown(e, 'w')}
             className="resize-handle absolute top-1/2 left-0 -translate-x-1/2 -translate-y-1/2 w-3 h-3 bg-card border-2 border-primary rounded-xs shadow-xs cursor-ew-resize z-30 hover:scale-125 transition-transform"
             title="Resize chart width"

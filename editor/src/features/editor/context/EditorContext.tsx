@@ -2653,15 +2653,16 @@ export function EditorProvider({
 
         if (isNextBlank) {
           targetHtmlBefore = nextHtml;
+          docModel.updatePage(nextPage.id, { manualBreak: true });
           docModel.setPageHtml(nextPage.id, trailingHtml);
           targetPageId = nextPage.id;
           isNewPage = false;
         } else {
-          targetPageId = docModel.addPage(currentPageId, trailingHtml);
+          targetPageId = docModel.addPage(currentPageId, trailingHtml, { manualBreak: true });
           isNewPage = true;
         }
       } else {
-        targetPageId = docModel.addPage(currentPageId, trailingHtml);
+        targetPageId = docModel.addPage(currentPageId, trailingHtml, { manualBreak: true });
         isNewPage = true;
       }
 
