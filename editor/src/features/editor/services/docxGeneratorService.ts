@@ -2358,7 +2358,7 @@ export async function generateWordDocx(
     }
 
     // 2) Watermark (text OR image, behind content on every page of section)
-    const modelFallbackWm =
+    const modelFallbackWm: SectionModel["watermark"] | undefined =
       secIdx === 0 && model.watermarkConfig && model.watermarkConfig.type !== "none"
         ? {
             text: model.watermarkConfig.type === "text" ? model.watermarkConfig.text : undefined,
@@ -2370,7 +2370,10 @@ export async function generateWordDocx(
             scale: model.watermarkConfig.scale,
           }
         : undefined;
-    const wm = sec.watermark ?? (sec.linkToPrevious ? getSourceHeaderSection(model, sec)?.watermark : undefined) ?? modelFallbackWm;
+    const wm: SectionModel["watermark"] | undefined =
+      sec.watermark ??
+      (sec.linkToPrevious ? getSourceHeaderSection(model, sec)?.watermark : undefined) ??
+      modelFallbackWm;
     if (wm?.text) {
       const wmColorHex = parseColorToHex(wm.color) || "64748B";
       const wmOpacity = Math.max(0.05, Math.min(1, wm.opacity ?? 0.18)).toFixed(2);
