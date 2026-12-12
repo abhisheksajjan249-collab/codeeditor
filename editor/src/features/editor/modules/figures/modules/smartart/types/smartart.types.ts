@@ -1,3 +1,5 @@
+import type { ImageWrapMode } from '@/features/editor/modules/figures/utils/imageWrap';
+
 export type SmartArtCategory =
   | 'List'
   | 'Process'
@@ -46,7 +48,9 @@ export interface SmartArtModel {
   direction?: 'ltr' | 'rtl';
   width: number;
   height: number;
+  wrapMode?: ImageWrapMode;
   alignment: 'left' | 'center' | 'right';
+  position?: { x: number; y: number };
   backgroundColor?: string;
   caption?: string;
   createdAt: string;

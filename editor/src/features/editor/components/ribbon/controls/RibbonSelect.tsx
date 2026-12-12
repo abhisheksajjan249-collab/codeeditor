@@ -46,6 +46,7 @@ export interface RibbonSelectProps {
   title?: string;
   ariaLabel?: string;
   inputMode?: "text" | "decimal" | "numeric";
+  numericOnly?: boolean;
   filterOptions?: boolean;
   allowCustomValue?: boolean;
   validate?: (value: string) => boolean;
@@ -64,6 +65,7 @@ export default function RibbonSelect({
   title,
   ariaLabel,
   inputMode = "text",
+  numericOnly = false,
   filterOptions = false,
   allowCustomValue = true,
   validate,
@@ -179,7 +181,32 @@ export default function RibbonSelect({
     }
   };
 
+  const sanitizeNumericValue = (raw: string): string => {
+    const cleaned = raw.replace(/pt$/i, "").replace(/[^0-9.]/g, "");
+    const firstDot = cleaned.indexOf(".");
+    if (firstDot === -1) return cleaned;
+    return cleaned.slice(0, firstDot + 1) + cleaned.slice(firstDot + 1).replace(/\./g, "");
+  };
+
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (numericOnly && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1) {
+      if (!/^[0-9.]$/.test(e.key)) {
+        e.preventDefault();
+        return;
+      }
+      if (e.key === ".") {
+        const val = e.currentTarget.value;
+        const start = e.currentTarget.selectionStart ?? 0;
+        const end = e.currentTarget.selectionEnd ?? 0;
+        const selected = val.slice(start, end);
+        const remaining = val.slice(0, start) + val.slice(end);
+        if (remaining.includes(".") && !selected.includes(".")) {
+          e.preventDefault();
+          return;
+        }
+      }
+    }
+
     if (e.key === "ArrowDown") {
       e.preventDefault();
       if (!isOpen) {
@@ -409,8 +436,9 @@ export default function RibbonSelect({
           aria-label={ariaLabel || placeholder || label}
           inputMode={inputMode}
           onChange={(e) => {
+            const nextVal = numericOnly ? sanitizeNumericValue(e.target.value) : e.target.value;
             setIsTyping(true);
-            setInputValue(e.target.value);
+            setInputValue(nextVal);
             if (!isOpen) setIsOpen(true);
             setHighlightedIndex(-1);
           }}

@@ -542,9 +542,10 @@ export default function Workspace() {
 
 function isPinnedAbsoluteFigure(fig: HTMLElement): boolean {
   if (fig.hasAttribute("data-dragging-figure")) return true;
-  if (fig.classList.contains("editor-picture-figure") || fig.hasAttribute("data-picture-figure")) {
-    const mode = normalizeImageWrapMode(fig.getAttribute("data-wrap-mode"));
-    return isAbsoluteLayerWrapMode(mode);
+  const wrapAttr = fig.getAttribute("data-wrap-mode") || fig.getAttribute("data-chart-wrap");
+  if (wrapAttr) {
+    const mode = normalizeImageWrapMode(wrapAttr);
+    if (isAbsoluteLayerWrapMode(mode)) return true;
   }
   if (fig.classList.contains("editor-chart-figure")) {
     try {
@@ -578,15 +579,21 @@ function normalizeOverflowingFiguresInTemp(tempDiv: HTMLElement): void {
       fig.style.top = "0px";
       const attr = fig.classList.contains("editor-picture-figure") || fig.hasAttribute("data-picture-figure")
         ? "data-picture-config"
-        : fig.classList.contains("editor-chart-figure")
-          ? "data-chart-config"
-          : null;
+        : fig.classList.contains("editor-icon-figure")
+          ? "data-icon-config"
+          : fig.classList.contains("editor-shape-figure")
+            ? "data-shape-config"
+            : fig.classList.contains("editor-smartart-figure")
+              ? "data-smartart-config"
+              : fig.classList.contains("editor-chart-figure")
+                ? "data-chart-config"
+                : null;
       if (attr) {
         try {
           const raw = fig.getAttribute(attr);
           if (raw) {
             const cfg = JSON.parse(decodeURIComponent(raw));
-            if (attr === "data-chart-config" && cfg.position) {
+            if ((attr === "data-chart-config" || attr === "data-smartart-config") && cfg.position) {
               cfg.position = { ...cfg.position, y: 0 };
             } else {
               cfg.y = 0;

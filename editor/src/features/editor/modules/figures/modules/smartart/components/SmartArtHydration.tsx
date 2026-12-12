@@ -29,6 +29,11 @@ import {
   clampFigureDimensions,
   triggerWorkspaceReflow,
 } from '@/features/editor/modules/figures/utils/figurePositioning';
+import {
+  applyImageWrapStylesToElement,
+  normalizeImageWrapMode,
+  type ImageWrapAlignment,
+} from '@/features/editor/modules/figures/utils/imageWrap';
 
 interface SmartArtMountInfo {
   id: string;
@@ -102,6 +107,27 @@ export const SmartArtHydration: React.FC = () => {
           if (effectiveSmartArt) {
             effectiveSmartArt.layoutId = effectiveSmartArt.layoutId || effectiveSmartArt.layout;
             effectiveSmartArt.layout = effectiveSmartArt.layout || effectiveSmartArt.layoutId;
+            const effectiveWrap = normalizeImageWrapMode(
+              effectiveSmartArt.wrapMode || figEl.getAttribute('data-wrap-mode'),
+              'topBottom'
+            );
+            const effectiveAlign: ImageWrapAlignment =
+              effectiveSmartArt.alignment ||
+              (figEl.getAttribute('data-wrap-align') as ImageWrapAlignment) ||
+              'center';
+            effectiveSmartArt.wrapMode = effectiveWrap;
+            effectiveSmartArt.alignment = effectiveAlign;
+            effectiveSmartArt.position = effectiveSmartArt.position || { x: 0, y: 0 };
+
+            if (!figEl.hasAttribute('data-dragging-figure')) {
+              applyImageWrapStylesToElement(figEl, {
+                wrapMode: effectiveWrap,
+                alignment: effectiveAlign,
+                width: effectiveSmartArt.width || 600,
+                x: effectiveSmartArt.position.x,
+                y: effectiveSmartArt.position.y,
+              });
+            }
           }
 
           // Backward compatibility & fallback: ensure caption is present on SmartArt model
@@ -362,8 +388,17 @@ export const SmartArtHydration: React.FC = () => {
         updated.height || 340,
         { minWidth: 300, minHeight: 220 }
       );
+      const effectiveWrap = normalizeImageWrapMode(
+        updated.wrapMode || mount.figureEl.getAttribute('data-wrap-mode'),
+        'topBottom'
+      );
+      const effectiveAlign: ImageWrapAlignment = updated.alignment || 'center';
+      const pos = updated.position || { x: 0, y: 0 };
       const normalizedUpdated: SmartArtModel = {
         ...updated,
+        wrapMode: effectiveWrap,
+        alignment: effectiveAlign,
+        position: pos,
         width: clampedDims.width,
         height: clampedDims.height,
       };
@@ -377,17 +412,16 @@ export const SmartArtHydration: React.FC = () => {
       mount.figureEl.setAttribute('data-smartart-config', encoded);
       mount.figureEl.setAttribute('data-smartart-layout', normalizedUpdated.layoutId || normalizedUpdated.layout);
       mount.figureEl.setAttribute('data-smartart-category', normalizedUpdated.category);
-      mount.figureEl.style.width = `${normalizedUpdated.width}px`;
-      mount.figureEl.style.maxWidth = '100%';
-      mount.figureEl.style.boxSizing = 'border-box';
 
-      // Alignment style
-      if (updated.alignment === 'center') {
-        mount.figureEl.style.margin = '16px auto';
-      } else if (updated.alignment === 'right') {
-        mount.figureEl.style.margin = '16px 0 16px auto';
-      } else {
-        mount.figureEl.style.margin = '16px auto 16px 0';
+      if (!mount.figureEl.hasAttribute('data-dragging-figure')) {
+        applyImageWrapStylesToElement(mount.figureEl, {
+          wrapMode: effectiveWrap,
+          alignment: effectiveAlign,
+          width: normalizedUpdated.width,
+          x: pos.x,
+          y: pos.y,
+        });
+        mount.figureEl.style.transform = 'none';
       }
 
       // Update figcaption if not actively editing

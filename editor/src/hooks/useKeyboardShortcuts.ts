@@ -350,22 +350,37 @@ function nudgeSelectedFigures(figures: HTMLElement[], dx: number, dy: number): b
       figEl.hasAttribute("data-icon-config") ||
       figEl.classList.contains("editor-icon-figure")
     ) {
-      const attrName = figEl.hasAttribute("data-shape-config") ? "data-shape-config" : "data-icon-config";
+      const isShape = figEl.hasAttribute("data-shape-config") || figEl.classList.contains("editor-shape-figure");
+      const attrName = isShape ? "data-shape-config" : "data-icon-config";
       const cfg = parseFigureConfig(figEl.getAttribute(attrName));
-      const width = Number(cfg.width) || figEl.offsetWidth || 140;
-      const height = Number(cfg.height) || figEl.offsetHeight || 100;
+      const width = Number(cfg.width) || figEl.offsetWidth || (isShape ? 140 : 64);
+      const height = Number(cfg.height) || figEl.offsetHeight || (isShape ? 100 : 64);
       const curX = Number.isFinite(Number(cfg.x)) ? Number(cfg.x) : 0;
       const curY = Number.isFinite(Number(cfg.y)) ? Number(cfg.y) : 0;
+      const wrapMode = normalizeImageWrapMode(
+        (cfg.wrapMode as string | undefined) || figEl.getAttribute("data-wrap-mode"),
+        isShape ? "square" : "inline"
+      );
+      const alignment = ((cfg.alignment as string | undefined) ||
+        figEl.getAttribute("data-wrap-align") ||
+        "left") as ImageWrapAlignment;
+      const isAbs = isAbsoluteLayerWrapMode(wrapMode);
 
       const clamped = clampFigureOffset(figEl, curX + dx, curY + dy, width, height, {
-        isAbsolute: false,
-        currentLeft: curX,
-        currentTop: curY,
+        isAbsolute: isAbs,
+        currentLeft: isAbs ? 0 : parseFloat(figEl.style.left) || 0,
+        currentTop: isAbs ? 0 : parseFloat(figEl.style.top) || 0,
       });
 
       const nextCfg = { ...cfg, x: clamped.x, y: clamped.y };
       figEl.setAttribute(attrName, serializeFigureConfig(nextCfg));
-      figEl.style.transform = `translate(${clamped.x}px, ${clamped.y}px)`;
+      applyImageWrapStylesToElement(figEl, {
+        wrapMode,
+        alignment,
+        width,
+        x: clamped.x,
+        y: clamped.y,
+      });
 
       window.dispatchEvent(
         new CustomEvent(FIGURE_REPOSITIONED_EVENT, {
@@ -650,6 +665,13 @@ export function useKeyboardShortcuts(): void {
       const primaryMod = hasPrimaryModifier(e);
       const keyLower = e.key.toLowerCase();
       const canMutate = isEditable && viewMode !== "read";
+
+      // Explicitly disable Ctrl+= / Ctrl+Shift+= (and Cmd+= / Cmd+Shift+=) shortcuts
+      if (primaryMod && !e.altKey && (e.key === "=" || e.key === "+" || e.code === "Equal")) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
 
       // ------------------------------------------------------------------
       // 5. Document-Level Operations (Save, Save As, Find, Replace, Print)

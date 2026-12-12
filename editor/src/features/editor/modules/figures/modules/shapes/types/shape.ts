@@ -1,3 +1,5 @@
+import type { ImageWrapMode } from "@/features/editor/modules/figures/utils/imageWrap";
+
 export type ShapeCategory =
   | "Lines"
   | "Rectangles"
@@ -29,6 +31,7 @@ export interface CanvasShape {
   strokeWidth: number;
   opacity?: number;
   text?: string;
+  wrapMode?: ImageWrapMode;
   alignment?: "left" | "center" | "right";
   caption?: string;
   selected?: boolean;

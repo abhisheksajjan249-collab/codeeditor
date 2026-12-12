@@ -7,6 +7,12 @@ import {
   ensureFigureFocusable,
 } from "@/features/editor/modules/figures/utils/figureSelection";
 import { triggerWorkspaceReflow } from "@/features/editor/modules/figures/utils/figurePositioning";
+import {
+  applyImageWrapStylesToElement,
+  normalizeImageWrapMode,
+  type ImageWrapAlignment,
+  type ImageWrapMode,
+} from "@/features/editor/modules/figures/utils/imageWrap";
 
 interface IconMountInfo {
   id: string;
@@ -15,10 +21,13 @@ interface IconMountInfo {
   config: {
     id: string;
     icon: string;
+    x?: number;
+    y?: number;
     width: number;
     height: number;
     color: string;
-    alignment?: "left" | "center" | "right";
+    wrapMode?: ImageWrapMode;
+    alignment?: ImageWrapAlignment;
     caption?: string;
   };
 }
@@ -43,12 +52,16 @@ export const IconHydration: React.FC = () => {
 
       if (iconId && mountEl) {
         ensureFigureFocusable(figEl);
-        let config = {
+        let config: IconMountInfo["config"] = {
           id: iconId,
           icon: iconName,
+          x: 0,
+          y: 0,
           width: 64,
           height: 64,
           color: "#000000",
+          wrapMode: normalizeImageWrapMode(figEl.getAttribute("data-wrap-mode"), "inline"),
+          alignment: (figEl.getAttribute("data-wrap-align") as ImageWrapAlignment) || "left",
         };
         if (rawConfig) {
           try {
@@ -58,6 +71,26 @@ export const IconHydration: React.FC = () => {
           }
         }
         config.color = "#000000";
+        const effectiveWrap = normalizeImageWrapMode(
+          config.wrapMode || figEl.getAttribute("data-wrap-mode"),
+          "inline"
+        );
+        const effectiveAlign: ImageWrapAlignment =
+          config.alignment ||
+          (figEl.getAttribute("data-wrap-align") as ImageWrapAlignment) ||
+          "left";
+        config.wrapMode = effectiveWrap;
+        config.alignment = effectiveAlign;
+
+        if (!figEl.hasAttribute("data-dragging-figure")) {
+          applyImageWrapStylesToElement(figEl, {
+            wrapMode: effectiveWrap,
+            alignment: effectiveAlign,
+            width: config.width || 64,
+            x: config.x || 0,
+            y: config.y || 0,
+          });
+        }
 
         const existing = mountsRef.current.find(
           (m) => m.id === iconId && m.mountEl === mountEl

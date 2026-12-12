@@ -95,13 +95,11 @@ export const FORMATTING_TOOLS: FormattingTool[] = [
   {
     name: "Subscript",
     cmd: "subscript",
-    shortcut: "Ctrl+=",
     tags: ["subscript", "formatting", "lower", "math"],
   },
   {
     name: "Superscript",
     cmd: "superscript",
-    shortcut: "Ctrl+Shift+=",
     tags: ["superscript", "formatting", "upper", "math", "power"],
   },
 ];
@@ -142,30 +140,25 @@ export const THEME_COLORS: WritingColor[] = [
 ];
 
 /* ============================================================
-   HIGHLIGHT COLORS
+   HIGHLIGHT COLORS (Microsoft Word Standard Palette)
 ============================================================ */
 
 export const HIGHLIGHT_COLORS: WritingColor[] = [
-  {
-    name: "Yellow",
-    value: "#fef08a",
-  },
-  {
-    name: "Light Green",
-    value: "#bbf7d0",
-  },
-  {
-    name: "Cyan",
-    value: "#a5f3fc",
-  },
-  {
-    name: "Pink",
-    value: "#fbcfe8",
-  },
-  {
-    name: "Orange",
-    value: "#fed7aa",
-  },
+  { name: "Yellow", value: "#FFFF00" },
+  { name: "Bright Green", value: "#00FF00" },
+  { name: "Turquoise", value: "#00FFFF" },
+  { name: "Pink", value: "#FF00FF" },
+  { name: "Blue", value: "#0000FF" },
+  { name: "Red", value: "#FF0000" },
+  { name: "Dark Blue", value: "#000080" },
+  { name: "Teal", value: "#008080" },
+  { name: "Green", value: "#008000" },
+  { name: "Violet", value: "#800080" },
+  { name: "Dark Red", value: "#800000" },
+  { name: "Dark Yellow", value: "#808000" },
+  { name: "Gray", value: "#808080" },
+  { name: "Light Gray", value: "#C0C0C0" },
+  { name: "Black", value: "#000000" },
 ];
 
 /* ============================================================
@@ -223,7 +216,7 @@ export const LIST_TOOLS: ListTool[] = [
    DEFAULT VALUES
 ============================================================ */
 
-export const DEFAULT_HIGHLIGHT_COLOR = "#fef08a";
+export const DEFAULT_HIGHLIGHT_COLOR = "#FFFF00";
 
 export const NO_HIGHLIGHT_COLOR = "transparent";
 
