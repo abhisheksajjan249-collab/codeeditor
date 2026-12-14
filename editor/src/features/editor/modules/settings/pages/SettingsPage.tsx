@@ -202,11 +202,11 @@ function SettingsPageContent() {
                 onClick={handleLogout}
                 title="Logout"
                 aria-label="Logout"
-                className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-destructive/20 bg-destructive/60 text-destructive hover:bg-destructive/10 hover:border-destructive/30 dark:border-destructive/50 dark:bg-destructive/30 dark:text-destructive dark:hover:bg-destructive/60 transition-colors"
+                className="flex h-9 w-full min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-destructive/20 bg-destructive/60 px-3 text-destructive hover:bg-destructive/10 hover:border-destructive/30 dark:border-destructive/50 dark:bg-destructive/30 dark:text-destructive dark:hover:bg-destructive/60 transition-colors"
               >
 
                 <LogOut className="h-4 w-4 shrink-0" />
-                <span className="text-xs font-semibold text-foreground dark:text-white">Logout</span>
+                <span className="truncate text-xs font-semibold text-foreground dark:text-white">Logout</span>
               </button>
             </div>
           </div>
