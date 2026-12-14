@@ -115,17 +115,22 @@ export function pxToIn(px: number): number {
   return Math.round((px / CSS_PX_PER_INCH) * 1000) / 1000;
 }
 
-/** Parses a CSS length value (px, pt, cm, mm, in, or unitless px) into CSS pixels. */
+/** Parses a CSS length value (px, pt, cm, mm, in, pc, q, rem, or unitless px) into CSS pixels. */
 export function parseCssLengthToPx(v: string | null | undefined): number | null {
   if (!v) return null;
   const s = v.trim().toLowerCase();
-  if (!s || s === "auto" || s === "normal") return null;
-  if (s.endsWith("px")) return parseFloat(s);
-  if (s.endsWith("pt")) return (parseFloat(s) / PT_PER_INCH) * CSS_PX_PER_INCH;
-  if (s.endsWith("mm")) return (parseFloat(s) / MM_PER_INCH) * CSS_PX_PER_INCH;
-  if (s.endsWith("cm")) return (parseFloat(s) / 2.54) * CSS_PX_PER_INCH;
-  if (s.endsWith("in")) return parseFloat(s) * CSS_PX_PER_INCH;
-  if (/^-?\d+(\.\d+)?$/.test(s)) return parseFloat(s);
+  if (!s || s === "auto" || s === "normal" || s.endsWith("%")) return null;
+  const num = parseFloat(s);
+  if (!Number.isFinite(num)) return null;
+  if (s.endsWith("px")) return num;
+  if (s.endsWith("pt")) return (num / PT_PER_INCH) * CSS_PX_PER_INCH;
+  if (s.endsWith("pc")) return num * 16;
+  if (s.endsWith("mm")) return (num / MM_PER_INCH) * CSS_PX_PER_INCH;
+  if (s.endsWith("cm")) return (num / 2.54) * CSS_PX_PER_INCH;
+  if (s.endsWith("q")) return ((num * 0.25) / MM_PER_INCH) * CSS_PX_PER_INCH;
+  if (s.endsWith("in")) return num * CSS_PX_PER_INCH;
+  if (s.endsWith("rem")) return num * 16;
+  if (/^-?\d+(\.\d+)?$/.test(s)) return num;
   return null;
 }
 
@@ -175,8 +180,10 @@ export function resolveSectionLayout(
   const baseHeightPx = paper?.height ?? DEFAULT_PAPER_SIZE.height;
 
   const isLandscape = orientation === "landscape";
-  const pageWidthPx = isLandscape ? baseHeightPx : baseWidthPx;
-  const pageHeightPx = isLandscape ? baseWidthPx : baseHeightPx;
+  const longSide = Math.max(baseWidthPx, baseHeightPx);
+  const shortSide = Math.min(baseWidthPx, baseHeightPx);
+  const pageWidthPx = isLandscape ? longSide : shortSide;
+  const pageHeightPx = isLandscape ? shortSide : longSide;
 
   const rawMg = section?.marginConfig;
   const marginsPx = {

@@ -342,6 +342,45 @@ interface GridCell {
   widthPx: number;
 }
 
+interface ExportDiagnostics {
+  editorPageCount: number;
+  manualBreakCount: number;
+  automaticBreakCount: number;
+  blankPageCount: number;
+  flowGroupCount: number;
+  exportChunkCount: number;
+  sections: Array<{
+    sectionIndex: number;
+    sectionId: string;
+    orientation: string;
+    pageWidthPx: number;
+    pageHeightPx: number;
+    pageWidthTwips: number;
+    pageHeightTwips: number;
+    marginsPx: { top: number; bottom: number; left: number; right: number };
+    marginsTwips: { top: number; bottom: number; left: number; right: number };
+    contentWidthPx: number;
+    contentHeightPx: number;
+    contentWidthTwips: number;
+    contentHeightTwips: number;
+    fontFamily: string;
+    fontSizePx: number;
+  }>;
+  lineHeights: Array<{ raw: string; wLine: number; lineRule: string }>;
+  paragraphSpacings: {
+    count: number;
+    maxBeforeTwips: number;
+    maxAfterTwips: number;
+    samples: Array<{ tag: string; beforeTwips: number; afterTwips: number }>;
+  };
+  tableRows: {
+    totalRows: number;
+    cantSplitRows: number;
+    splittableRows: number;
+    rowHeightsPx: number[];
+  };
+}
+
 interface ExportContext {
   mediaFiles: { filename: string; data: string; base64: boolean }[];
   getNextRelId: () => string;
@@ -349,6 +388,7 @@ interface ExportContext {
   bookmarkCounter: { value: number };
   usedBookmarkNames: Set<string>;
   targetMap: Map<string, string>;
+  diagnostics?: ExportDiagnostics;
 }
 
 // ── Bookmark sanitization for Word OpenXML (max 40 chars, [a-zA-Z_][a-zA-Z0-9_]*) ──
@@ -483,56 +523,91 @@ function getBlockMarginMetrics(
   };
 }
 
-function resolveBlockFontSizePx(
-  el: HTMLElement | null | undefined,
-  explicitFontSize: string | null | undefined,
-  fallbackPx: number
-): number {
-  let maxPx = (explicitFontSize ? parsePxVal(explicitFontSize) : null) ?? fallbackPx;
-  if (el) {
-    el.querySelectorAll<HTMLElement>("[style], [data-docx-font-size]").forEach((child) => {
-      if (child.closest("table, figure")) return;
-      const attrSz = child.getAttribute("data-docx-font-size");
-      const attrPx = attrSz ? parsePxVal(attrSz) : null;
-      if (attrPx && attrPx > maxPx) maxPx = attrPx;
-      const styleRaw = child.getAttribute("style");
-      if (styleRaw && styleRaw.includes("font-size")) {
-        const parsed = parseStyleAttr(styleRaw)["font-size"];
-        const px = parsed ? parsePxVal(parsed) : null;
-        if (px && px > maxPx) maxPx = px;
-      }
-    });
-  }
-  return Math.max(8, maxPx);
+function hasOversizedInlineOrObject(el: HTMLElement | null | undefined, physicalPx: number): boolean {
+  if (!el) return false;
+  if (el.querySelector("img, svg, canvas")) return true;
+  let oversized = false;
+  el.querySelectorAll<HTMLElement>("[style], [data-docx-font-size]").forEach((child) => {
+    if (oversized || child.closest("table, figure")) return;
+    const attrSz = child.getAttribute("data-docx-font-size");
+    const attrPx = attrSz ? parsePxVal(attrSz) : null;
+    if (attrPx && attrPx > physicalPx) {
+      oversized = true;
+      return;
+    }
+    const styleRaw = child.getAttribute("style");
+    if (styleRaw && styleRaw.includes("font-size")) {
+      const parsed = parseStyleAttr(styleRaw)["font-size"];
+      const px = parsed ? parsePxVal(parsed) : null;
+      if (px && px > physicalPx) oversized = true;
+    }
+  });
+  return oversized;
 }
 
 function buildLineSpacingAttrs(
   lhRaw: string | null | undefined,
   defaultLineRatio: number,
-  fontSizePx: number = EDITOR_TYPOGRAPHY.bodyFontSizePx
+  el?: HTMLElement | null,
+  ctx?: ExportContext
 ): string {
-  const safeFontPx = Math.max(8, fontSizePx);
+  const recordLineHeight = (rawLabel: string, wLine: number, lineRule: string) => {
+    if (!ctx?.diagnostics) return;
+    const list = ctx.diagnostics.lineHeights;
+    if (
+      list.length < 40 &&
+      !list.some((item) => item.raw === rawLabel && item.wLine === wLine && item.lineRule === lineRule)
+    ) {
+      list.push({ raw: rawLabel, wLine, lineRule });
+    }
+  };
+
   if (lhRaw) {
     const s = lhRaw.trim().toLowerCase();
-    const lhVal = parseFloat(s);
-    if (!Number.isNaN(lhVal) && lhVal > 0) {
-      if (s.endsWith("px") || s.endsWith("pt")) {
+    if (s === "normal") {
+      const wLine = Math.max(20, Math.round(defaultLineRatio * 240));
+      recordLineHeight(s, wLine, "auto");
+      return ` w:line="${wLine}" w:lineRule="auto"`;
+    }
+    const unitMatch = s.match(/^(\d+(?:\.\d+)?)\s*(%|px|pt|in|cm|mm|pc|q|em|rem)?$/i);
+    if (unitMatch) {
+      const lhVal = parseFloat(unitMatch[1]);
+      const unit = (unitMatch[2] || "").toLowerCase();
+      if (Number.isFinite(lhVal) && lhVal > 0) {
+        if (unit === "%") {
+          const wLine = Math.max(20, Math.round((lhVal / 100) * 240));
+          recordLineHeight(s, wLine, "auto");
+          return ` w:line="${wLine}" w:lineRule="auto"`;
+        }
+        if (unit === "" || unit === "em") {
+          const wLine = Math.max(20, Math.round(lhVal * 240));
+          recordLineHeight(s, wLine, "auto");
+          return ` w:line="${wLine}" w:lineRule="auto"`;
+        }
         const px = parsePxVal(s);
         if (px !== null && px > 0) {
-          return ` w:line="${Math.max(20, pxToTwips(px))}" w:lineRule="atLeast"`;
+          const importedRule = (el?.getAttribute("data-docx-line-rule") || "").trim().toLowerCase();
+          const rule =
+            importedRule === "atleast" || hasOversizedInlineOrObject(el, px)
+              ? "atLeast"
+              : "exact";
+          const wLine = Math.max(20, pxToTwips(px));
+          recordLineHeight(s, wLine, rule);
+          return ` w:line="${wLine}" w:lineRule="${rule}"`;
         }
-      } else {
-        return ` w:line="${Math.max(20, pxToTwips(safeFontPx * lhVal))}" w:lineRule="atLeast"`;
       }
     }
   }
-  return ` w:line="${Math.max(20, pxToTwips(safeFontPx * defaultLineRatio))}" w:lineRule="atLeast"`;
+  const wLine = Math.max(20, Math.round(defaultLineRatio * 240));
+  recordLineHeight(lhRaw ? `fallback(${lhRaw.trim()})` : `default(${defaultLineRatio})`, wLine, "auto");
+  return ` w:line="${wLine}" w:lineRule="auto"`;
 }
 
 function parseHtmlToOOXML(
   html: string,
   options: {
     cw: number;
+    maxContentHeightPx?: number;
     partRels: RelationshipItem[];
     isTableCell?: boolean;
     isHeaderFooter?: boolean;
@@ -542,7 +617,11 @@ function parseHtmlToOOXML(
   },
   ctx: ExportContext
 ): string {
-  if (!html) return "<w:p/>";
+  if (!html) {
+    return options.isTableCell
+      ? '<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr></w:p>'
+      : "<w:p/>";
+  }
 
   const parser = new DOMParser();
   const doc = parser.parseFromString(`<div>${html}</div>`, "text/html");
@@ -559,17 +638,13 @@ function parseHtmlToOOXML(
         (n.nodeValue || "").includes("\u00A0")
     );
 
-  const optionsFontPx =
-    (options.fontSize ? parsePxVal(options.fontSize) : null) ??
-    (options.isHeaderFooter ? EDITOR_TYPOGRAPHY.headerFooterFontSizePx : EDITOR_TYPOGRAPHY.bodyFontSizePx);
-
   function flushInlineNodes() {
     if (currentInlineNodes.length === 0) return;
     if (!hasSignificantInline(currentInlineNodes)) {
       currentInlineNodes = [];
       return;
     }
-    ooxml += `<w:p><w:pPr><w:spacing w:before="0" w:after="0"${buildLineSpacingAttrs(null, EDITOR_TYPOGRAPHY.bodyLineHeight, optionsFontPx)}/></w:pPr>`;
+    ooxml += `<w:p><w:pPr><w:spacing w:before="0" w:after="0"${buildLineSpacingAttrs(null, EDITOR_TYPOGRAPHY.bodyLineHeight)}/></w:pPr>`;
     currentInlineNodes.forEach((node) => {
       ooxml += walk(node, {
         partRels: options.partRels,
@@ -616,10 +691,6 @@ function parseHtmlToOOXML(
     let prevEmittedAfterPx: number | null = null;
     let prevWasTable = false;
 
-    const inlineFallbackPx =
-      (baseState.fontSize ? parsePxVal(baseState.fontSize) : null) ??
-      (baseState.isHeaderFooter ? EDITOR_TYPOGRAPHY.headerFooterFontSizePx : EDITOR_TYPOGRAPHY.bodyFontSizePx);
-
     items.forEach((item, idx) => {
       if (item.kind === "inline") {
         let pInner = "";
@@ -627,7 +698,7 @@ function parseHtmlToOOXML(
           pInner += walk(c, { ...baseState, forceInline: true });
         });
         if (pInner.trim()) {
-          out += `<w:p><w:pPr><w:spacing w:before="0" w:after="0"${buildLineSpacingAttrs(null, EDITOR_TYPOGRAPHY.bodyLineHeight, inlineFallbackPx)}/></w:pPr>${pInner}</w:p>`;
+          out += `<w:p><w:pPr><w:spacing w:before="0" w:after="0"${buildLineSpacingAttrs(null, EDITOR_TYPOGRAPHY.bodyLineHeight)}/></w:pPr>${pInner}</w:p>`;
           prevEmittedAfterPx = 0;
           prevWasTable = false;
         }
@@ -636,6 +707,22 @@ function parseHtmlToOOXML(
 
       const el = item.el;
       const tag = el.tagName.toLowerCase();
+
+      // Overlay/floated figures emit a zero-margin carrier paragraph without occupying vertical block flow
+      if (tag === "figure") {
+        const wm = (el.getAttribute("data-wrap-mode") || "").toLowerCase();
+        const isOverlay =
+          wm === "behind" ||
+          wm === "infront" ||
+          wm === "square" ||
+          wm === "tight" ||
+          wm === "through";
+        if (isOverlay && !el.querySelector("figcaption")?.textContent?.trim()) {
+          out += walk(el, baseState);
+          return;
+        }
+      }
+
       const metrics = getBlockMarginMetrics(el, {
         isTableCell: baseState.isTableCell,
         isHeaderFooter: baseState.isHeaderFooter,
@@ -646,12 +733,13 @@ function parseHtmlToOOXML(
       const rawMt = trimStart && isFirst ? 0 : metrics.mtPx;
       const rawMb = trimEnd && isLast ? 0 : metrics.mbPx;
 
-      // Collapse adjacent CSS margins cleanly
+      // Collapse adjacent CSS margins cleanly:
+      // Word natively collapses adjacent <w:p> margins using max(prev.w:after, next.w:before),
+      // so non-table paragraphs preserve their own margin-top. Only table boundaries require manual
+      // margin carry-over because <w:tblPr> has no top/bottom margin properties in OOXML.
       let effectiveBefore = rawMt;
-      if (prevEmittedAfterPx !== null) {
-        effectiveBefore = prevWasTable
-          ? Math.max(prevEmittedAfterPx, rawMt)
-          : Math.max(0, rawMt - prevEmittedAfterPx);
+      if (prevEmittedAfterPx !== null && prevWasTable) {
+        effectiveBefore = Math.max(prevEmittedAfterPx, rawMt);
       }
 
       // If next sibling is a table, let this paragraph carry max(rawMb, nextTable.mtPx) since w:tblPr has no margin-top
@@ -828,8 +916,12 @@ function parseHtmlToOOXML(
 
         let pPr = "";
         const dataStyle = (el.getAttribute("data-style") || el.getAttribute("data-style-name") || "").trim();
+        const docxOrigStyleId = (el.getAttribute("data-docx-style-id") || "").trim();
         const headingAttrLevel = el.getAttribute("data-heading-level") || el.getAttribute("aria-level");
-        const mappedDocxStyleId = mapEditorStyleToDocxStyleId(dataStyle);
+        const mappedDocxStyleId =
+          docxOrigStyleId.toLowerCase() === "nospacing"
+            ? "NoSpacing"
+            : mapEditorStyleToDocxStyleId(dataStyle);
 
         if (mappedDocxStyleId) {
           pPr += `<w:pStyle w:val="${esc(mappedDocxStyleId)}"/>`;
@@ -849,8 +941,16 @@ function parseHtmlToOOXML(
           pPr += '<w:pStyle w:val="Heading6"/>';
         }
 
-        if (isHeadingTag) {
-          pPr += "<w:keepNext/><w:keepLines/>";
+        const breakAfterVal = (styles["break-after"] || styles["page-break-after"] || "").trim().toLowerCase();
+        const breakInsideVal = (styles["break-inside"] || styles["page-break-inside"] || "").trim().toLowerCase();
+        const isHeadingTag = ["h1", "h2", "h3", "h4", "h5", "h6"].includes(tag);
+        const textLen = (el.textContent || "").trim().length;
+
+        if (breakAfterVal === "avoid" || breakAfterVal === "avoid-page" || (isHeadingTag && breakAfterVal !== "auto" && textLen > 0 && textLen <= 200)) {
+          pPr += "<w:keepNext/>";
+        }
+        if (breakInsideVal === "avoid" || (["h1", "h2", "h3"].includes(tag) && breakInsideVal !== "auto" && textLen <= 200)) {
+          pPr += "<w:keepLines/>";
         }
 
         if (styles["page-break-before"] === "always" || styles["break-before"] === "page") {
@@ -871,16 +971,23 @@ function parseHtmlToOOXML(
         });
         const effBeforePx = state.collapsedBeforePx !== undefined ? state.collapsedBeforePx : blockMetrics.mtPx;
         const effAfterPx = state.collapsedAfterPx !== undefined ? state.collapsedAfterPx : blockMetrics.mbPx;
+        const beforeTwips = Math.max(0, pxToTwips(effBeforePx));
+        const afterTwips = Math.max(0, pxToTwips(effAfterPx));
+        if (ctx.diagnostics && !state.isHeaderFooter) {
+          const ps = ctx.diagnostics.paragraphSpacings;
+          ps.count++;
+          ps.maxBeforeTwips = Math.max(ps.maxBeforeTwips, beforeTwips);
+          ps.maxAfterTwips = Math.max(ps.maxAfterTwips, afterTwips);
+          if (ps.samples.length < 30) {
+            ps.samples.push({ tag, beforeTwips, afterTwips });
+          }
+        }
         const lh = styles["line-height"] || el.getAttribute("data-docx-line-height");
         const defaultLineRatio = headingTok?.lineHeight ?? EDITOR_TYPOGRAPHY.bodyLineHeight;
-        const pFallbackFontPx =
-          headingTok?.fontSizePx ??
-          (state.isHeaderFooter ? EDITOR_TYPOGRAPHY.headerFooterFontSizePx : EDITOR_TYPOGRAPHY.bodyFontSizePx);
-        const pLineFontPx = resolveBlockFontSizePx(el, newState.fontSize, pFallbackFontPx);
         const spAttrs =
-          ` w:before="${Math.max(0, pxToTwips(effBeforePx))}"` +
-          ` w:after="${Math.max(0, pxToTwips(effAfterPx))}"` +
-          buildLineSpacingAttrs(lh, defaultLineRatio, pLineFontPx);
+          ` w:before="${beforeTwips}"` +
+          ` w:after="${afterTwips}"` +
+          buildLineSpacingAttrs(lh, defaultLineRatio, el, ctx);
         pPr += `<w:spacing${spAttrs}/>`;
 
         const shorthandMar = parseMarginShorthand(styles["margin"]);
@@ -970,7 +1077,11 @@ function parseHtmlToOOXML(
           styles["page-break-after"] === "always" ||
           styles["break-after"] === "page"
         ) {
-          if (!el.textContent?.trim() && !el.querySelector("img, table")) {
+          const trimmedBreakText = (el.textContent || "").trim();
+          const isBreakMarkerOnly =
+            !el.querySelector("img, table") &&
+            (!trimmedBreakText || /^[-—\s]*page\s*break[-—\s]*$/i.test(trimmedBreakText));
+          if (isBreakMarkerOnly) {
             return '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
           }
         }
@@ -999,15 +1110,22 @@ function parseHtmlToOOXML(
           });
           const effBeforePx = state.collapsedBeforePx !== undefined ? state.collapsedBeforePx : divMetrics.mtPx;
           const effAfterPx = state.collapsedAfterPx !== undefined ? state.collapsedAfterPx : divMetrics.mbPx;
-          const divFallbackPx = state.isHeaderFooter
-            ? EDITOR_TYPOGRAPHY.headerFooterFontSizePx
-            : EDITOR_TYPOGRAPHY.bodyFontSizePx;
-          const divLineFontPx = resolveBlockFontSizePx(el, newState.fontSize, divFallbackPx);
+          const beforeTwips = Math.max(0, pxToTwips(effBeforePx));
+          const afterTwips = Math.max(0, pxToTwips(effAfterPx));
+          if (ctx.diagnostics && !state.isHeaderFooter) {
+            const ps = ctx.diagnostics.paragraphSpacings;
+            ps.count++;
+            ps.maxBeforeTwips = Math.max(ps.maxBeforeTwips, beforeTwips);
+            ps.maxAfterTwips = Math.max(ps.maxAfterTwips, afterTwips);
+            if (ps.samples.length < 30) {
+              ps.samples.push({ tag, beforeTwips, afterTwips });
+            }
+          }
           const lh = styles["line-height"] || el.getAttribute("data-docx-line-height");
           const spAttrs =
-            ` w:before="${Math.max(0, pxToTwips(effBeforePx))}"` +
-            ` w:after="${Math.max(0, pxToTwips(effAfterPx))}"` +
-            buildLineSpacingAttrs(lh, EDITOR_TYPOGRAPHY.bodyLineHeight, divLineFontPx);
+            ` w:before="${beforeTwips}"` +
+            ` w:after="${afterTwips}"` +
+            buildLineSpacingAttrs(lh, EDITOR_TYPOGRAPHY.bodyLineHeight, el, ctx);
           pPr += `<w:spacing${spAttrs}/>`;
 
           const shorthandMar = parseMarginShorthand(styles["margin"]);
@@ -1103,7 +1221,8 @@ function parseHtmlToOOXML(
           EDITOR_TYPOGRAPHY.list.paddingLeftPx;
 
         const listChildren = Array.from(el.children).filter((c) => c.tagName.toLowerCase() === "li");
-        let olIdx = 0;
+        const liStartAttr = tag === "ol" ? parseInt(el.getAttribute("start") || "", 10) : NaN;
+        let olIdx = Number.isFinite(liStartAttr) && liStartAttr >= 1 ? liStartAttr - 1 : 0;
         listChildren.forEach((liEl, liIdx) => {
           olIdx++;
           const liState: ParseState = {
@@ -1166,16 +1285,22 @@ function parseHtmlToOOXML(
         const effAfterPx = state.collapsedAfterPx !== undefined && nestedLists.length === 0
           ? state.collapsedAfterPx
           : liMetrics.mbPx;
-        const liLineFontPx = resolveBlockFontSizePx(
-          el,
-          newState.fontSize,
-          state.isHeaderFooter ? EDITOR_TYPOGRAPHY.headerFooterFontSizePx : EDITOR_TYPOGRAPHY.bodyFontSizePx
-        );
         const lh = styles["line-height"] || el.getAttribute("data-docx-line-height");
         const liPadPx = state.listMarginLeftPx ?? EDITOR_TYPOGRAPHY.list.paddingLeftPx;
         const leftTwips = Math.max(240, pxToTwips(liPadPx) * (level + 1));
 
-        let pPr = `<w:spacing w:before="${Math.max(0, pxToTwips(effBeforePx))}" w:after="${Math.max(0, pxToTwips(effAfterPx))}"${buildLineSpacingAttrs(lh, EDITOR_TYPOGRAPHY.bodyLineHeight, liLineFontPx)}/>`;
+        const beforeTwips = Math.max(0, pxToTwips(effBeforePx));
+        const afterTwips = Math.max(0, pxToTwips(effAfterPx));
+        if (ctx.diagnostics && !state.isHeaderFooter) {
+          const ps = ctx.diagnostics.paragraphSpacings;
+          ps.count++;
+          ps.maxBeforeTwips = Math.max(ps.maxBeforeTwips, beforeTwips);
+          ps.maxAfterTwips = Math.max(ps.maxAfterTwips, afterTwips);
+          if (ps.samples.length < 30) {
+            ps.samples.push({ tag: "li", beforeTwips, afterTwips });
+          }
+        }
+        let pPr = `<w:spacing w:before="${beforeTwips}" w:after="${afterTwips}"${buildLineSpacingAttrs(lh, EDITOR_TYPOGRAPHY.bodyLineHeight, el, ctx)}/>`;
         pPr += `<w:ind w:left="${leftTwips}" w:hanging="240"/>`;
         const wAlign = normalizeJc(styles["text-align"] || el.getAttribute("align") || el.getAttribute("data-docx-align"));
         if (wAlign) pPr += `<w:jc w:val="${esc(wAlign)}"/>`;
@@ -1207,9 +1332,15 @@ function parseHtmlToOOXML(
         xml += bmStarts;
         xml += `<w:r>${prefixRPr ? `<w:rPr>${prefixRPr}</w:rPr>` : ""}<w:t xml:space="preserve">${esc(prefix)}</w:t></w:r>`;
 
+        let directXml = "";
         directChildren.forEach((child) => {
-          xml += walk(child, newState);
+          directXml += walk(child, { ...newState, forceInline: true });
         });
+        // Avoid trailing hard line break inside <li><p>...</p></li>
+        if (directXml.endsWith("<w:r><w:br/></w:r>")) {
+          directXml = directXml.slice(0, -"<w:r><w:br/></w:r>".length);
+        }
+        xml += directXml;
 
         xml += bmEnds;
         xml += "</w:p>";
@@ -1234,7 +1365,7 @@ function parseHtmlToOOXML(
           return innerXml;
         }
 
-        xml += parseTableToOpenXML(el as HTMLTableElement, newState, options.cw, ctx);
+        xml += parseTableToOpenXML(el as HTMLTableElement, newState, options.cw, ctx, options.maxContentHeightPx);
         return xml;
       }
 
@@ -1320,8 +1451,9 @@ function parseHtmlToOOXML(
                     ? "<wp:wrapTopAndBottom/>"
                     : "<wp:wrapNone/>";
 
+          const distSides = wrapMode === "square" || wrapMode === "tight" || wrapMode === "through" ? 95250 : 0;
           const drawXml = `<w:drawing>
-            <wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="${relHeight}" behindDoc="${behindDoc}" locked="0" layoutInCell="1" allowOverlap="1">
+            <wp:anchor distT="0" distB="0" distL="${distSides}" distR="${distSides}" simplePos="0" relativeHeight="${relHeight}" behindDoc="${behindDoc}" locked="0" layoutInCell="1" allowOverlap="1">
               <wp:simplePos x="0" y="0"/>
               ${posHXml}
               ${posVXml}
@@ -1391,8 +1523,7 @@ function parseHtmlToOOXML(
         Array.from(el.childNodes).forEach((child) => {
           innerXml += walk(child, { ...newState, forceInline: true, italic: newState.italic ?? true });
         });
-        const capLineFontPx = resolveBlockFontSizePx(el, newState.fontSize, 13);
-        const capSpacing = `<w:spacing w:before="${Math.max(0, pxToTwips(effBefore))}" w:after="${Math.max(0, pxToTwips(effAfter))}"${buildLineSpacingAttrs(capLh, EDITOR_TYPOGRAPHY.bodyLineHeight, capLineFontPx)}/>`;
+        const capSpacing = `<w:spacing w:before="${Math.max(0, pxToTwips(effBefore))}" w:after="${Math.max(0, pxToTwips(effAfter))}"${buildLineSpacingAttrs(capLh, EDITOR_TYPOGRAPHY.bodyLineHeight, el)}/>`;
         return `<w:p><w:pPr>${capSpacing}<w:jc w:val="${esc(wAlign)}"/></w:pPr>${innerXml}</w:p>`;
       }
 
@@ -1432,18 +1563,22 @@ function parseHtmlToOOXML(
           wAlign: string,
           hasCaption: boolean
         ): string => {
-          if (resolvedWrap === "behind" || resolvedWrap === "inFront") {
+          const isNonFlowFloat =
+            resolvedWrap === "behind" ||
+            resolvedWrap === "inFront" ||
+            resolvedWrap === "square" ||
+            resolvedWrap === "tight" ||
+            resolvedWrap === "through";
+          if (isNonFlowFloat) {
             return `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr></w:pPr>${picRun}</w:p>`;
           }
           const keepWithCaption = hasCaption ? "<w:keepNext/>" : "";
           const pBefore = Math.max(0, pxToTwips(figBeforePx));
           const pAfter = hasCaption ? 0 : Math.max(0, pxToTwips(figAfterPx));
-          // Anchored wrappers (topBottom/square/tight/through) stay compact (1pt line height) so the empty carrier
-          // paragraph does not add phantom text-line height on top of wp:extent.
-          if (resolvedWrap !== "inline") {
+          if (resolvedWrap === "topBottom") {
             return `<w:p><w:pPr>${keepWithCaption}<w:spacing w:before="${pBefore}" w:after="${pAfter}" w:line="20" w:lineRule="exact"/><w:jc w:val="${esc(wAlign)}"/><w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr></w:pPr>${picRun}</w:p>`;
           }
-          return `<w:p><w:pPr>${keepWithCaption}<w:spacing w:before="${pBefore}" w:after="${pAfter}" w:line="20" w:lineRule="atLeast"/><w:jc w:val="${esc(wAlign)}"/></w:pPr>${picRun}</w:p>`;
+          return `<w:p><w:pPr>${keepWithCaption}<w:spacing w:before="${pBefore}" w:after="${pAfter}" w:line="240" w:lineRule="auto"/><w:jc w:val="${esc(wAlign)}"/></w:pPr>${picRun}</w:p>`;
         };
 
         if (el.getAttribute("data-docx-rasterized") === "true") {
@@ -1527,7 +1662,7 @@ function parseHtmlToOOXML(
             if (captionEl && (!isInsideParagraph || isInsideTableCell)) {
               figureXml += walk(captionEl, { ...newState, collapsedAfterPx: figAfterPx });
             } else if (picCfg.caption && (!isInsideParagraph || isInsideTableCell)) {
-              figureXml += `<w:p><w:pPr><w:spacing w:before="60" w:after="${Math.max(0, pxToTwips(figAfterPx))}"${buildLineSpacingAttrs(null, EDITOR_TYPOGRAPHY.bodyLineHeight, 13)}/><w:jc w:val="${esc(wAlign)}"/></w:pPr><w:r><w:rPr><w:i/></w:rPr><w:t xml:space="preserve">${esc(picCfg.caption)}</w:t></w:r></w:p>`;
+              figureXml += `<w:p><w:pPr><w:spacing w:before="60" w:after="${Math.max(0, pxToTwips(figAfterPx))}"${buildLineSpacingAttrs(null, EDITOR_TYPOGRAPHY.bodyLineHeight)}/><w:jc w:val="${esc(wAlign)}"/></w:pPr><w:r><w:rPr><w:i/></w:rPr><w:t xml:space="preserve">${esc(picCfg.caption)}</w:t></w:r></w:p>`;
             }
             return figureXml;
           } catch {
@@ -1815,13 +1950,21 @@ function parseHtmlToOOXML(
   void flushInlineNodes;
 
   if (!ooxml.trim() || !ooxml.includes("<w:p")) {
-    ooxml = "<w:p/>";
+    ooxml = options.isTableCell
+      ? '<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr></w:p>'
+      : "<w:p/>";
   }
 
   return ooxml;
 }
 
-function parseTableToOpenXML(tableEl: HTMLTableElement, state: ParseState, parentWidthPx: number, ctx: ExportContext): string {
+function parseTableToOpenXML(
+  tableEl: HTMLTableElement,
+  state: ParseState,
+  parentWidthPx: number,
+  ctx: ExportContext,
+  maxContentHeightPx?: number
+): string {
   const rows = Array.from(tableEl.rows);
   if (rows.length === 0) return "";
 
@@ -2021,20 +2164,64 @@ function parseTableToOpenXML(tableEl: HTMLTableElement, state: ParseState, paren
     const trStyles = parseStyleAttr(tr.getAttribute("style"));
 
     const trHPx = parsePxVal(trStyles["height"]) ?? parsePxVal(tr.getAttribute("height"));
+    const trComputedHPx = parsePxVal(tr.getAttribute("data-docx-height"));
+    const maxCellComputedHPx = Array.from(tr.cells).reduce<number | null>((maxH, cell) => {
+      const cStyles = parseStyleAttr(cell.getAttribute("style"));
+      const ch =
+        parsePxVal(cStyles["height"]) ??
+        parsePxVal(cell.getAttribute("data-docx-height")) ??
+        parsePxVal(cell.getAttribute("height"));
+      if (ch === null) return maxH;
+      return maxH === null ? ch : Math.max(maxH, ch);
+    }, null);
+    const effectiveRowHPx = [trHPx, trComputedHPx, maxCellComputedHPx].reduce<number | null>((mx, v) => {
+      if (v === null || v <= 0) return mx;
+      return mx === null ? v : Math.max(mx, v);
+    }, null);
+
+    const breakInside = (trStyles["break-inside"] || trStyles["page-break-inside"] || "")
+      .trim()
+      .toLowerCase();
     const isHeaderRow = tr.parentElement?.tagName.toLowerCase() === "thead";
-    let trPr = "<w:cantSplit/>";
+    const rowSplitLimitPx =
+      maxContentHeightPx && maxContentHeightPx > 100
+        ? Math.max(100, Math.round(maxContentHeightPx * 0.85))
+        : Number.POSITIVE_INFINITY;
+    const allowRowSplit =
+      !isHeaderRow &&
+      (breakInside === "auto"
+        ? effectiveRowHPx !== null && effectiveRowHPx > rowSplitLimitPx * 0.5
+        : breakInside === "avoid"
+          ? effectiveRowHPx !== null &&
+            maxContentHeightPx !== undefined &&
+            maxContentHeightPx > 100 &&
+            effectiveRowHPx > maxContentHeightPx
+          : effectiveRowHPx !== null && effectiveRowHPx > rowSplitLimitPx);
+
+    let trPr = allowRowSplit ? "" : "<w:cantSplit/>";
     if (isHeaderRow) {
       trPr += "<w:tblHeader/>";
     }
     if (trHPx) {
       trPr += `<w:trHeight w:val="${Math.round(trHPx * 15)}" w:hRule="atLeast"/>`;
     }
+    if (ctx.diagnostics && !state.isHeaderFooter) {
+      ctx.diagnostics.tableRows.totalRows++;
+      if (allowRowSplit) {
+        ctx.diagnostics.tableRows.splittableRows++;
+      } else {
+        ctx.diagnostics.tableRows.cantSplitRows++;
+      }
+      if (effectiveRowHPx !== null && ctx.diagnostics.tableRows.rowHeightsPx.length < 40) {
+        ctx.diagnostics.tableRows.rowHeightsPx.push(Math.round(effectiveRowHPx * 100) / 100);
+      }
+    }
 
     let cellsXml = "";
     for (let c = 0; c < maxCols; c++) {
       const cell = grid[r][c];
       if (!cell) {
-        cellsXml += `<w:tc><w:tcPr><w:tcW w:w="${Math.max(120, Math.round(colWidthsPx[c] * 15))}" w:type="dxa"/></w:tcPr><w:p/></w:tc>`;
+        cellsXml += `<w:tc><w:tcPr><w:tcW w:w="${Math.max(120, Math.round(colWidthsPx[c] * 15))}" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr></w:p></w:tc>`;
         continue;
       }
 
@@ -2062,7 +2249,7 @@ function parseTableToOpenXML(tableEl: HTMLTableElement, state: ParseState, paren
               tcPr += `<w:shd w:val="clear" w:color="auto" w:fill="${srcBg}"/>`;
             }
           }
-          cellsXml += `<w:tc><w:tcPr>${tcPr}</w:tcPr><w:p/></w:tc>`;
+          cellsXml += `<w:tc><w:tcPr>${tcPr}</w:tcPr><w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr></w:p></w:tc>`;
         }
         continue;
       }
@@ -2145,7 +2332,7 @@ function parseTableToOpenXML(tableEl: HTMLTableElement, state: ParseState, paren
       }
 
       if (!cellOOXML.trim() || !cellOOXML.trimEnd().endsWith("</w:p>") && !cellOOXML.trimEnd().endsWith("<w:p/>")) {
-        cellOOXML += "<w:p/>";
+        cellOOXML += '<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr></w:p>';
       }
       if (r === 0 && c === 0 && tblBmStarts) {
         if (cellOOXML.includes("<w:p/>")) {
@@ -2445,37 +2632,38 @@ function isEmptyDummyParagraphBlock(blockXml: string): boolean {
 
 /**
  * Removes redundant page-boundary breaks so every page transition emits exactly one break,
- * while preserving intentional blank pages intact.
+ * while preserving intentional manual breaks and intentional blank/empty paragraphs intact.
  */
-function stripRedundantBoundaryXml(pageXml: string, isBlankPage: boolean): string {
-  if (isBlankPage) {
+function stripRedundantBoundaryXml(
+  pageXml: string,
+  opts: { isBlankPage: boolean; hasBreakBefore: boolean; hasBreakAfter: boolean }
+): string {
+  if (opts.isBlankPage) {
     return pageXml.trim() || "<w:p/>";
   }
   let out = pageXml.trim();
   let blocks = findTopLevelBlocks(out);
 
-  // Strip redundant leading standalone page-break paragraphs if real content follows
-  while (blocks.length > 1 && blocks[0].tag === "p" && isStandalonePageBreakBlock(out.slice(blocks[0].start, blocks[0].end))) {
-    out = (out.slice(0, blocks[0].start) + out.slice(blocks[0].end)).trim();
-    blocks = findTopLevelBlocks(out);
+  // Strip redundant leading standalone page-break paragraphs only when the FlowGroup itself
+  // already emits <w:pageBreakBefore/> (avoids double break while preserving intentional leading breaks).
+  if (opts.hasBreakBefore) {
+    while (blocks.length > 1 && blocks[0].tag === "p" && isStandalonePageBreakBlock(out.slice(blocks[0].start, blocks[0].end))) {
+      out = (out.slice(0, blocks[0].start) + out.slice(blocks[0].end)).trim();
+      blocks = findTopLevelBlocks(out);
+    }
   }
 
-  // Strip redundant trailing standalone page-break paragraphs if real content precedes
-  while (
-    blocks.length > 1 &&
-    blocks[blocks.length - 1].tag === "p" &&
-    isStandalonePageBreakBlock(out.slice(blocks[blocks.length - 1].start, blocks[blocks.length - 1].end))
-  ) {
-    const last = blocks[blocks.length - 1];
-    out = (out.slice(0, last.start) + out.slice(last.end)).trim();
-    blocks = findTopLevelBlocks(out);
-  }
-
-  // Strip at most ONE trailing empty caret paragraph on non-blank pages (prevents full-page overflow)
-  if (blocks.length > 1) {
-    const last = blocks[blocks.length - 1];
-    if (last.tag === "p" && isEmptyDummyParagraphBlock(out.slice(last.start, last.end))) {
+  // Strip redundant trailing standalone page-break paragraphs only when the following FlowGroup
+  // or section break already starts on a new page (preserves intentional trailing page breaks).
+  if (opts.hasBreakAfter) {
+    while (
+      blocks.length > 1 &&
+      blocks[blocks.length - 1].tag === "p" &&
+      isStandalonePageBreakBlock(out.slice(blocks[blocks.length - 1].start, blocks[blocks.length - 1].end))
+    ) {
+      const last = blocks[blocks.length - 1];
       out = (out.slice(0, last.start) + out.slice(last.end)).trim();
+      blocks = findTopLevelBlocks(out);
     }
   }
 
@@ -2568,6 +2756,160 @@ function attachSectPrToSectionEnd(sectionBodyXml: string, sectPrXml: string): st
   return `${trimmed}\n<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/></w:rPr>${sectPrXml}</w:pPr></w:p>`;
 }
 
+function isExplicitPageBreakNode(el: Element | null): boolean {
+  if (!el || el.nodeType !== Node.ELEMENT_NODE) return false;
+  const h = el as HTMLElement;
+  if (h.classList.contains("page-break") || h.hasAttribute("data-page-break")) return true;
+  const st = (h.getAttribute("style") || "").toLowerCase();
+  return (
+    /page-break-before\s*:\s*always/.test(st) ||
+    /break-before\s*:\s*page/.test(st) ||
+    /page-break-after\s*:\s*always/.test(st) ||
+    /break-after\s*:\s*page/.test(st)
+  );
+}
+
+function hasExplicitBreakAtStart(html: string): boolean {
+  if (!html || !/(page-break|data-page-break|break-before|break-after)/i.test(html)) return false;
+  const doc = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
+  const root = doc.body.firstElementChild;
+  return isExplicitPageBreakNode(root?.firstElementChild ?? null);
+}
+
+function hasExplicitBreakAtEnd(html: string): boolean {
+  if (!html || !/(page-break|data-page-break|break-before|break-after)/i.test(html)) return false;
+  const doc = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
+  const root = doc.body.firstElementChild;
+  return isExplicitPageBreakNode(root?.lastElementChild ?? null);
+}
+
+function isTrailingBoundaryCaretPlaceholder(el: Element | null): boolean {
+  if (!el || el.nodeType !== Node.ELEMENT_NODE) return false;
+  if (el.getAttribute("data-editor-caret") !== "true") return false;
+  const tag = el.tagName.toLowerCase();
+  if (tag !== "p" && tag !== "div") return false;
+  const rawText = (el.textContent || "").replace(/[\u200B-\u200D\uFEFF]/g, "");
+  if (rawText.trim() !== "" || rawText.includes("\u00A0")) return false;
+  if (
+    el.querySelector(
+      "img, svg, canvas, table, hr, input, textarea, a, ins, del, [data-field], [data-bookmark], [data-bookmark-id], .page-break, .column-break, [data-page-break], [data-column-break]"
+    )
+  ) {
+    return false;
+  }
+  return el.querySelectorAll("br").length <= 1;
+}
+
+/**
+ * Merges consecutive automatically paginated editor page HTML fragments into one continuous flow,
+ * rejoining split paragraphs, lists, and continuation tables cleanly so Word paginates naturally.
+ */
+function mergeContinuousPagesHtml(pagesHtml: string[]): string {
+  if (pagesHtml.length === 0) return "";
+  if (pagesHtml.length === 1) return pagesHtml[0];
+
+  const parser = new DOMParser();
+  const baseDoc = parser.parseFromString(`<div>${pagesHtml[0]}</div>`, "text/html");
+  const baseRoot = (baseDoc.body.firstElementChild || baseDoc.body) as HTMLElement;
+
+  const restoreEdgeSpacing = (targetEl: HTMLElement, contEl: HTMLElement) => {
+    const contMb = contEl.style.marginBottom || contEl.getAttribute("data-docx-margin-bottom");
+    if (contMb && !targetEl.style.marginBottom) {
+      targetEl.setAttribute("data-docx-margin-bottom", contMb);
+    }
+  };
+
+  for (let i = 1; i < pagesHtml.length; i++) {
+    const nextDoc = parser.parseFromString(`<div>${pagesHtml[i]}</div>`, "text/html");
+    const nextRoot = (nextDoc.body.firstElementChild || nextDoc.body) as HTMLElement;
+
+    // Strip only explicitly tagged editor caret placeholders at the bottom edge of an auto-paginated page
+    if (baseRoot.children.length > 1 && isTrailingBoundaryCaretPlaceholder(baseRoot.lastElementChild)) {
+      baseRoot.lastElementChild?.remove();
+    }
+
+    const lastBaseEl = baseRoot.lastElementChild as HTMLElement | null;
+    const firstNextEl = nextRoot.firstElementChild as HTMLElement | null;
+    const lastTag = lastBaseEl?.tagName.toLowerCase() || "";
+    const firstTag = firstNextEl?.tagName.toLowerCase() || "";
+
+    if (
+      lastBaseEl &&
+      firstNextEl &&
+      lastTag === "table" &&
+      firstTag === "table" &&
+      firstNextEl.getAttribute("data-continued-table") === "true"
+    ) {
+      let targetTbody = lastBaseEl.querySelector(":scope > tbody");
+      if (!targetTbody) {
+        targetTbody = baseDoc.createElement("tbody");
+        lastBaseEl.appendChild(targetTbody);
+      }
+      const contBodyRows = Array.from(
+        firstNextEl.querySelectorAll<HTMLTableRowElement>(":scope > tbody > tr, :scope > tr")
+      ).filter((tr) => tr.parentElement?.tagName.toLowerCase() !== "thead");
+      contBodyRows.forEach((tr) => {
+        targetTbody!.appendChild(baseDoc.importNode(tr, true));
+      });
+      restoreEdgeSpacing(lastBaseEl, firstNextEl);
+      firstNextEl.remove();
+    } else if (
+      lastBaseEl &&
+      firstNextEl &&
+      (lastTag === "p" || lastTag === "blockquote") &&
+      firstTag === lastTag &&
+      firstNextEl.getAttribute("data-continued-paragraph") === "true"
+    ) {
+      const prevText = lastBaseEl.textContent || "";
+      const nextText = firstNextEl.textContent || "";
+      if (prevText.length > 0 && nextText.length > 0 && !/\s$/.test(prevText) && !/^\s/.test(nextText)) {
+        lastBaseEl.appendChild(baseDoc.createTextNode(" "));
+      }
+      Array.from(firstNextEl.childNodes).forEach((child) => {
+        lastBaseEl.appendChild(baseDoc.importNode(child, true));
+      });
+      restoreEdgeSpacing(lastBaseEl, firstNextEl);
+      firstNextEl.remove();
+    } else if (
+      lastBaseEl &&
+      firstNextEl &&
+      (lastTag === "ul" || lastTag === "ol") &&
+      firstTag === lastTag &&
+      (firstNextEl.getAttribute("data-continued-list") === "true" ||
+        (lastTag === "ol" &&
+          (() => {
+            const prevStart = parseInt(lastBaseEl.getAttribute("start") || "1", 10);
+            const prevCount = lastBaseEl.querySelectorAll(":scope > li").length;
+            const nextStart = parseInt(firstNextEl.getAttribute("start") || "", 10);
+            return Number.isFinite(nextStart) && nextStart === prevStart + prevCount;
+          })()))
+    ) {
+      Array.from(firstNextEl.children).forEach((li) => {
+        if (li.tagName.toLowerCase() === "li") {
+          lastBaseEl.appendChild(baseDoc.importNode(li, true));
+        }
+      });
+      restoreEdgeSpacing(lastBaseEl, firstNextEl);
+      firstNextEl.remove();
+    } else if (firstNextEl) {
+      // Undo CSS :first-child margin-top trimming at auto-page edges when flowing mid-page in Word
+      if (
+        firstNextEl.getAttribute("data-docx-margin-top") === "0px" &&
+        !firstNextEl.style.marginTop &&
+        ["h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "ul", "ol", "table", "figure"].includes(firstTag)
+      ) {
+        firstNextEl.removeAttribute("data-docx-margin-top");
+      }
+    }
+
+    Array.from(nextRoot.childNodes).forEach((n) => {
+      baseRoot.appendChild(baseDoc.importNode(n, true));
+    });
+  }
+
+  return baseRoot.innerHTML;
+}
+
 // ── Main Export Function ──────────────────────────────────────────────────────
 export async function generateWordDocx(
   model: DocumentModel,
@@ -2642,6 +2984,29 @@ export async function generateWordDocx(
     }
   });
 
+  const diagnostics: ExportDiagnostics = {
+    editorPageCount: model.pages.length,
+    manualBreakCount: 0,
+    automaticBreakCount: 0,
+    blankPageCount: 0,
+    flowGroupCount: 0,
+    exportChunkCount: 0,
+    sections: [],
+    lineHeights: [],
+    paragraphSpacings: {
+      count: 0,
+      maxBeforeTwips: 0,
+      maxAfterTwips: 0,
+      samples: [],
+    },
+    tableRows: {
+      totalRows: 0,
+      cantSplitRows: 0,
+      splittableRows: 0,
+      rowHeightsPx: [],
+    },
+  };
+
   const ctx: ExportContext = {
     mediaFiles: ctxMediaFiles,
     getNextRelId,
@@ -2649,6 +3014,7 @@ export async function generateWordDocx(
     bookmarkCounter: bookmarkCounterRef,
     usedBookmarkNames,
     targetMap,
+    diagnostics,
   };
 
   const docRels: RelationshipItem[] = [
@@ -2838,10 +3204,24 @@ export async function generateWordDocx(
               } else {
                 updatedFirstP = updatedFirstP.replace(/<w:p(\s[^>]*)?>/, `$&<w:pPr>${tabDef}</w:pPr>`);
               }
-              contentXml =
-                updatedFirstP +
-                `<w:r><w:tab/></w:r>${pnInner}` +
-                contentXml.slice(firstPClose);
+              if (pnSpec.align === "left") {
+                const pPrEndIdx = updatedFirstP.indexOf("</w:pPr>");
+                const insertPos =
+                  pPrEndIdx >= 0
+                    ? pPrEndIdx + "</w:pPr>".length
+                    : (updatedFirstP.match(/<w:p(?:\s[^>]*)?>/)?.[0].length ?? 0) +
+                      updatedFirstP.indexOf("<w:p");
+                contentXml =
+                  updatedFirstP.slice(0, insertPos) +
+                  `${pnInner}<w:r><w:tab/></w:r>` +
+                  updatedFirstP.slice(insertPos) +
+                  contentXml.slice(firstPClose);
+              } else {
+                contentXml =
+                  updatedFirstP +
+                  `<w:r><w:tab/></w:r>${pnInner}` +
+                  contentXml.slice(firstPClose);
+              }
             } else if (pnInner.trim()) {
               contentXml += `<w:p><w:pPr><w:jc w:val="${pnSpec.align}"/></w:pPr>${pnInner}</w:p>`;
             }
@@ -3023,6 +3403,33 @@ export async function generateWordDocx(
     const hDist = secLayout.headerTopDistancePx;
     const fDist = secLayout.footerBottomDistancePx;
     const cw = secLayout.contentWidthPx;
+    const ch = secLayout.contentHeightPx;
+
+    diagnostics.exportChunkCount = exportChunks.length;
+    if (isFirstChunkOfSection) {
+      diagnostics.sections.push({
+        sectionIndex: diagnostics.sections.length,
+        sectionId: sec.id,
+        orientation: sec.orientation || "portrait",
+        pageWidthPx: paperW,
+        pageHeightPx: paperH,
+        pageWidthTwips: Math.round(paperW * 15),
+        pageHeightTwips: Math.round(paperH * 15),
+        marginsPx: { ...mg },
+        marginsTwips: {
+          top: Math.round(mg.top * 15),
+          bottom: Math.round(mg.bottom * 15),
+          left: Math.round(mg.left * 15),
+          right: Math.round(mg.right * 15),
+        },
+        contentWidthPx: cw,
+        contentHeightPx: ch,
+        contentWidthTwips: Math.round(cw * 15),
+        contentHeightTwips: Math.round(ch * 15),
+        fontFamily: EDITOR_TYPOGRAPHY.fontFamilyName,
+        fontSizePx: EDITOR_TYPOGRAPHY.bodyFontSizePx,
+      });
+    }
 
     const cfg = sec.pageNumberConfig;
     const rawFmt = cfg?.format ?? (sec.pageNumberFormat ? (sec.pageNumberFormat === "1" ? "arabic" : sec.pageNumberFormat === "i" ? "roman-lower" : sec.pageNumberFormat === "I" ? "roman-upper" : sec.pageNumberFormat === "a" ? "alpha-lower" : "alpha-upper") : "arabic");
@@ -3059,15 +3466,60 @@ export async function generateWordDocx(
     const titlePgXml = sec.differentFirstPage && isFirstChunkOfSection ? "<w:titlePg/>" : "";
     const typeXml = chunkIdx > 0 ? '<w:type w:val="nextPage"/>' : "";
 
-    let chunkBodyXml = "";
+    type FlowGroup = { rawPagesHtml: string[]; hasBreakBefore: boolean; isBlankGroup: boolean };
+    const flowGroups: FlowGroup[] = [];
+
     pages.forEach((page, pi) => {
       const rawHtml = model.pageHtml[page.id] ?? "";
       const isBlank = isHtmlPageBlank(rawHtml);
+      if (isBlank) diagnostics.blankPageCount++;
       const ph = preprocessHtml(rawHtml);
-      const parsedXml = parseHtmlToOOXML(ph, { cw, partRels: docRels }, ctx);
-      const cleanedXml = stripRedundantBoundaryXml(parsedXml, isBlank);
-      const pageXml = pi === 0 ? cleanedXml : injectPageBreakBefore(cleanedXml);
-      chunkBodyXml += `${pageXml}\n`;
+
+      if (pi === 0) {
+        if (chunkIdx > 0) diagnostics.manualBreakCount++;
+        flowGroups.push({ rawPagesHtml: [ph], hasBreakBefore: false, isBlankGroup: isBlank });
+        return;
+      }
+
+      const prevGroup = flowGroups[flowGroups.length - 1];
+      const prevPh = prevGroup.rawPagesHtml[prevGroup.rawPagesHtml.length - 1] ?? "";
+      const isManualOrExplicitBreak =
+        Boolean(page.manualBreak) ||
+        isBlank ||
+        prevGroup.isBlankGroup ||
+        hasExplicitBreakAtEnd(prevPh) ||
+        hasExplicitBreakAtStart(ph);
+
+      if (isManualOrExplicitBreak) {
+        diagnostics.manualBreakCount++;
+        flowGroups.push({ rawPagesHtml: [ph], hasBreakBefore: true, isBlankGroup: isBlank });
+      } else {
+        diagnostics.automaticBreakCount++;
+        prevGroup.rawPagesHtml.push(ph);
+      }
+    });
+
+    diagnostics.flowGroupCount += flowGroups.length;
+    const isLastChunk = chunkIdx === exportChunks.length - 1;
+    let chunkBodyXml = "";
+    flowGroups.forEach((grp, grpIdx) => {
+      const mergedHtml =
+        grp.rawPagesHtml.length === 1
+          ? grp.rawPagesHtml[0]
+          : mergeContinuousPagesHtml(grp.rawPagesHtml);
+      const parsedXml = parseHtmlToOOXML(
+        mergedHtml,
+        { cw, maxContentHeightPx: ch, partRels: docRels },
+        ctx
+      );
+      const hasBreakAfter = grpIdx < flowGroups.length - 1 || !isLastChunk;
+      const cleanedXml = stripRedundantBoundaryXml(parsedXml, {
+        isBlankPage: grp.isBlankGroup,
+        hasBreakBefore: grp.hasBreakBefore,
+        hasBreakAfter,
+      });
+      const groupXml = grp.hasBreakBefore ? injectPageBreakBefore(cleanedXml) : cleanedXml;
+      chunkBodyXml += `${groupXml}\n`;
     });
 
     const pgBordersXml = useOverride
@@ -3127,9 +3579,9 @@ export async function generateWordDocx(
   const h4T = EDITOR_TYPOGRAPHY.headings.h4;
   const h5T = EDITOR_TYPOGRAPHY.headings.h5;
   const h6T = EDITOR_TYPOGRAPHY.headings.h6;
-  const bodyLineTwips = Math.max(20, pxToTwips(EDITOR_TYPOGRAPHY.bodyFontSizePx * EDITOR_TYPOGRAPHY.bodyLineHeight));
-  const hLineTwips = (tok: { fontSizePx: number; lineHeight: number }) =>
-    Math.max(20, pxToTwips(tok.fontSizePx * tok.lineHeight));
+  const bodyLineAuto = Math.max(240, Math.round(EDITOR_TYPOGRAPHY.bodyLineHeight * 240));
+  const hLineAuto = (tok: { lineHeight: number }) =>
+    Math.max(240, Math.round(tok.lineHeight * 240));
 
   zip.file("word/styles.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
@@ -3144,8 +3596,7 @@ export async function generateWordDocx(
     </w:rPrDefault>
     <w:pPrDefault>
       <w:pPr>
-        <w:widowControl w:val="0"/>
-        <w:spacing w:before="0" w:after="0" w:line="${bodyLineTwips}" w:lineRule="atLeast"/>
+        <w:spacing w:before="0" w:after="0" w:line="${bodyLineAuto}" w:lineRule="auto"/>
       </w:pPr>
     </w:pPrDefault>
   </w:docDefaults>
@@ -3153,8 +3604,7 @@ export async function generateWordDocx(
     <w:name w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:widowControl w:val="0"/>
-      <w:spacing w:before="0" w:after="${pxToTwips(EDITOR_TYPOGRAPHY.paragraph.marginBottomPx)}" w:line="${bodyLineTwips}" w:lineRule="atLeast"/>
+      <w:spacing w:before="0" w:after="${pxToTwips(EDITOR_TYPOGRAPHY.paragraph.marginBottomPx)}" w:line="${bodyLineAuto}" w:lineRule="auto"/>
     </w:pPr>
     <w:rPr>
       <w:rFonts w:ascii="${EDITOR_TYPOGRAPHY.fontFamilyName}" w:hAnsi="${EDITOR_TYPOGRAPHY.fontFamilyName}" w:cs="${EDITOR_TYPOGRAPHY.fontFamilyName}"/>
@@ -3170,7 +3620,7 @@ export async function generateWordDocx(
     <w:pPr>
       <w:keepNext/>
       <w:keepLines/>
-      <w:spacing w:before="${pxToTwips(h1T.marginTopPx)}" w:after="${pxToTwips(h1T.marginBottomPx)}" w:line="${hLineTwips(h1T)}" w:lineRule="atLeast"/>
+      <w:spacing w:before="${pxToTwips(h1T.marginTopPx)}" w:after="${pxToTwips(h1T.marginBottomPx)}" w:line="${hLineAuto(h1T)}" w:lineRule="auto"/>
       <w:outlineLvl w:val="0"/>
     </w:pPr>
     <w:rPr>
@@ -3187,7 +3637,7 @@ export async function generateWordDocx(
     <w:pPr>
       <w:keepNext/>
       <w:keepLines/>
-      <w:spacing w:before="${pxToTwips(h2T.marginTopPx)}" w:after="${pxToTwips(h2T.marginBottomPx)}" w:line="${hLineTwips(h2T)}" w:lineRule="atLeast"/>
+      <w:spacing w:before="${pxToTwips(h2T.marginTopPx)}" w:after="${pxToTwips(h2T.marginBottomPx)}" w:line="${hLineAuto(h2T)}" w:lineRule="auto"/>
       <w:outlineLvl w:val="1"/>
     </w:pPr>
     <w:rPr>
@@ -3204,7 +3654,7 @@ export async function generateWordDocx(
     <w:pPr>
       <w:keepNext/>
       <w:keepLines/>
-      <w:spacing w:before="${pxToTwips(h3T.marginTopPx)}" w:after="${pxToTwips(h3T.marginBottomPx)}" w:line="${hLineTwips(h3T)}" w:lineRule="atLeast"/>
+      <w:spacing w:before="${pxToTwips(h3T.marginTopPx)}" w:after="${pxToTwips(h3T.marginBottomPx)}" w:line="${hLineAuto(h3T)}" w:lineRule="auto"/>
       <w:outlineLvl w:val="2"/>
     </w:pPr>
     <w:rPr>
@@ -3219,9 +3669,7 @@ export async function generateWordDocx(
     <w:basedOn w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:keepNext/>
-      <w:keepLines/>
-      <w:spacing w:before="${pxToTwips(h4T.marginTopPx)}" w:after="${pxToTwips(h4T.marginBottomPx)}" w:line="${hLineTwips(h4T)}" w:lineRule="atLeast"/>
+      <w:spacing w:before="${pxToTwips(h4T.marginTopPx)}" w:after="${pxToTwips(h4T.marginBottomPx)}" w:line="${hLineAuto(h4T)}" w:lineRule="auto"/>
       <w:outlineLvl w:val="3"/>
     </w:pPr>
     <w:rPr>
@@ -3236,9 +3684,7 @@ export async function generateWordDocx(
     <w:basedOn w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:keepNext/>
-      <w:keepLines/>
-      <w:spacing w:before="${pxToTwips(h5T.marginTopPx)}" w:after="${pxToTwips(h5T.marginBottomPx)}" w:line="${hLineTwips(h5T)}" w:lineRule="atLeast"/>
+      <w:spacing w:before="${pxToTwips(h5T.marginTopPx)}" w:after="${pxToTwips(h5T.marginBottomPx)}" w:line="${hLineAuto(h5T)}" w:lineRule="auto"/>
       <w:outlineLvl w:val="4"/>
     </w:pPr>
     <w:rPr>
@@ -3253,9 +3699,7 @@ export async function generateWordDocx(
     <w:basedOn w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:keepNext/>
-      <w:keepLines/>
-      <w:spacing w:before="${pxToTwips(h6T.marginTopPx)}" w:after="${pxToTwips(h6T.marginBottomPx)}" w:line="${hLineTwips(h6T)}" w:lineRule="atLeast"/>
+      <w:spacing w:before="${pxToTwips(h6T.marginTopPx)}" w:after="${pxToTwips(h6T.marginBottomPx)}" w:line="${hLineAuto(h6T)}" w:lineRule="auto"/>
       <w:outlineLvl w:val="5"/>
     </w:pPr>
     <w:rPr>
@@ -3318,7 +3762,7 @@ export async function generateWordDocx(
     <w:name w:val="Table Title"/>
     <w:basedOn w:val="Normal"/>
     <w:pPr>
-      <w:spacing w:before="0" w:after="0" w:line="${bodyLineTwips}" w:lineRule="atLeast"/>
+      <w:spacing w:before="0" w:after="0" w:line="${bodyLineAuto}" w:lineRule="auto"/>
     </w:pPr>
     <w:rPr>
       <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
@@ -3330,7 +3774,7 @@ export async function generateWordDocx(
     <w:basedOn w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:before="0" w:after="0" w:line="${bodyLineTwips}" w:lineRule="atLeast"/>
+      <w:spacing w:before="0" w:after="0" w:line="${bodyLineAuto}" w:lineRule="auto"/>
     </w:pPr>
     <w:rPr>
       <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
@@ -3343,7 +3787,7 @@ export async function generateWordDocx(
     <w:basedOn w:val="Caption"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:before="0" w:after="0" w:line="${bodyLineTwips}" w:lineRule="atLeast"/>
+      <w:spacing w:before="0" w:after="0" w:line="${bodyLineAuto}" w:lineRule="auto"/>
       <w:jc w:val="center"/>
     </w:pPr>
     <w:rPr>
@@ -3356,7 +3800,7 @@ export async function generateWordDocx(
     <w:name w:val="footnote text"/>
     <w:basedOn w:val="Normal"/>
     <w:pPr>
-      <w:spacing w:before="0" w:after="0" w:line="${bodyLineTwips}" w:lineRule="atLeast"/>
+      <w:spacing w:before="0" w:after="0" w:line="${bodyLineAuto}" w:lineRule="auto"/>
     </w:pPr>
     <w:rPr>
       <w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>
@@ -3368,8 +3812,16 @@ export async function generateWordDocx(
     <w:basedOn w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:before="0" w:after="0" w:line="${bodyLineTwips}" w:lineRule="atLeast"/>
+      <w:spacing w:before="0" w:after="0" w:line="${bodyLineAuto}" w:lineRule="auto"/>
       <w:ind w:left="360"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="NoSpacing" w:customStyle="1">
+    <w:name w:val="No Spacing"/>
+    <w:basedOn w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>
     </w:pPr>
   </w:style>
   <w:style w:type="character" w:styleId="Hyperlink">
@@ -3432,6 +3884,42 @@ export async function generateWordDocx(
   });
   contentTypesXml += `\n</Types>`;
   zip.file("[Content_Types].xml", contentTypesXml);
+
+  // Temporary export diagnostics comparing editor layout state vs generated document.xml & styles.xml
+  const docSectPrCount = (documentXml.match(/<w:sectPr\b/g) || []).length;
+  const docPageBreakBeforeCount = (documentXml.match(/<w:pageBreakBefore\s*\/>/g) || []).length;
+  const docExplicitPageBrCount = (documentXml.match(/<w:br\s+w:type="page"\s*\/>/g) || []).length;
+  const docEmptyParagraphCount = findTopLevelBlocks(bodyXml).filter(
+    (b) => b.tag === "p" && isEmptyDummyParagraphBlock(bodyXml.slice(b.start, b.end))
+  ).length;
+  const stylesXmlContent = (await zip.file("word/styles.xml")?.async("string")) || "";
+  const normalStyleSpacingMatch = stylesXmlContent.match(
+    /<w:style\b[^>]*w:styleId="Normal"[\s\S]*?(<w:spacing\b[^>]*\/>)/
+  );
+  console.info("[DOCX Export Diagnostics]", {
+    editorVsDocx: {
+      editorPageCount: diagnostics.editorPageCount,
+      flowGroupCount: diagnostics.flowGroupCount,
+      exportChunkCount: diagnostics.exportChunkCount,
+      manualBreakCount: diagnostics.manualBreakCount,
+      automaticBreakCount: diagnostics.automaticBreakCount,
+      blankPageCount: diagnostics.blankPageCount,
+      docXmlSectPrCount: docSectPrCount,
+      docXmlPageBreakBeforeCount: docPageBreakBeforeCount,
+      docXmlExplicitPageBrCount: docExplicitPageBrCount,
+      docXmlEmptyParagraphCount: docEmptyParagraphCount,
+    },
+    sections: diagnostics.sections,
+    typographyAndStyles: {
+      editorBodyFontFamily: EDITOR_TYPOGRAPHY.fontFamilyName,
+      editorBodyFontSizePx: EDITOR_TYPOGRAPHY.bodyFontSizePx,
+      stylesXmlNormalSpacing: normalStyleSpacingMatch?.[1] || null,
+      stylesXmlBodyHalfPt: EDITOR_TYPOGRAPHY.bodyHalfPt,
+    },
+    lineHeights: diagnostics.lineHeights,
+    paragraphSpacings: diagnostics.paragraphSpacings,
+    tableRows: diagnostics.tableRows,
+  });
 
   return zip.generateAsync({
     type: "blob",

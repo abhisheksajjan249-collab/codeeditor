@@ -10,7 +10,7 @@
 
 import { useState, useCallback } from "react";
 import { useDocumentModel } from "../../../store/documentModel";
-import { generateWordDocx } from "../../../services/docxGeneratorService";
+import { documentService } from "../../../services/documentService";
 import { printService } from "../../../services/printService";
 import { collectLiveDocumentSnapshot, collectAllPagesStructuredText } from "../../../utils/exportSnapshotUtil";
 
@@ -25,19 +25,11 @@ export function useExport() {
     const resolvedName = filename || (model.title || "document").replace(/[^a-zA-Z0-9_\-\s]/g, "").trim() || "document";
     try {
       if (format === "docx") {
-        const activeModel = await collectLiveDocumentSnapshot(model, { forDocx: true });
-        const blob = await generateWordDocx(activeModel, {
+        const blob = await documentService.exportLiveDOCX(model, {
           tableAutoFitMode: "fixed",
           exportMarkupMode: "markup",
         });
-        const url = URL.createObjectURL(blob);
-        const a = window.document.createElement("a");
-        a.href = url;
-        a.download = `${resolvedName}.docx`;
-        window.document.body.appendChild(a);
-        a.click();
-        window.document.body.removeChild(a);
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        documentService.download(blob, `${resolvedName}.docx`);
       } else if (format === "html") {
         const snapshot = await collectLiveDocumentSnapshot(model, { forDocx: false });
         const content = snapshot.pages

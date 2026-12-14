@@ -682,13 +682,12 @@ ${html}
 
     if ("pages" in modelOrMeta && "sections" in modelOrMeta) {
 
-      return generateWordDocx(
+      const opts = typeof htmlOrOptions === "object" ? htmlOrOptions : undefined;
+      if (typeof document !== "undefined") {
+        return this.exportLiveDOCX(modelOrMeta, opts);
+      }
 
-        modelOrMeta,
-
-        typeof htmlOrOptions === "object" ? htmlOrOptions : undefined
-
-      );
+      return generateWordDocx(modelOrMeta, opts);
 
     }
 

@@ -90,6 +90,21 @@ export default function Workspace() {
     request: CrossPageFigureMoveRequest;
     targetPageId: string;
   } | null>(null);
+  const livePageHtmlRef = useRef<Record<string, string>>(model.pageHtml || {});
+  livePageHtmlRef.current = { ...(model.pageHtml || {}), ...livePageHtmlRef.current };
+  // Reconcile keys so deleted pages never linger and external model resets stay fresh
+  useEffect(() => {
+    livePageHtmlRef.current = { ...(model.pageHtml || {}) };
+  }, [model.id, model.pageHtml]);
+
+  const syncAndSetPageHtml = useCallback(
+    (targetPageId: string, nextHtml: string) => {
+      livePageHtmlRef.current[targetPageId] = nextHtml;
+      setPageHtml(targetPageId, nextHtml);
+    },
+    [setPageHtml]
+  );
+
   const [pendingCrossPageMoveId, setPendingCrossPageMoveId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -115,7 +130,7 @@ export default function Workspace() {
       }
 
       if (detail.target.kind === "new-page") {
-        const newPageId = addPage(detail.target.lastPageId, "<p><br></p>");
+        const newPageId = addPage(detail.target.lastPageId, "<p><br></p>", { manualBreak: false });
         pendingCrossPageFigureMoveRef.current = {
           request: detail,
           targetPageId: newPageId,
@@ -437,6 +452,7 @@ export default function Workspace() {
                 editorRef={editorRef}
                 allPages={model.pages}
                 pageHtmlMap={model.pageHtml}
+                livePageHtmlRef={livePageHtmlRef}
                 activeTable={activeTable}
                 onSetActiveTable={setActiveTable}
                 onActivate={() => {
@@ -444,11 +460,11 @@ export default function Workspace() {
                     setActivePage(page.id);
                   }
                 }}
-                onChange={(html) => setPageHtml(page.id, html)}
+                onChange={(html) => syncAndSetPageHtml(page.id, html)}
                 onAddPage={addPage}
                 onUpdatePage={updatePage}
                 onRemovePage={removePage}
-                onSetPageHtml={setPageHtml}
+                onSetPageHtml={syncAndSetPageHtml}
                 onSetActivePage={setActivePage}
                 zoom={zoom}
                 viewMode={viewMode}
@@ -779,6 +795,7 @@ function splitLongParagraphAtOverflow(
       if (!hasContent) return null;
       const newP = p.cloneNode(false) as HTMLElement;
       newP.removeAttribute("id");
+      newP.setAttribute("data-continued-paragraph", "true");
       newP.appendChild(fragment);
       p.parentElement?.insertBefore(newP, p.nextSibling);
       return newP;
@@ -1142,6 +1159,7 @@ interface DocumentPageProps {
   editorRef: React.RefObject<HTMLDivElement | null>;
   allPages: PageModel[];
   pageHtmlMap: Record<string, string>;
+  livePageHtmlRef?: React.MutableRefObject<Record<string, string>>;
   activeTable: HTMLTableElement | null;
   onSetActiveTable: (table: HTMLTableElement | null) => void;
   onActivate: () => void;
@@ -1172,6 +1190,7 @@ function DocumentPage({
   editorRef,
   allPages,
   pageHtmlMap,
+  livePageHtmlRef,
   activeTable,
   onSetActiveTable,
   onActivate,
@@ -1534,7 +1553,6 @@ function DocumentPage({
       cleanupEmptyDeletedHeadingAfterInput(e, el);
       cleanupOrphanedNumberSpans(el);
       updateHeadingNumbers(el);
-      checkAndPaginateOverflow();
     };
 
     const onNativeClick = (e: MouseEvent) => {
@@ -1820,14 +1838,15 @@ function DocumentPage({
           }, 50);
         }
       } else {
-        const existingNextHtml = pageHtmlMap[nextPage.id] || "";
+        const existingNextHtml =
+          (livePageHtmlRef?.current?.[nextPage.id] ?? pageHtmlMap[nextPage.id]) || "";
         const isNextBlank =
           !existingNextHtml ||
           existingNextHtml.trim() === "<p><br/></p>" ||
           existingNextHtml.trim() === "<p><br></p>" ||
           existingNextHtml.trim() === "<p></p>";
 
-        if (isNextBlank) {
+        if (isNextBlank && !nextPage.manualBreak) {
           if (breakIdx !== -1) onUpdatePage(nextPage.id, { manualBreak: true });
           onSetPageHtml(nextPage.id, overflowHtml);
           if (isCaretInOverflow) {
@@ -1836,8 +1855,8 @@ function DocumentPage({
               focusPage(nextPage.id, "start");
             }, 50);
           }
-        } else if (breakIdx !== -1) {
-          const newPageId = onAddPage(pageId, overflowHtml, { manualBreak: true });
+        } else if (breakIdx !== -1 || nextPage.manualBreak) {
+          const newPageId = onAddPage(pageId, overflowHtml, { manualBreak: breakIdx !== -1 });
           if (isCaretInOverflow) {
             setTimeout(() => {
               onSetActivePage(newPageId);
@@ -1876,7 +1895,8 @@ function DocumentPage({
     const nextPage = allPages[currentIdx + 1];
     if (!nextPage || nextPage.manualBreak || nextPage.sectionId !== currentPageObj?.sectionId) return;
 
-    const nextRawHtml = (pageHtmlMap[nextPage.id] || "").trim();
+    const nextRawHtml =
+      ((livePageHtmlRef?.current?.[nextPage.id] ?? pageHtmlMap[nextPage.id]) || "").trim();
     const isNextEmpty =
       !nextRawHtml ||
       nextRawHtml === "<p><br></p>" ||
@@ -2284,7 +2304,7 @@ function DocumentPage({
     // Merge first child into previous page's content
     e.preventDefault();
     const prevPageId = allPages[pageIndex - 1].id;
-    const prevHtml = pageHtmlMap[prevPageId] || "";
+    const prevHtml = (livePageHtmlRef?.current?.[prevPageId] ?? pageHtmlMap[prevPageId]) || "";
     const children = Array.from(container.children) as HTMLElement[];
     const firstChild = children[0];
 
@@ -2326,7 +2346,7 @@ function DocumentPage({
     const nextPage = allPages[pageIndex + 1];
     if (!nextPage) return;
 
-    const nextHtml = pageHtmlMap[nextPage.id] || "";
+    const nextHtml = (livePageHtmlRef?.current?.[nextPage.id] ?? pageHtmlMap[nextPage.id]) || "";
     const tempDiv = document.createElement("div");
     tempDiv.innerHTML = nextHtml;
 
@@ -3169,8 +3189,8 @@ function DocumentPage({
           [&_p]:mt-0
           [&_p]:mb-2
           [&_p]:leading-[1.35]
-          [&_span]:leading-[1.35]
-          [&_div]:leading-[1.35]
+          [&_span]:leading-[inherit]
+          [&_div]:leading-[inherit]
           [&_>_*:first-child]:mt-0
           [&_p:first-child]:mt-0
           [&_p]:break-inside-avoid-column

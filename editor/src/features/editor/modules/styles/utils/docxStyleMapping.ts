@@ -15,6 +15,8 @@ export interface DocxResolvedStyleIdentity {
   docxStyleName?: string;
   /** Heading level 1-9 when the style represents a heading. */
   headingLevel: number | null;
+  /** True when the DOCX style did not match a built-in editor token and retains custom identity. */
+  isCustomStyle?: boolean;
 }
 
 const CANONICAL_TOKENS_BY_LOWER = new Map<string, StyleToken>(
@@ -93,6 +95,8 @@ const EXACT_ALIAS_TO_EDITOR_STYLE: Record<string, string> = {
   heading: "Heading",
   tabletitle: "Table Title",
   "table title": "Table Title",
+  listparagraph: "List Paragraph",
+  "list paragraph": "List Paragraph",
 };
 
 function normalizeKey(value: string | undefined | null): string {
@@ -103,13 +107,20 @@ function normalizeKey(value: string | undefined | null): string {
     .replace(/\s+/g, " ");
 }
 
-function matchSingleIdentifier(raw: string | undefined | null): string | null {
+function matchSingleIdentifier(
+  raw: string | undefined | null,
+  styleType?: "paragraph" | "character" | "table" | "numbering"
+): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
 
   const lower = normalizeKey(trimmed);
   const compact = lower.replace(/\s+/g, "");
+
+  if (styleType === "paragraph" && /\bchar$/i.test(lower)) {
+    return null;
+  }
 
   if (EXACT_ALIAS_TO_EDITOR_STYLE[lower]) {
     return EXACT_ALIAS_TO_EDITOR_STYLE[lower];
@@ -118,8 +129,11 @@ function matchSingleIdentifier(raw: string | undefined | null): string | null {
     return EXACT_ALIAS_TO_EDITOR_STYLE[compact];
   }
 
-  // Heading N patterns like "Heading 1", "heading1", "Heading1Char"
-  const hMatch = /^(?:heading|h)\s*([1-9])(?:\s*char)?$/i.exec(lower);
+  // Heading N patterns like "Heading 1", "heading1" (avoid promoting character styles when paragraph)
+  const hMatch =
+    styleType === "paragraph"
+      ? /^(?:heading|h)\s*([1-9])$/i.exec(lower)
+      : /^(?:heading|h)\s*([1-9])(?:\s*char)?$/i.exec(lower);
   if (hMatch) {
     return `Heading ${hMatch[1]}`;
   }
@@ -156,8 +170,9 @@ export function resolveCanonicalStyleFromDocx(options: {
   chain: DocxStyleDescriptor[];
   outlineLevel?: number | null;
   isFootnoteContext?: boolean;
+  styleType?: "paragraph" | "character" | "table" | "numbering";
 }): DocxResolvedStyleIdentity {
-  const { styleId, chain, outlineLevel, isFootnoteContext } = options;
+  const { styleId, chain, outlineLevel, isFootnoteContext, styleType } = options;
   const direct = chain[0];
   const docxStyleId = direct?.id || (styleId ? styleId : undefined);
   const docxStyleName = direct?.name;
@@ -167,7 +182,9 @@ export function resolveCanonicalStyleFromDocx(options: {
   // so custom heading styles based on Normal with outlineLvl 0-8 still resolve as headings.
   let deferredGenericBase: string | null = null;
   for (const entry of chain) {
-    const candidate = matchSingleIdentifier(entry.id) || matchSingleIdentifier(entry.name);
+    const candidate =
+      matchSingleIdentifier(entry.id, styleType) ||
+      matchSingleIdentifier(entry.name, styleType);
     if (candidate) {
       if (candidate === "Document Text" && entry !== direct && !isFootnoteContext) {
         if (!deferredGenericBase) deferredGenericBase = candidate;
@@ -183,7 +200,7 @@ export function resolveCanonicalStyleFromDocx(options: {
   }
 
   // Fallback check on raw styleId even if missing from styles.xml
-  const rawMatch = matchSingleIdentifier(styleId);
+  const rawMatch = matchSingleIdentifier(styleId, styleType);
   if (rawMatch) {
     return {
       editorStyleName: rawMatch,
@@ -220,16 +237,18 @@ export function resolveCanonicalStyleFromDocx(options: {
       docxStyleId,
       docxStyleName,
       headingLevel: null,
+      isCustomStyle: Boolean(docxStyleId),
     };
   }
 
-  // 4. Custom named style or unstyled paragraph defaults to Document Text
+  // 4. Custom named style or unstyled paragraph defaults to Document Text while preserving custom identity
   const customOrDefault = "Document Text";
   return {
     editorStyleName: customOrDefault,
     docxStyleId,
     docxStyleName,
     headingLevel: null,
+    isCustomStyle: Boolean(docxStyleId || docxStyleName),
   };
 }
 
@@ -242,6 +261,7 @@ export function mapEditorStyleToDocxStyleId(styleName: string | null | undefined
   const hMatch = /^heading\s*([1-9])$/i.exec(lower);
   if (hMatch) return `Heading${hMatch[1]}`;
   if (lower === "document text" || lower === "document" || lower === "normal") return "Normal";
+  if (lower === "no spacing" || lower === "nospacing") return "NoSpacing";
   if (lower === "caption") return "Caption";
   if (lower === "figure caption") return "FigureCaption";
   if (lower === "footnote") return "FootnoteText";

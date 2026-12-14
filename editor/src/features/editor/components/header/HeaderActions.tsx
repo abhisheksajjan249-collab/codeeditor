@@ -118,6 +118,7 @@ export default function HeaderActions() {
     fileName: string;
     pageLayout?: ImportedPageLayout;
     pageLayouts?: ImportedPageLayout[];
+    pageBreaks?: boolean[];
   } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -132,6 +133,7 @@ export default function HeaderActions() {
   existingDocCountRef.current = uniqueDocIds.size;
 
   const handleUploadClick = () => {
+    if (uploading) return;
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
       fileInputRef.current.click();
@@ -143,8 +145,9 @@ export default function HeaderActions() {
     pagesToImport: string[],
     pageLayout?: ImportedPageLayout,
     pageLayouts?: ImportedPageLayout[],
+    pageBreaks?: boolean[],
   ) => {
-    insertUploadedDocument(title, pagesToImport, pageLayout, pageLayouts);
+    insertUploadedDocument(title, pagesToImport, pageLayout, pageLayouts, pageBreaks);
     setIsEditable(true);
     setPendingPermissionFile(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -152,6 +155,10 @@ export default function HeaderActions() {
   const handleFileChange = async (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
+    if (uploading) {
+      e.target.value = "";
+      return;
+    }
     const file = e.target.files?.[0];
 
     // Reset the file input so the same file can be uploaded again
@@ -196,6 +203,7 @@ export default function HeaderActions() {
         pages,
         pageLayout,
         pageLayouts,
+        pageBreaks,
       } = await parseUploadedFile(file);
 
       if (sequence !== uploadSequenceRef.current) return;
@@ -216,6 +224,7 @@ export default function HeaderActions() {
           fileName: file.name,
           pageLayout,
           pageLayouts,
+          pageBreaks,
         });
         setShowLimitAlert(true);
         return;
@@ -225,7 +234,8 @@ export default function HeaderActions() {
         docTitle,
         pagesToImport,
         pageLayout,
-        pageLayouts
+        pageLayouts,
+        pageBreaks
       );
     } catch (err) {
       console.error("Error processing uploaded document:", err);
@@ -247,11 +257,11 @@ export default function HeaderActions() {
   const handleConfirmUpload = () => {
     if (confirmingUploadRef.current || !pendingUpload) return;
     confirmingUploadRef.current = true;
-    const { title, pagesToImport, pageLayout, pageLayouts } = pendingUpload;
+    const { title, pagesToImport, pageLayout, pageLayouts, pageBreaks } = pendingUpload;
     setShowLimitAlert(false);
     setPendingUpload(null);
     try {
-      executeUpload(title, pagesToImport, pageLayout, pageLayouts);
+      executeUpload(title, pagesToImport, pageLayout, pageLayouts, pageBreaks);
     } catch (err) {
       confirmingUploadRef.current = false;
       console.error("Error saving imported document:", err);
@@ -376,6 +386,7 @@ export default function HeaderActions() {
       <Button
         variant="ghost"
         size="sm"
+        disabled={uploading}
         className="
           h-7.5
           gap-1.5
@@ -551,6 +562,7 @@ export default function HeaderActions() {
       <Button
         variant="ghost"
         size="sm"
+        disabled={uploading}
         className="
           h-7.5
           gap-1.5
@@ -587,6 +599,7 @@ export default function HeaderActions() {
       <Button
         variant="ghost"
         size="sm"
+        disabled={uploading}
         className="
           h-7.5
           gap-1.5
@@ -632,6 +645,7 @@ export default function HeaderActions() {
       <Button
         variant="ghost"
         size="sm"
+        disabled={uploading}
         className="
           h-7.5
           gap-1.5

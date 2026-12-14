@@ -3022,12 +3022,13 @@ export function EditorProvider({
 
           if (isNextBlank) {
             docModel.setPageHtml(nextPage.id, trailingHtml);
+            docModel.updatePage(nextPage.id, { manualBreak: true });
             targetPageId = nextPage.id;
           } else {
-            targetPageId = docModel.addPage(currentPageId, trailingHtml);
+            targetPageId = docModel.addPage(currentPageId, trailingHtml, { manualBreak: true });
           }
         } else {
-          targetPageId = docModel.addPage(currentPageId, trailingHtml);
+          targetPageId = docModel.addPage(currentPageId, trailingHtml, { manualBreak: true });
         }
 
         docModel.setActivePage(targetPageId);
@@ -3332,7 +3333,7 @@ export function EditorProvider({
 
         let finalTargetId = data.targetPageId;
         if (data.isNewPage) {
-          finalTargetId = docModel.addPage(data.sourcePageId, data.targetHtmlAfter);
+          finalTargetId = docModel.addPage(data.sourcePageId, data.targetHtmlAfter, { manualBreak: true });
           data.targetPageId = finalTargetId;
           targetAction.pageId = finalTargetId;
         } else {

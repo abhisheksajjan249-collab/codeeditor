@@ -178,7 +178,7 @@ export default function InsertTab() {
     if (isHeaderFooterActive) {
       exitHeaderFooterMode();
     }
-    addPage(activePage ?? undefined, undefined, { focus: true });
+    addPage(activePage ?? undefined, undefined, { focus: true, manualBreak: true });
   };
 
   const handleDeletePage = () => {

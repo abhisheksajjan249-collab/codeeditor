@@ -579,26 +579,35 @@ function measureVisibleShadowPad(liveRoot: HTMLElement): number {
 function measureVisibleContentBox(liveMount: HTMLElement): { width: number; height: number; pad: number } {
   const scale = getZoomScale(liveMount);
   const rootRect = liveMount.getBoundingClientRect();
+  const rootCs = window.getComputedStyle(liveMount);
+  const isClippedMount =
+    rootCs.overflow === "hidden" ||
+    rootCs.overflow === "clip" ||
+    rootCs.overflowY === "hidden" ||
+    rootCs.overflowX === "hidden";
+
   let minL = rootRect.left;
   let minT = rootRect.top;
   let maxR = rootRect.right;
   let maxB = rootRect.bottom;
 
-  liveMount.querySelectorAll<HTMLElement>("*").forEach((el) => {
-    if (
-      el.closest('[data-editor-ui="true"], button, .resize-handle, .rotate-handle, .chart-spreadsheet-editor, [role="toolbar"]')
-    ) {
-      return;
-    }
-    const cs = window.getComputedStyle(el);
-    if (cs.display === "none" || cs.visibility === "hidden") return;
-    const r = el.getBoundingClientRect();
-    if (r.width <= 0 || r.height <= 0) return;
-    if (r.left < minL) minL = r.left;
-    if (r.top < minT) minT = r.top;
-    if (r.right > maxR) maxR = r.right;
-    if (r.bottom > maxB) maxB = r.bottom;
-  });
+  if (!isClippedMount) {
+    liveMount.querySelectorAll<HTMLElement>("*").forEach((el) => {
+      if (
+        el.closest('[data-editor-ui="true"], button, .resize-handle, .rotate-handle, .chart-spreadsheet-editor, [role="toolbar"]')
+      ) {
+        return;
+      }
+      const cs = window.getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden") return;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      if (r.left < minL) minL = r.left;
+      if (r.top < minT) minT = r.top;
+      if (r.right > maxR) maxR = r.right;
+      if (r.bottom > maxB) maxB = r.bottom;
+    });
+  }
 
   const width = Math.max(16, Math.ceil((maxR - minL) / scale) || liveMount.offsetWidth || 320);
   const height = Math.max(16, Math.ceil((maxB - minT) / scale) || liveMount.offsetHeight || 200);
@@ -796,6 +805,14 @@ function stampComputedMetadataForDocx(liveRoot: HTMLElement, cloneRoot: HTMLElem
     const liveEl = liveAll[i];
     const cloneEl = cloneAll[i];
     if (liveEl.tagName !== cloneEl.tagName) continue;
+    if (
+      liveEl.matches(
+        '.page-break, [data-page-break], .column-break, [data-column-break], [data-editor-ui="true"], .page-placeholder, [data-placeholder="true"], [data-table-control]'
+      ) ||
+      liveEl.closest('[data-editor-ui="true"]')
+    ) {
+      continue;
+    }
 
     const tag = liveEl.tagName.toLowerCase();
     const cs = window.getComputedStyle(liveEl);
@@ -814,6 +831,11 @@ function stampComputedMetadataForDocx(liveRoot: HTMLElement, cloneRoot: HTMLElem
           "data-docx-has-borders",
           firstCellCs.borderTopStyle !== "none" && parseFloat(firstCellCs.borderTopWidth) > 0 ? "1" : "0"
         );
+      }
+    } else if (tag === "tr") {
+      const rect = liveEl.getBoundingClientRect();
+      if (rect.height > 0) {
+        cloneEl.setAttribute("data-docx-height", String(Math.round(rect.height / zoomScale)));
       }
     } else if (tag === "col") {
       const rect = liveEl.getBoundingClientRect();
@@ -875,25 +897,53 @@ function stampComputedMetadataForDocx(liveRoot: HTMLElement, cloneRoot: HTMLElem
           ".editor-smartart-figure, .editor-chart-figure, .editor-shape-figure, .editor-icon-figure, .editor-picture-figure, [data-editor-ui='true']"
         ))
     ) {
-      if (cs.fontSize) cloneEl.setAttribute("data-docx-font-size", cs.fontSize);
-      if (cs.fontFamily) cloneEl.setAttribute("data-docx-font-family", cs.fontFamily);
-      if (cs.fontWeight) cloneEl.setAttribute("data-docx-weight", cs.fontWeight);
-      if (cs.color && !isDarkInheritedDefaultWhite(liveEl, cs.color)) {
-        cloneEl.setAttribute("data-docx-color", cs.color);
+      const isMultiBlockDivWrapper =
+        tag === "div" &&
+        Array.from(liveEl.children).some((c) =>
+          ["p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "table", "figure", "blockquote"].includes(
+            c.tagName.toLowerCase()
+          )
+        );
+      const isInsideHf = Boolean(liveEl.closest("[data-hf-type]"));
+
+      if (!isMultiBlockDivWrapper) {
+        if (cs.fontSize) cloneEl.setAttribute("data-docx-font-size", cs.fontSize);
+        if (cs.fontFamily) cloneEl.setAttribute("data-docx-font-family", cs.fontFamily);
+        if (cs.fontWeight) cloneEl.setAttribute("data-docx-weight", cs.fontWeight);
+        if (cs.color && !isDarkInheritedDefaultWhite(liveEl, cs.color)) {
+          cloneEl.setAttribute("data-docx-color", cs.color);
+        }
+        if (cs.backgroundColor && cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent") {
+          cloneEl.setAttribute("data-docx-bg", cs.backgroundColor);
+        }
+        if (cs.textAlign) cloneEl.setAttribute("data-docx-align", cs.textAlign);
+
+        // Preserve proportional unitless line-height (e.g. 1.15, 1.35, 1.5, 2) separately from physical lengths (px/pt)
+        const inlineLh = (liveEl.style.lineHeight || "").trim();
+        if (inlineLh && inlineLh.toLowerCase() !== "normal") {
+          cloneEl.setAttribute("data-docx-line-height", inlineLh);
+        } else if (cs.lineHeight && cs.lineHeight !== "normal") {
+          const fsPx = parseFloat(cs.fontSize);
+          const lhPx = parseFloat(cs.lineHeight);
+          if (Number.isFinite(fsPx) && fsPx > 0 && Number.isFinite(lhPx) && lhPx > 0) {
+            const ratio = Math.round((lhPx / fsPx) * 100) / 100;
+            cloneEl.setAttribute("data-docx-line-height", String(ratio));
+          }
+        }
       }
-      if (cs.backgroundColor && cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent") {
-        cloneEl.setAttribute("data-docx-bg", cs.backgroundColor);
+
+      if (!isInsideHf) {
+        if (cs.marginTop) cloneEl.setAttribute("data-docx-margin-top", cs.marginTop);
+        if (cs.marginBottom) cloneEl.setAttribute("data-docx-margin-bottom", cs.marginBottom);
+      } else {
+        if (liveEl.style.marginTop) cloneEl.setAttribute("data-docx-margin-top", liveEl.style.marginTop);
+        if (liveEl.style.marginBottom) cloneEl.setAttribute("data-docx-margin-bottom", liveEl.style.marginBottom);
       }
-      if (cs.textAlign) cloneEl.setAttribute("data-docx-align", cs.textAlign);
-      if (cs.lineHeight && cs.lineHeight !== "normal") {
-        cloneEl.setAttribute("data-docx-line-height", cs.lineHeight);
-      }
-      if (cs.marginTop) cloneEl.setAttribute("data-docx-margin-top", cs.marginTop);
-      if (cs.marginBottom) cloneEl.setAttribute("data-docx-margin-bottom", cs.marginBottom);
+
       if (cs.marginLeft && cs.marginLeft !== "0px") {
         cloneEl.setAttribute("data-docx-margin-left", cs.marginLeft);
-      } else if (cs.paddingLeft && cs.paddingLeft !== "0px") {
-        cloneEl.setAttribute("data-docx-margin-left", cs.paddingLeft);
+      } else if (liveEl.style.paddingLeft && liveEl.style.paddingLeft !== "0px") {
+        cloneEl.setAttribute("data-docx-margin-left", liveEl.style.paddingLeft);
       }
       if (cs.marginRight && cs.marginRight !== "0px") {
         cloneEl.setAttribute("data-docx-margin-right", cs.marginRight);
@@ -1153,7 +1203,52 @@ async function prepareCloneForDocxExport(liveEl: HTMLElement): Promise<string> {
   // 1) Stamp computed styles BEFORE mutating clone DOM structure
   stampComputedMetadataForDocx(liveEl, clone);
 
-  // 2) Pair ALL live figure mounts BEFORE mutating clone so each specialized figure exports as ONE unified high-res PNG
+  // 2) Collect ALL live-to-clone figure AND standalone element pairs BEFORE mutating clone DOM structure
+  const standaloneSvgs: Array<{ liveSvg: SVGSVGElement; cloneSvg: SVGSVGElement }> = [];
+  {
+    const liveSvgs = Array.from(liveEl.querySelectorAll<SVGSVGElement>("svg"));
+    const cloneSvgs = Array.from(clone.querySelectorAll<SVGSVGElement>("svg"));
+    for (let i = 0; i < Math.min(liveSvgs.length, cloneSvgs.length); i++) {
+      const ls = liveSvgs[i];
+      const cs = cloneSvgs[i];
+      if (ls.closest('[data-editor-ui="true"], button, .resize-handle, .rotate-handle') || ls.closest(FIGURE_ALL_SELECTOR)) {
+        continue;
+      }
+      standaloneSvgs.push({ liveSvg: ls, cloneSvg: cs });
+    }
+  }
+  const standaloneImgs: Array<{ liveImg: HTMLImageElement; cloneImg: HTMLImageElement }> = [];
+  {
+    const liveImgs = Array.from(liveEl.querySelectorAll<HTMLImageElement>("img"));
+    const cloneImgs = Array.from(clone.querySelectorAll<HTMLImageElement>("img"));
+    for (let i = 0; i < Math.min(liveImgs.length, cloneImgs.length); i++) {
+      const li = liveImgs[i];
+      const ci = cloneImgs[i];
+      if (li.closest('[data-editor-ui="true"], button') || li.closest(FIGURE_ALL_SELECTOR)) {
+        continue;
+      }
+      standaloneImgs.push({ liveImg: li, cloneImg: ci });
+    }
+  }
+  const standaloneInputPairs: Array<{ liveInput: HTMLInputElement | HTMLTextAreaElement; cloneInput: HTMLInputElement | HTMLTextAreaElement }> = [];
+  {
+    const liveInputs = Array.from(liveEl.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"));
+    const cloneInputs = Array.from(clone.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"));
+    for (let i = 0; i < Math.min(liveInputs.length, cloneInputs.length); i++) {
+      if (liveInputs[i].closest(FIGURE_ALL_SELECTOR)) continue;
+      standaloneInputPairs.push({ liveInput: liveInputs[i], cloneInput: cloneInputs[i] });
+    }
+  }
+  const standaloneCanvasPairs: Array<{ srcCanvas: HTMLCanvasElement; dstCanvas: HTMLCanvasElement }> = [];
+  {
+    const liveCanvases = Array.from(liveEl.querySelectorAll<HTMLCanvasElement>("canvas"));
+    const cloneCanvases = Array.from(clone.querySelectorAll<HTMLCanvasElement>("canvas"));
+    for (let i = 0; i < Math.min(liveCanvases.length, cloneCanvases.length); i++) {
+      if (liveCanvases[i].closest(FIGURE_ALL_SELECTOR)) continue;
+      standaloneCanvasPairs.push({ srcCanvas: liveCanvases[i], dstCanvas: cloneCanvases[i] });
+    }
+  }
+
   const liveFigures = Array.from(liveEl.querySelectorAll<HTMLElement>(FIGURE_ALL_SELECTOR));
   const cloneFigures = Array.from(clone.querySelectorAll<HTMLElement>(FIGURE_ALL_SELECTOR));
   const figureTasks: Array<{ liveFig: HTMLElement; cloneFig: HTMLElement; mountSelector: string }> = [];
@@ -1190,17 +1285,18 @@ async function prepareCloneForDocxExport(liveEl: HTMLElement): Promise<string> {
       }
 
       if (png) {
+        const physicalBox = measureVisibleContentBox(liveMount);
         const img = document.createElement("img");
         img.src = png.dataUrl;
         img.alt = liveFig.getAttribute("aria-label") || liveFig.getAttribute("data-shape-type") || "Figure";
-        img.width = png.width;
-        img.height = png.height;
-        img.style.width = `${png.width}px`;
-        img.style.height = `${png.height}px`;
+        img.width = physicalBox.width;
+        img.height = physicalBox.height;
+        img.style.width = `${physicalBox.width}px`;
+        img.style.height = `${physicalBox.height}px`;
         img.style.display = "block";
         img.style.maxWidth = "100%";
-        img.setAttribute("data-docx-width", String(png.width));
-        img.setAttribute("data-docx-height", String(png.height));
+        img.setAttribute("data-docx-width", String(physicalBox.width));
+        img.setAttribute("data-docx-height", String(physicalBox.height));
 
         cloneMount.innerHTML = "";
         cloneMount.appendChild(img);
@@ -1216,24 +1312,64 @@ async function prepareCloneForDocxExport(liveEl: HTMLElement): Promise<string> {
     })
   );
 
-  // 3) Handle any standalone inputs, canvases, SVGs, or images OUTSIDE specialized figure wrappers
-  const standalonePairs = {
-    liveSvgs: Array.from(liveEl.querySelectorAll<SVGSVGElement>("svg")),
-    cloneSvgs: Array.from(clone.querySelectorAll<SVGSVGElement>("svg")),
-    liveImgs: Array.from(liveEl.querySelectorAll<HTMLImageElement>("img")),
-    cloneImgs: Array.from(clone.querySelectorAll<HTMLImageElement>("img")),
-  };
-
-  convertInputsToStaticSpans(liveEl, clone);
-  replaceCanvasesWithImages(liveEl, clone);
+  // 3) Convert pre-paired standalone inputs & canvases cleanly
+  for (const { liveInput, cloneInput } of standaloneInputPairs) {
+    if (!clone.contains(cloneInput)) continue;
+    if (liveInput.closest('[data-editor-ui="true"], .chart-spreadsheet-editor')) {
+      cloneInput.remove();
+      continue;
+    }
+    const val = (liveInput.value || liveInput.getAttribute("value") || "").trim();
+    if (!val) {
+      cloneInput.remove();
+      continue;
+    }
+    const span = document.createElement("span");
+    if (liveInput.className) span.className = liveInput.className;
+    span.textContent = val;
+    if (typeof window !== "undefined") {
+      const cs = window.getComputedStyle(liveInput);
+      span.style.fontFamily = cs.fontFamily;
+      span.style.fontSize = cs.fontSize;
+      span.style.fontWeight = cs.fontWeight;
+      span.style.color = isDarkInheritedDefaultWhite(liveInput, cs.color) ? "#111827" : cs.color;
+      span.style.textAlign = cs.textAlign;
+      span.style.lineHeight = cs.lineHeight;
+    }
+    span.style.display = "block";
+    span.style.width = "100%";
+    span.style.textAlign = span.style.textAlign || "center";
+    cloneInput.parentNode?.replaceChild(span, cloneInput);
+  }
+  for (const { srcCanvas, dstCanvas } of standaloneCanvasPairs) {
+    if (!clone.contains(dstCanvas)) continue;
+    try {
+      const dataUrl = srcCanvas.toDataURL("image/png");
+      if (!dataUrl || dataUrl === "data:,") continue;
+      const rect = srcCanvas.getBoundingClientRect();
+      const scale = getZoomScale(srcCanvas);
+      const w = Math.max(16, Math.round((rect.width ? rect.width / scale : 0) || srcCanvas.width || 320));
+      const h = Math.max(16, Math.round((rect.height ? rect.height / scale : 0) || srcCanvas.height || 200));
+      const img = document.createElement("img");
+      img.src = dataUrl;
+      img.alt = "Chart";
+      img.style.width = `${w}px`;
+      img.style.height = `${h}px`;
+      img.style.display = "block";
+      img.style.maxWidth = "100%";
+      img.setAttribute("data-docx-width", String(w));
+      img.setAttribute("data-docx-height", String(h));
+      dstCanvas.parentNode?.replaceChild(img, dstCanvas);
+    } catch {
+      // Canvas tainted or unavailable
+    }
+  }
   stripEditorChromeFromClone(clone);
 
   await Promise.all(
-    standalonePairs.cloneSvgs.map(async (cloneSvg, idx) => {
+    standaloneSvgs.map(async ({ liveSvg, cloneSvg }) => {
       if (!clone.contains(cloneSvg)) return;
       if (cloneSvg.closest("[data-docx-rasterized='true']")) return;
-      const liveSvg = standalonePairs.liveSvgs[idx];
-      if (!liveSvg || liveSvg.closest('[data-editor-ui="true"], button, .resize-handle, .rotate-handle')) return;
       const rect = liveSvg.getBoundingClientRect();
       const png = await rasterizeSvgElementToPng(liveSvg, rect.width || 240, rect.height || 160);
       if (!png) return;
@@ -1252,11 +1388,9 @@ async function prepareCloneForDocxExport(liveEl: HTMLElement): Promise<string> {
   );
 
   await Promise.all(
-    standalonePairs.cloneImgs.map(async (cloneImg, idx) => {
+    standaloneImgs.map(async ({ liveImg, cloneImg }) => {
       if (!clone.contains(cloneImg)) return;
       if (cloneImg.closest("[data-docx-rasterized='true']")) return;
-      const liveImg = standalonePairs.liveImgs[idx];
-      if (!liveImg || liveImg.closest('[data-editor-ui="true"], button')) return;
       const resolved = await resolveImageToPngDataUrl(liveImg, cloneImg);
       if (resolved) {
         cloneImg.setAttribute("src", resolved.dataUrl);

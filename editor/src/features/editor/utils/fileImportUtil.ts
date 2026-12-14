@@ -15,6 +15,7 @@
 
 import JSZip from "jszip";
 import { resolveCanonicalStyleFromDocx } from "../modules/styles/utils/docxStyleMapping";
+import { EDITOR_TYPOGRAPHY } from "./documentLayoutConfig";
 
 export interface ImportedPageLayout {
   sectionKey?: string;
@@ -41,6 +42,7 @@ export interface ParsedDocument {
   pages: string[];
   pageLayout?: ImportedPageLayout;
   pageLayouts?: ImportedPageLayout[];
+  pageBreaks?: boolean[];
 }
 
 /**
@@ -131,7 +133,7 @@ export async function parseUploadedFile(file: File): Promise<ParsedDocument> {
     if (extension === "docx" || extension === "doc" || isZip || isOle2) {
       if (isZip || extension === "docx") {
         try {
-          const { html, pages, pageLayout, pageLayouts } = await parseDocxBuffer(arrayBuffer);
+          const { html, pages, pageLayout, pageLayouts, pageBreaks } = await parseDocxBuffer(arrayBuffer);
           const safeHtml = html.trim() ? html.trim() : "<p><br/></p>";
           const safePages = pages && pages.length > 0 ? pages : [safeHtml];
           if (safeHtml !== "<p><br/></p>") {
@@ -141,6 +143,7 @@ export async function parseUploadedFile(file: File): Promise<ParsedDocument> {
               pages: safePages,
               pageLayout,
               pageLayouts,
+              pageBreaks,
             };
           }
         } catch (docxErr) {
@@ -267,75 +270,130 @@ export async function parseUploadedFile(file: File): Promise<ParsedDocument> {
 }
 
 /**
- * Splits HTML content into individual pages based on explicit page-break markers,
- * and auto-paginates continuous content to fit document page dimensions without cutoffs.
+ * Splits HTML content into individual pages (with manual/automatic break metadata) based on
+ * explicit page-break markers and accurate height measurement matching the live editor.
  */
-export function splitHtmlIntoPages(
+export function splitHtmlIntoPagesWithMeta(
   html: string,
   layout?: ImportedPageLayout,
-  targetPageCount?: number,
-): string[] {
-  if (!html || !html.trim()) return ["<p><br/></p>"];
+  firstPageManualBreak = false,
+): { pages: string[]; pageBreaks: boolean[] } {
+  if (!html || !html.trim()) {
+    return { pages: ["<p><br/></p>"], pageBreaks: [firstPageManualBreak] };
+  }
   const doc = new DOMParser().parseFromString(html, "text/html");
 
   const isBreak = (element: Element) =>
     element.matches(
-      '[data-page-break], .page-break, hr[class*="page-break"], [style*="page-break-before: always"], [style*="break-before: page"], [data-last-rendered-page-break]'
+      '[data-page-break="true"], [data-page-break], .page-break, hr[class*="page-break"], [style*="page-break-before: always"], [style*="break-before: page"]'
     );
+
+  const getDirectTableRows = (table: Element): Element[] => {
+    const out: Element[] = [];
+    Array.from(table.children).forEach((child) => {
+      const tag = child.localName || child.nodeName.replace(/^.*:/, "").toLowerCase();
+      if (tag === "tr") {
+        out.push(child);
+      } else if (tag === "thead" || tag === "tbody" || tag === "tfoot") {
+        Array.from(child.children).forEach((r) => {
+          if ((r.localName || r.nodeName.replace(/^.*:/, "").toLowerCase()) === "tr") {
+            out.push(r);
+          }
+        });
+      }
+    });
+    return out;
+  };
 
   const splitTableAtRowBreaks = (table: Element): Element[] => {
-    const rows = Array.from(table.querySelectorAll("tr"));
+    const rows = getDirectTableRows(table);
     if (rows.length === 0) return [table];
 
-    const hasAnyBreak = rows.some(
-      (r) =>
-        r.matches("[data-page-break], .page-break") ||
-        Boolean(r.querySelector("[data-page-break], .page-break"))
-    );
+    const hasOwnBreakMarker = (row: Element): boolean => {
+      if (row.matches('[data-page-break="true"], [data-page-break], .page-break')) return true;
+      return Array.from(row.querySelectorAll('[data-page-break="true"], [data-page-break], .page-break')).some(
+        (m) => m.closest("table") === table
+      );
+    };
+
+    const hasAnyBreak = rows.some(hasOwnBreakMarker);
     if (!hasAnyBreak) return [table];
 
     const segments: Element[] = [];
     let currentTable = table.cloneNode(false) as Element;
+    const colgroup = Array.from(table.children).find((c) => c.localName === "colgroup");
+    const thead = Array.from(table.children).find((c) => c.localName === "thead");
+    if (colgroup) currentTable.appendChild(colgroup.cloneNode(true));
+    if (thead) currentTable.appendChild(thead.cloneNode(true));
     let currentTbody = document.createElement("tbody");
     currentTable.appendChild(currentTbody);
     segments.push(currentTable);
 
-    const colgroup = table.querySelector("colgroup");
-    if (colgroup) currentTable.insertBefore(colgroup.cloneNode(true), currentTbody);
-
     for (let rIdx = 0; rIdx < rows.length; rIdx += 1) {
       const row = rows[rIdx];
-      const hasBreak =
-        row.matches("[data-page-break], .page-break") ||
-        Boolean(row.querySelector("[data-page-break], .page-break"));
+      if (thead && row.parentElement === thead) continue;
+      const hasBreak = hasOwnBreakMarker(row);
 
       const cleanRow = row.cloneNode(true) as Element;
-      cleanRow.querySelectorAll("[data-page-break], .page-break").forEach((m) => m.remove());
+      cleanRow.querySelectorAll('[data-page-break="true"], [data-page-break], .page-break').forEach((m) => {
+        if (m.closest("table") === table || !m.closest("table")) m.remove();
+      });
 
-      if (hasBreak && rIdx > 0) {
+      if (hasBreak && currentTbody.children.length > 0) {
         currentTable = table.cloneNode(false) as Element;
-        currentTbody = document.createElement("tbody");
+        currentTable.setAttribute("data-continued-table", "true");
         if (colgroup) currentTable.appendChild(colgroup.cloneNode(true));
+        if (thead) currentTable.appendChild(thead.cloneNode(true));
+        currentTbody = document.createElement("tbody");
         currentTable.appendChild(currentTbody);
         segments.push(currentTable);
       }
       currentTbody.appendChild(cleanRow);
     }
-    return segments;
+    return segments.filter((seg) => getDirectTableRows(seg).length > 0);
   };
 
   const splitElement = (element: Element): Element[] => {
     if (element.localName === "table") return splitTableAtRowBreaks(element);
     const segments: Element[] = [element.cloneNode(false) as Element];
+    let olOffset = 0;
     for (const child of Array.from(element.childNodes)) {
       if (child instanceof Element && isBreak(child)) {
-        segments.push(element.cloneNode(false) as Element);
+        const nextSeg = element.cloneNode(false) as Element;
+        const tag = element.localName;
+        if (tag === "p" || tag === "blockquote") {
+          nextSeg.setAttribute("data-continued-paragraph", "true");
+        } else if (tag === "ul" || tag === "ol") {
+          nextSeg.setAttribute("data-continued-list", "true");
+          if (tag === "ol") {
+            const baseStart = parseInt(element.getAttribute("start") || "1", 10) || 1;
+            nextSeg.setAttribute("start", String(baseStart + olOffset));
+          }
+        }
+        segments.push(nextSeg);
         continue;
+      }
+
+      if (element.localName === "ol" && child instanceof Element && child.localName === "li") {
+        olOffset++;
       }
 
       const childSegments = child instanceof Element ? splitElement(child) : [child.cloneNode(true)];
       for (let index = 0; index < childSegments.length; index += 1) {
-        if (index > 0) segments.push(element.cloneNode(false) as Element);
+        if (index > 0) {
+          const nextSeg = element.cloneNode(false) as Element;
+          const tag = element.localName;
+          if (tag === "p" || tag === "blockquote") {
+            nextSeg.setAttribute("data-continued-paragraph", "true");
+          } else if (tag === "ul" || tag === "ol") {
+            nextSeg.setAttribute("data-continued-list", "true");
+            if (tag === "ol") {
+              const baseStart = parseInt(element.getAttribute("start") || "1", 10) || 1;
+              nextSeg.setAttribute("start", String(baseStart + olOffset));
+            }
+          }
+          segments.push(nextSeg);
+        }
         segments[segments.length - 1].appendChild(childSegments[index]);
       }
     }
@@ -352,7 +410,9 @@ export function splitHtmlIntoPages(
       items.push({ type: "break" });
     } else if (node.nodeType === Node.ELEMENT_NODE) {
       const element = node as Element;
-      const segments = splitElement(element).filter((segment) => segment.innerHTML.trim());
+      const segments = splitElement(element).filter(
+        (segment) => segment.innerHTML.trim() || segment.localName === "p"
+      );
       segments.forEach((segment, index) => {
         if (index > 0) items.push({ type: "break" });
         const cleanNode = segment.cloneNode(true) as Element;
@@ -376,7 +436,7 @@ export function splitHtmlIntoPages(
     }
   }
 
-  // Calculate usable dimensions
+  // Calculate usable dimensions matching resolveSectionLayout()
   const orientation = layout?.orientation || "portrait";
   const paperWidth = layout?.paperSize?.width ?? 816;
   const paperHeight = layout?.paperSize?.height ?? 1056;
@@ -388,36 +448,50 @@ export function splitHtmlIntoPages(
   const marginL = layout?.marginConfig?.left ?? 96;
   const marginR = layout?.marginConfig?.right ?? 96;
 
-  const contentHeight = Math.max(200, pageHeight - marginT - marginB);
-  const contentWidth = Math.max(200, pageWidth - marginL - marginR);
+  const contentHeight = Math.max(100, pageHeight - marginT - marginB);
+  const contentWidth = Math.max(120, pageWidth - marginL - marginR);
 
-  const paginateItems = (maxHeight: number): string[] => {
+  const paginateItems = (maxHeight: number): { pages: string[]; pageBreaks: boolean[] } => {
     const resultPages: string[] = [];
+    const resultBreaks: boolean[] = [];
     let currentBlocks: string[] = [];
+    let nextPageManualBreak = firstPageManualBreak;
 
     let measureContainer: HTMLElement | null = null;
     if (typeof document !== "undefined" && document.body) {
       measureContainer = document.createElement("div");
-      measureContainer.style.cssText = `position:absolute;visibility:hidden;pointer-events:none;left:-99999px;top:0;width:${contentWidth}px;box-sizing:border-box;word-break:break-word;`;
+      measureContainer.style.cssText =
+        `position:absolute;visibility:hidden;pointer-events:none;left:-99999px;top:0;width:${contentWidth}px;` +
+        `box-sizing:border-box;word-break:break-word;overflow-wrap:anywhere;` +
+        `font-family:${EDITOR_TYPOGRAPHY.fontFamilyCss};font-size:${EDITOR_TYPOGRAPHY.bodyFontSizePx}px;line-height:${EDITOR_TYPOGRAPHY.bodyLineHeight};`;
       measureContainer.className =
-        "text-sm leading-normal [&_p]:my-2 [&_p]:leading-normal [&_h1]:mb-4 [&_h1]:mt-6 [&_h1]:text-2xl [&_h1]:font-bold [&_h1]:leading-tight [&_h2]:mb-3 [&_h2]:mt-5 [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:leading-snug [&_h3]:mb-2 [&_h3]:mt-4 [&_h3]:text-lg [&_h3]:font-semibold [&_h3]:leading-snug";
+        "text-sm leading-[1.35] [&_p]:mt-0 [&_p]:mb-2 [&_p]:leading-[1.35] " +
+        "[&_>_*:first-child]:mt-0 [&_p:first-child]:mt-0 " +
+        "[&_h1]:mb-3 [&_h1]:mt-5 [&_h1]:text-2xl [&_h1]:font-bold [&_h1]:leading-tight " +
+        "[&_h2]:mb-2.5 [&_h2]:mt-4 [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:leading-[1.35] " +
+        "[&_h3]:mb-2 [&_h3]:mt-3 [&_h3]:text-lg [&_h3]:font-semibold [&_h3]:leading-[1.35] " +
+        "[&_ul]:my-2 [&_ul]:pl-6 [&_ol]:my-2 [&_ol]:pl-6 [&_table]:my-3 " +
+        "[&_td]:px-2.5 [&_td]:py-1.5 [&_td_p]:my-0 [&_th]:px-2.5 [&_th]:py-1.5 [&_th_p]:my-0";
       document.body.appendChild(measureContainer);
     }
 
-    const flushPage = () => {
+    const flushPage = (upcomingManualBreak: boolean) => {
       const content = currentBlocks.join("").trim();
       if (content) {
         resultPages.push(content);
+        resultBreaks.push(nextPageManualBreak);
       } else if (resultPages.length > 0) {
         resultPages.push("<p><br/></p>");
+        resultBreaks.push(nextPageManualBreak);
       }
       currentBlocks = [];
+      nextPageManualBreak = upcomingManualBreak;
       if (measureContainer) measureContainer.innerHTML = "";
     };
 
     for (const item of items) {
       if (item.type === "break") {
-        flushPage();
+        flushPage(true);
         continue;
       }
 
@@ -426,38 +500,48 @@ export function splitHtmlIntoPages(
         const currentH = measureContainer.scrollHeight;
 
         if (currentH > maxHeight && currentBlocks.length > 0) {
-          flushPage();
+          flushPage(false);
           measureContainer.appendChild(item.el.cloneNode(true));
           currentBlocks.push(item.html);
         } else if (currentH > maxHeight && currentBlocks.length === 0 && item.el.localName === "table") {
-          const rows = Array.from(item.el.querySelectorAll("tr"));
-          if (rows.length > 1) {
+          const rows = getDirectTableRows(item.el);
+          const thead = Array.from(item.el.children).find((c) => c.localName === "thead");
+          const colgroup = Array.from(item.el.children).find((c) => c.localName === "colgroup");
+          const bodyRows = rows.filter((r) => !thead || r.parentElement !== thead);
+
+          if (bodyRows.length > 1) {
             measureContainer.innerHTML = "";
             let tableSeg = item.el.cloneNode(false) as Element;
+            if (colgroup) tableSeg.appendChild(colgroup.cloneNode(true));
+            if (thead) tableSeg.appendChild(thead.cloneNode(true));
             let tbodySeg = document.createElement("tbody");
             tableSeg.appendChild(tbodySeg);
-            const colgroup = item.el.querySelector("colgroup");
-            if (colgroup) tableSeg.insertBefore(colgroup.cloneNode(true), tbodySeg);
 
-            for (let rIdx = 0; rIdx < rows.length; rIdx += 1) {
-              const rowClone = rows[rIdx].cloneNode(true);
+            for (let rIdx = 0; rIdx < bodyRows.length; rIdx += 1) {
+              const rowClone = bodyRows[rIdx].cloneNode(true);
               tbodySeg.appendChild(rowClone);
               measureContainer.innerHTML = "";
               measureContainer.appendChild(tableSeg.cloneNode(true));
 
               if (measureContainer.scrollHeight > maxHeight && tbodySeg.children.length > 1) {
                 (rowClone as Element).remove();
-                resultPages.push(tableSeg.outerHTML);
+                resultPages.push(sanitizeImportedHtml(tableSeg.outerHTML));
+                resultBreaks.push(nextPageManualBreak);
+                nextPageManualBreak = false;
 
                 tableSeg = item.el.cloneNode(false) as Element;
-                tbodySeg = document.createElement("tbody");
+                tableSeg.setAttribute("data-continued-table", "true");
                 if (colgroup) tableSeg.appendChild(colgroup.cloneNode(true));
+                if (thead) tableSeg.appendChild(thead.cloneNode(true));
+                tbodySeg = document.createElement("tbody");
                 tableSeg.appendChild(tbodySeg);
-                tbodySeg.appendChild(rows[rIdx].cloneNode(true));
+                tbodySeg.appendChild(bodyRows[rIdx].cloneNode(true));
               }
             }
             if (tbodySeg.children.length > 0) {
-              currentBlocks.push(tableSeg.outerHTML);
+              measureContainer.innerHTML = "";
+              measureContainer.appendChild(tableSeg.cloneNode(true));
+              currentBlocks.push(sanitizeImportedHtml(tableSeg.outerHTML));
             }
           } else {
             currentBlocks.push(item.html);
@@ -471,32 +555,30 @@ export function splitHtmlIntoPages(
     }
 
     if (currentBlocks.length > 0) {
-      flushPage();
+      flushPage(false);
     }
     if (measureContainer) {
       measureContainer.remove();
     }
 
-    return resultPages;
+    if (resultPages.length === 0) {
+      return { pages: ["<p><br/></p>"], pageBreaks: [firstPageManualBreak] };
+    }
+    return { pages: resultPages, pageBreaks: resultBreaks };
   };
 
-  let pages = paginateItems(contentHeight);
+  return paginateItems(contentHeight);
+}
 
-  // If Word documented an exact page count in docProps/app.xml that is higher than height measurement:
-  if (
-    targetPageCount &&
-    targetPageCount > pages.length &&
-    targetPageCount <= 100 &&
-    pages.length > 0
-  ) {
-    const adjustedHeight = Math.max(150, contentHeight * (pages.length / targetPageCount));
-    const refinedPages = paginateItems(adjustedHeight);
-    if (refinedPages.length >= targetPageCount) {
-      pages = refinedPages;
-    }
-  }
-
-  return pages.length ? pages : ["<p><br/></p>"];
+/**
+ * Splits HTML content into individual pages based on explicit page-break markers,
+ * and auto-paginates continuous content to fit document page dimensions without cutoffs.
+ */
+export function splitHtmlIntoPages(
+  html: string,
+  layout?: ImportedPageLayout,
+): string[] {
+  return splitHtmlIntoPagesWithMeta(html, layout, false).pages;
 }
 
 function matchesWordTag(el: Element | null | undefined, tag: string): boolean {
@@ -559,34 +641,15 @@ async function extractDocxTextFallback(buffer: ArrayBuffer): Promise<{ html: str
   }
 }
 
-async function readDocxPageCount(zip: JSZip): Promise<number> {
-  try {
-    const appFile = findZipEntry(zip, "docProps/app.xml") || findZipEntry(zip, /app\.xml$/i);
-    if (!appFile) return 0;
-    const xmlText = await appFile.async("text");
-    const cleanXml = xmlText.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
-    const appDoc = new DOMParser().parseFromString(cleanXml, "application/xml");
-    const pagesNode =
-      appDoc.getElementsByTagNameNS("*", "Pages")[0] ||
-      appDoc.getElementsByTagName("Pages")[0] ||
-      appDoc.getElementsByTagName("w:Pages")[0] ||
-      Array.from(appDoc.getElementsByTagName("*")).find((el) => matchesWordTag(el, "Pages"));
-    const count = parseInt(pagesNode?.textContent?.trim() || "0", 10);
-    return Number.isFinite(count) && count > 0 ? count : 0;
-  } catch {
-    return 0;
-  }
-}
-
 /** Reads editable WordprocessingML content and embedded media from the DOCX package. */
 async function parseDocxBuffer(buffer: ArrayBuffer): Promise<{
   html: string;
   pages: string[];
   pageLayout?: ImportedPageLayout;
   pageLayouts?: ImportedPageLayout[];
+  pageBreaks?: boolean[];
 }> {
   const zip = await JSZip.loadAsync(buffer);
-  const docxPageCount = await readDocxPageCount(zip);
   const documentFile = findZipEntry(zip, "word/document.xml") || findZipEntry(zip, /document\.xml$/i);
   if (!documentFile) throw new Error("This DOCX does not contain a Word document body.");
   const rawXml = await documentFile.async("text");
@@ -678,18 +741,38 @@ async function parseDocxBuffer(buffer: ArrayBuffer): Promise<{
   const mirroredMargins = Boolean(settingsXml?.getElementsByTagNameNS("*", "mirrorMargins").length);
   const pages: string[] = [];
   const pageLayouts: ImportedPageLayout[] = [];
+  const pageBreaks: boolean[] = [];
   let previousHeader: string | undefined;
   let previousFooter: string | undefined;
+
+  const isSameLayoutGeometry = (a: ImportedPageLayout | undefined, b: ImportedPageLayout | undefined) => {
+    if (!a || !b) return false;
+    return (
+      a.orientation === b.orientation &&
+      a.paperSize.width === b.paperSize.width &&
+      a.paperSize.height === b.paperSize.height &&
+      a.marginConfig?.top === b.marginConfig?.top &&
+      a.marginConfig?.bottom === b.marginConfig?.bottom &&
+      a.marginConfig?.left === b.marginConfig?.left &&
+      a.marginConfig?.right === b.marginConfig?.right &&
+      (a.gutter ?? 0) === (b.gutter ?? 0)
+    );
+  };
+
+  // Merge continuous Word sections when geometry is identical so continuous section breaks
+  // do not create unwanted extra pages during import pagination.
+  const mergedSections: Array<{ html: string; properties?: Element; layout: ImportedPageLayout; breakType?: string }> = [];
+  const defaultLayout: ImportedPageLayout = {
+    orientation: "portrait",
+    paperSize: { name: "Imported DOCX", width: 816, height: 1056 },
+    marginConfig: { top: 96, bottom: 96, left: 96, right: 96 },
+  };
+
   for (const [sectionIndex, part] of sectionParts.entries()) {
     const section = part.properties ?? sectionProperties;
-    const defaultLayout: ImportedPageLayout = {
-      orientation: "portrait",
-      paperSize: { name: "Imported DOCX", width: 816, height: 1056 },
-      marginConfig: { top: 96, bottom: 96, left: 96, right: 96 },
-    };
     const layout = getWordPageLayout(section, mirroredMargins) ??
       getWordPageLayout(sectionProperties, mirroredMargins) ??
-      defaultLayout;
+      { ...defaultLayout, marginConfig: { ...defaultLayout.marginConfig! }, paperSize: { ...defaultLayout.paperSize } };
     layout.sectionKey = `docx-section-${sectionIndex + 1}`;
     if (section) {
       try {
@@ -708,16 +791,51 @@ async function parseDocxBuffer(buffer: ArrayBuffer): Promise<{
     previousHeader = layout.headerHtml;
     previousFooter = layout.footerHtml;
     if (!part.html.trim()) continue;
-    const sectionPages = splitHtmlIntoPages(part.html, layout, docxPageCount);
-    for (const page of sectionPages) {
-      if (!page.trim()) continue;
-      pages.push(page);
-      pageLayouts.push(layout);
+
+    const prevMerged = mergedSections[mergedSections.length - 1];
+    if (
+      prevMerged &&
+      part.breakType === "continuous" &&
+      isSameLayoutGeometry(prevMerged.layout, layout)
+    ) {
+      prevMerged.html += part.html;
+      continue;
     }
+    mergedSections.push({
+      html: part.html,
+      properties: part.properties,
+      layout,
+      breakType: part.breakType,
+    });
   }
-  if (pages.length === 0) pages.push(...splitHtmlIntoPages(safeHtml, undefined, docxPageCount));
+
+  for (const [mergedIdx, secItem] of mergedSections.entries()) {
+    const isSectionBreakManual = mergedIdx > 0 && secItem.breakType !== "continuous";
+    const sectionResult = splitHtmlIntoPagesWithMeta(
+      secItem.html,
+      secItem.layout,
+      isSectionBreakManual,
+    );
+    sectionResult.pages.forEach((page, pIdx) => {
+      if (!page.trim()) return;
+      pages.push(page);
+      pageLayouts.push(secItem.layout);
+      pageBreaks.push(Boolean(sectionResult.pageBreaks[pIdx]));
+    });
+  }
+  if (pages.length === 0) {
+    const fallbackRes = splitHtmlIntoPagesWithMeta(safeHtml, undefined, false);
+    pages.push(...fallbackRes.pages);
+    pageBreaks.push(...fallbackRes.pageBreaks);
+  }
   const pageLayout = pageLayouts[0] ?? getWordPageLayout(sectionProperties, mirroredMargins);
-  return { html: safeHtml, pages, pageLayout, pageLayouts: pageLayouts.length ? pageLayouts : undefined };
+  return {
+    html: safeHtml,
+    pages,
+    pageLayout,
+    pageLayouts: pageLayouts.length ? pageLayouts : undefined,
+    pageBreaks: pageBreaks.length ? pageBreaks : undefined,
+  };
 }
 
 /**
@@ -930,6 +1048,42 @@ type WordRelationship = { target: string; external: boolean; type: string };
 type ResolveTarget = (target: string) => string;
 type WordListFormat = "bullet" | "number";
 
+function resolveAlternateContentBranch(altEl: Element): Element | undefined {
+  return directChild(altEl, "Choice") ?? directChild(altEl, "Fallback");
+}
+
+function mergeAdjacentImportedLists(html: string): string {
+  if (!html || (!html.includes("<ul") && !html.includes("<ol"))) return html;
+  try {
+    const doc = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
+    const root = doc.body.firstElementChild as HTMLElement | null;
+    if (!root) return html;
+    let cursor = root.firstElementChild;
+    while (cursor) {
+      const next = cursor.nextElementSibling;
+      const curTag = cursor.tagName.toLowerCase();
+      if (
+        next &&
+        (curTag === "ul" || curTag === "ol") &&
+        next.tagName.toLowerCase() === curTag &&
+        cursor.getAttribute("data-list-num-id") &&
+        cursor.getAttribute("data-list-num-id") === next.getAttribute("data-list-num-id") &&
+        cursor.getAttribute("data-list-level") === next.getAttribute("data-list-level")
+      ) {
+        Array.from(next.children).forEach((li) => {
+          cursor!.appendChild(li);
+        });
+        next.remove();
+        continue;
+      }
+      cursor = next;
+    }
+    return root.innerHTML;
+  } catch {
+    return html;
+  }
+}
+
 async function renderWordBlocks(
   parent: Element,
   zip: JSZip,
@@ -938,9 +1092,20 @@ async function renderWordBlocks(
   listFormats: Map<string, WordListFormat>,
   listCounters: Map<string, number>,
   wordStyles: WordStyleContext,
+  flowState: { prevStyleId?: string } = {},
 ): Promise<string> {
   const rendered: string[] = [];
   for (const block of Array.from(parent.children)) {
+    if (matchesWordTag(block, "del") || matchesWordTag(block, "moveFrom")) {
+      continue;
+    }
+    if (matchesWordTag(block, "AlternateContent")) {
+      const branch = resolveAlternateContentBranch(block);
+      if (branch) {
+        rendered.push(await renderWordBlocks(branch, zip, relationships, resolveTarget, listFormats, listCounters, wordStyles, flowState));
+      }
+      continue;
+    }
     if (matchesWordTag(block, "altChunk")) {
       const relationshipId = wordAttribute(block, "id");
       const relationship = relationshipId ? relationships.get(relationshipId) : undefined;
@@ -950,24 +1115,24 @@ async function renderWordBlocks(
         rendered.push(sanitizeImportedHtml(await chunk.async("text")));
       }
     } else if (matchesWordTag(block, "p")) {
-      rendered.push(await renderWordParagraph(block, zip, relationships, resolveTarget, listFormats, listCounters, wordStyles));
+      rendered.push(await renderWordParagraph(block, zip, relationships, resolveTarget, listFormats, listCounters, wordStyles, flowState));
     } else if (matchesWordTag(block, "tbl")) {
+      flowState.prevStyleId = undefined;
       rendered.push(await renderWordTable(block, zip, relationships, resolveTarget, listFormats, listCounters, wordStyles));
     } else if (matchesWordTag(block, "sectPr") || matchesWordTag(block, "pPr") || matchesWordTag(block, "tcPr")) {
       continue;
     } else {
-      // Word wraps real paragraphs and tables in content controls, tracked
-      // changes, and custom XML containers. Walk those wrappers so their
-      // contents are not silently dropped during import.
-      rendered.push(await renderWordBlocks(block, zip, relationships, resolveTarget, listFormats, listCounters, wordStyles));
+      // Walk transparent containers (sdt, sdtContent, ins, moveTo, customXml) cleanly without AlternateContent duplication
+      rendered.push(await renderWordBlocks(block, zip, relationships, resolveTarget, listFormats, listCounters, wordStyles, flowState));
     }
   }
-  return rendered.join("");
+  return mergeAdjacentImportedLists(rendered.join(""));
 }
 
 interface RenderedWordSection {
   html: string;
   properties?: Element;
+  breakType?: string;
 }
 
 async function renderWordSections(
@@ -978,48 +1143,82 @@ async function renderWordSections(
   listFormats: Map<string, WordListFormat>,
   listCounters: Map<string, number>,
   wordStyles: WordStyleContext,
+  flowState: { prevStyleId?: string } = {},
 ): Promise<RenderedWordSection[]> {
   const sections: RenderedWordSection[] = [];
   let currentHtml = "";
 
+  const pushSection = (props?: Element) => {
+    const breakType = props
+      ? wordAttribute(directChild(props, "type"), "val") ?? "nextPage"
+      : undefined;
+    sections.push({
+      html: mergeAdjacentImportedLists(currentHtml),
+      properties: props,
+      breakType,
+    });
+    currentHtml = "";
+    flowState.prevStyleId = undefined;
+  };
+
   for (const block of Array.from(parent.children)) {
+    if (matchesWordTag(block, "del") || matchesWordTag(block, "moveFrom")) {
+      continue;
+    }
+    if (matchesWordTag(block, "AlternateContent")) {
+      const branch = resolveAlternateContentBranch(block);
+      if (branch) {
+        const nestedSections = await renderWordSections(branch, zip, relationships, resolveTarget, listFormats, listCounters, wordStyles, flowState);
+        for (const nested of nestedSections) {
+          currentHtml += nested.html;
+          if (nested.properties) {
+            pushSection(nested.properties);
+          }
+        }
+      }
+      continue;
+    }
     if (matchesWordTag(block, "p")) {
-      currentHtml += await renderWordParagraph(block, zip, relationships, resolveTarget, listFormats, listCounters, wordStyles);
+      currentHtml += await renderWordParagraph(block, zip, relationships, resolveTarget, listFormats, listCounters, wordStyles, flowState);
       const paragraphSection = directChild(directChild(block, "pPr") ?? document.createElement("div"), "sectPr");
       if (paragraphSection) {
-        sections.push({ html: currentHtml, properties: paragraphSection });
-        currentHtml = "";
+        pushSection(paragraphSection);
       }
     } else if (matchesWordTag(block, "tbl")) {
+      flowState.prevStyleId = undefined;
       currentHtml += await renderWordTable(block, zip, relationships, resolveTarget, listFormats, listCounters, wordStyles);
     } else if (matchesWordTag(block, "altChunk")) {
+      flowState.prevStyleId = undefined;
       const relationshipId = wordAttribute(block, "id");
       const relationship = relationshipId ? relationships.get(relationshipId) : undefined;
       const target = relationship && !relationship.external ? resolveTarget(relationship.target) : "";
       const chunk = target ? (zip.file(target) || findZipEntry(zip, target)) : undefined;
       if (chunk && /\.(x?html?)$/i.test(target)) currentHtml += sanitizeImportedHtml(await chunk.async("text"));
     } else if (matchesWordTag(block, "sectPr")) {
-      sections.push({ html: currentHtml, properties: block });
-      currentHtml = "";
+      pushSection(block);
     } else if (
       matchesWordTag(block, "lastRenderedPageBreak") ||
-      block.nodeName.toLowerCase().endsWith("lastrenderedpagebreak") ||
-      (matchesWordTag(block, "br") && wordAttribute(block, "type") === "page")
+      block.nodeName.toLowerCase().endsWith("lastrenderedpagebreak")
     ) {
+      // Word layout hint only, never a manual break
+      continue;
+    } else if (matchesWordTag(block, "br") && wordAttribute(block, "type") === "page") {
+      flowState.prevStyleId = undefined;
       currentHtml += '<div data-page-break="true"></div>';
     } else if (!matchesWordTag(block, "pPr") && !matchesWordTag(block, "tcPr")) {
-      const nestedSections = await renderWordSections(block, zip, relationships, resolveTarget, listFormats, listCounters, wordStyles);
+      const nestedSections = await renderWordSections(block, zip, relationships, resolveTarget, listFormats, listCounters, wordStyles, flowState);
       for (const nested of nestedSections) {
         currentHtml += nested.html;
         if (nested.properties) {
-          sections.push({ html: currentHtml, properties: nested.properties });
-          currentHtml = "";
+          pushSection(nested.properties);
         }
       }
     }
   }
 
-  if (currentHtml.trim()) sections.push({ html: currentHtml });
+  if (currentHtml.trim()) {
+    sections.push({ html: mergeAdjacentImportedLists(currentHtml) });
+  }
   return sections;
 }
 
@@ -1438,11 +1637,15 @@ function wordParagraphStyle(
   paragraphRunProperties: Array<Element | undefined>,
   styleChain: WordStyleDefinition[],
   styleId: string,
-  wordStyles: WordStyleContext
+  wordStyles: WordStyleContext,
+  suppressContextualTopMargin = false,
 ): {
   tag: string;
   style: string;
+  listStyle: string;
   breakBefore: boolean;
+  hasContextualSpacing: boolean;
+  lineRule?: string;
   editorStyleName: string;
   docxStyleId?: string;
   docxStyleName?: string;
@@ -1458,6 +1661,7 @@ function wordParagraphStyle(
     chain: styleChain.map((s) => ({ id: s.id, name: s.name })),
     outlineLevel,
     isFootnoteContext: wordStyles.isFootnoteContext,
+    styleType: "paragraph",
   });
 
   const { editorStyleName, docxStyleId, docxStyleName, headingLevel } = resolvedIdentity;
@@ -1590,9 +1794,12 @@ function wordParagraphStyle(
   const beforeSpacing = resolvedWordAttribute(properties, "spacing", "before");
   const afterSpacing = resolvedWordAttribute(properties, "spacing", "after");
   const lineSpacing = resolvedWordAttribute(properties, "spacing", "line");
-  const lineRule = resolvedWordAttribute(properties, "spacing", "lineRule");
+  const lineRule = resolvedWordAttribute(properties, "spacing", "lineRule") || "auto";
+  const hasContextualSpacing = resolvedWordToggle(properties, "contextualSpacing");
 
-  if (beforeSpacing !== null && Number.isFinite(Number(beforeSpacing))) {
+  if (suppressContextualTopMargin) {
+    styles.push("margin-top:0pt");
+  } else if (beforeSpacing !== null && Number.isFinite(Number(beforeSpacing))) {
     styles.push(`margin-top:${Number(beforeSpacing) / 20}pt`);
   } else {
     styles.push("margin-top:0pt");
@@ -1640,10 +1847,19 @@ function wordParagraphStyle(
   const bidi = resolvedWordProperties(properties, "bidi");
   if (bidi) styles.push("direction:rtl");
 
+  const listStylesArr: string[] = [];
+  if (leftIndent !== null && Number.isFinite(Number(leftIndent)) && Number(leftIndent) > 0) {
+    listStylesArr.push(`padding-left:${Number(leftIndent) / 20}pt`);
+  }
+  listStylesArr.push("margin-top:0pt", "margin-bottom:0pt");
+
   return {
     tag,
     style: styles.join(";"),
+    listStyle: listStylesArr.join(";"),
     breakBefore: resolvedWordToggle(properties, "pageBreakBefore"),
+    hasContextualSpacing,
+    lineRule: lineSpacing !== null && Number(lineSpacing) > 0 ? lineRule : undefined,
     editorStyleName,
     docxStyleId,
     docxStyleName,
@@ -1667,6 +1883,7 @@ async function renderWordParagraph(
   listFormats: Map<string, WordListFormat>,
   listCounters: Map<string, number>,
   wordStyles: WordStyleContext,
+  flowState: { prevStyleId?: string } = {},
 ): Promise<string> {
   const properties = directChild(paragraph, "pPr");
   const paragraphStyleId = wordValue(properties, "pStyle") || wordStyles.defaultParagraphStyleId || "";
@@ -1680,6 +1897,8 @@ async function renderWordParagraph(
     ...collectStyleRunProperties(wordStyles, styleChain),
     wordStyles.defaultRunProperties,
   ];
+  const samePrevStyle = Boolean(paragraphStyleId && flowState.prevStyleId === paragraphStyleId);
+  const hasCtxSpacing = resolvedWordToggle(paragraphProperties, "contextualSpacing");
   // Paragraph mark <w:pPr><w:rPr> must not override run style inheritance from <w:style>/<w:docDefaults>
   const paragraphStyle = wordParagraphStyle(
     paragraphProperties,
@@ -1687,7 +1906,9 @@ async function renderWordParagraph(
     styleChain,
     paragraphStyleId,
     wordStyles,
+    samePrevStyle && hasCtxSpacing,
   );
+  flowState.prevStyleId = paragraphStyleId || undefined;
   let content = await renderWordInlineChildren(
     paragraph,
     zip,
@@ -1699,38 +1920,18 @@ async function renderWordParagraph(
   );
   const sectionBreak = directChild(properties ?? document.createElement("div"), "sectPr");
   const sectionBreakType = wordAttribute(directChild(sectionBreak ?? document.createElement("div"), "type"), "val") ?? "nextPage";
-  const isEmpty = !content.replace(/<br\s*\/?\s*>/gi, "").trim();
-  if (isEmpty && !paragraphStyle.breakBefore && !sectionBreak) return "<p><br/></p>";
 
-  const prefix = paragraphStyle.breakBefore ? '<div data-page-break="true"></div>' : "";
-  const numPr = resolvedWordProperties(paragraphProperties, "numPr");
-  const numberId = wordValue(numPr, "numId");
-  const listFormat = numberId ? listFormats.get(numberId) : undefined;
-
-  const hasWordHeadingAutoNumber =
-    paragraphStyle.headingLevel !== null &&
-    Boolean(numberId) &&
-    numberId !== "0" &&
-    listFormat === "number";
-
-  if (paragraphStyle.headingLevel === null) {
-    if (listFormat === "bullet") {
-      return `${prefix}<ul><li>${content || "<br/>"}</li></ul>${sectionBreak && sectionBreakType !== "continuous" ? '<div data-page-break="true"></div>' : ""}`;
-    }
-    if (listFormat === "number") {
-      const listStart = (listCounters.get(numberId!) ?? 0) + 1;
-      listCounters.set(numberId!, listStart);
-      return `${prefix}<ol start="${listStart}"><li>${content || "<br/>"}</li></ol>${sectionBreak && sectionBreakType !== "continuous" ? '<div data-page-break="true"></div>' : ""}`;
-    }
-  } else if (hasWordHeadingAutoNumber) {
-    const lvl = paragraphStyle.headingLevel;
-    wordStyles.headingCounters[lvl - 1]++;
-    for (let idx = lvl; idx < 9; idx++) wordStyles.headingCounters[idx] = 0;
-    const expectedNum = wordStyles.headingCounters.slice(0, lvl).join(".");
-    content = stripDuplicateHeadingPrefix(content, expectedNum);
+  // Collapse standalone explicit page break paragraphs (e.g. <w:p><w:r><w:br w:type="page"/></w:r></w:p>)
+  const strippedBreakProbe = content
+    .replace(/<span\b[^>]*data-page-break="true"[^>]*><\/span>/gi, "")
+    .replace(/<br\s*\/?\s*>/gi, "")
+    .trim();
+  const hasInlineBreakOnly =
+    content.includes('data-page-break="true"') && !strippedBreakProbe;
+  if (hasInlineBreakOnly && !sectionBreak) {
+    return '<div data-page-break="true"></div>';
   }
 
-  const tag = paragraphStyle.tag;
   const attrs: string[] = [
     `data-style="${escapeHtml(paragraphStyle.editorStyleName)}"`,
     `data-style-name="${escapeHtml(paragraphStyle.editorStyleName)}"`,
@@ -1741,18 +1942,61 @@ async function renderWordParagraph(
   if (paragraphStyle.docxStyleName) {
     attrs.push(`data-docx-style-name="${escapeHtml(paragraphStyle.docxStyleName)}"`);
   }
+  if (paragraphStyle.lineRule) {
+    attrs.push(`data-docx-line-rule="${escapeHtml(paragraphStyle.lineRule)}"`);
+  }
+  if (wordStyles.isFootnoteContext) {
+    attrs.push('data-footnote="true"');
+  }
+
+  const styleAttr = paragraphStyle.style ? ` style="${escapeHtml(paragraphStyle.style)}"` : "";
+  const isEmpty = !content.replace(/<br\s*\/?\s*>/gi, "").trim();
+  if (isEmpty && !paragraphStyle.breakBefore && !sectionBreak) {
+    return `<p ${attrs.join(" ")}${styleAttr}><br/></p>`;
+  }
+
+  const prefix = paragraphStyle.breakBefore ? '<div data-page-break="true"></div>' : "";
+  const numPr = resolvedWordProperties(paragraphProperties, "numPr");
+  const numberId = wordValue(numPr, "numId");
+  const listLevel = wordValue(numPr, "ilvl", "0");
+  const listFormat = numberId ? listFormats.get(numberId) : undefined;
+
+  const hasWordHeadingAutoNumber =
+    paragraphStyle.headingLevel !== null &&
+    Boolean(numberId) &&
+    numberId !== "0" &&
+    listFormat === "number";
+
+  if (paragraphStyle.headingLevel === null) {
+    if (listFormat === "bullet") {
+      const liStyleAttr = paragraphStyle.style ? ` style="${escapeHtml(paragraphStyle.style)}"` : "";
+      const ulStyleAttr = paragraphStyle.listStyle ? ` style="${escapeHtml(paragraphStyle.listStyle)}"` : "";
+      return `${prefix}<ul data-list-num-id="${escapeHtml(numberId)}" data-list-level="${escapeHtml(listLevel)}"${ulStyleAttr}><li${liStyleAttr}>${content || "<br/>"}</li></ul>${sectionBreak && sectionBreakType !== "continuous" ? '<div data-page-break="true"></div>' : ""}`;
+    }
+    if (listFormat === "number") {
+      const listStart = (listCounters.get(numberId!) ?? 0) + 1;
+      listCounters.set(numberId!, listStart);
+      const liStyleAttr = paragraphStyle.style ? ` style="${escapeHtml(paragraphStyle.style)}"` : "";
+      const olStyleAttr = paragraphStyle.listStyle ? ` style="${escapeHtml(paragraphStyle.listStyle)}"` : "";
+      return `${prefix}<ol start="${listStart}" data-list-num-id="${escapeHtml(numberId)}" data-list-level="${escapeHtml(listLevel)}"${olStyleAttr}><li${liStyleAttr}>${content || "<br/>"}</li></ol>${sectionBreak && sectionBreakType !== "continuous" ? '<div data-page-break="true"></div>' : ""}`;
+    }
+  } else if (hasWordHeadingAutoNumber) {
+    const lvl = paragraphStyle.headingLevel;
+    wordStyles.headingCounters[lvl - 1]++;
+    for (let idx = lvl; idx < 9; idx++) wordStyles.headingCounters[idx] = 0;
+    const expectedNum = wordStyles.headingCounters.slice(0, lvl).join(".");
+    content = stripDuplicateHeadingPrefix(content, expectedNum);
+  }
+
+  const tag = paragraphStyle.tag;
   if (paragraphStyle.headingLevel !== null && paragraphStyle.headingLevel >= 7) {
     attrs.push(`data-heading-level="${paragraphStyle.headingLevel}"`);
   }
   if (paragraphStyle.headingLevel !== null && !hasWordHeadingAutoNumber) {
     attrs.push('data-heading-numbering="none"');
   }
-  if (wordStyles.isFootnoteContext) {
-    attrs.push('data-footnote="true"');
-  }
 
   const attrStr = attrs.length ? ` ${attrs.join(" ")}` : "";
-  const styleAttr = paragraphStyle.style ? ` style="${escapeHtml(paragraphStyle.style)}"` : "";
   const suffix = sectionBreak && sectionBreakType !== "continuous" ? '<div data-page-break="true"></div>' : "";
   return `${prefix}<${tag}${attrStr}${styleAttr}>${content || "<br/>"}</${tag}>${suffix}`;
 }
@@ -1803,7 +2047,24 @@ async function renderWordInlineChildren(
       const runParts: string[] = [];
       for (const item of Array.from(child.children)) {
         if (item.localName === "rPr") continue;
-        if (item.localName === "t" || item.localName === "delText") {
+        if (matchesWordTag(item, "delText")) continue;
+        if (matchesWordTag(item, "AlternateContent")) {
+          const branch = resolveAlternateContentBranch(item);
+          if (branch) {
+            for (const branchChild of Array.from(branch.children)) {
+              if (branchChild.localName === "drawing" || branchChild.localName === "pict") {
+                const image = await renderWordImage(branchChild, zip, relationships, resolveTarget);
+                const textBoxes = Array.from(branchChild.getElementsByTagNameNS("*", "txbxContent")).filter(
+                  (tb) => !tb.closest("mc\\:Fallback, Fallback") || !tb.closest("mc\\:AlternateContent, AlternateContent")?.querySelector("Choice")
+                );
+                const renderedTextBoxes = await Promise.all(textBoxes.map((textBox) =>
+                  renderWordBlocks(textBox, zip, relationships, resolveTarget, new Map(), new Map(), wordStyles),
+                ));
+                runParts.push(image, ...renderedTextBoxes);
+              }
+            }
+          }
+        } else if (item.localName === "t") {
           runParts.push(escapeHtml(item.textContent ?? ""));
         } else if (item.localName === "tab") {
           runParts.push("&#9;");
@@ -1813,13 +2074,21 @@ async function renderWordInlineChildren(
             runParts.push(`<sup>${escapeHtml(refId)}</sup>`);
           }
         } else if (item.localName === "br" || item.localName === "cr") {
-          if (wordAttribute(item, "type") === "page") runParts.push('<div data-page-break="true"></div>');
+          if (wordAttribute(item, "type") === "page") runParts.push('<span data-page-break="true"></span>');
           else runParts.push("<br/>");
         } else if (item.localName === "lastRenderedPageBreak" || item.nodeName.toLowerCase().endsWith("lastrenderedpagebreak")) {
-          runParts.push('<div data-page-break="true"></div>');
+          // Word layout hint only — ignore so inline headings/paragraphs are never split or duplicated
+          continue;
         } else if (item.localName === "drawing" || item.localName === "pict") {
           const image = await renderWordImage(item, zip, relationships, resolveTarget);
-          const textBoxes = Array.from(item.getElementsByTagNameNS("*", "txbxContent"));
+          const allTextBoxes = Array.from(item.getElementsByTagNameNS("*", "txbxContent"));
+          const textBoxes = allTextBoxes.filter((tb) => {
+            const altParent = tb.closest("AlternateContent, mc\\:AlternateContent");
+            if (altParent && tb.closest("Fallback, mc\\:Fallback") && directChild(altParent, "Choice")) {
+              return false;
+            }
+            return !tb.parentElement?.closest("txbxContent, w\\:txbxContent");
+          });
           const renderedTextBoxes = await Promise.all(textBoxes.map((textBox) =>
             renderWordBlocks(textBox, zip, relationships, resolveTarget, new Map(), new Map(), wordStyles),
           ));
@@ -1901,12 +2170,27 @@ async function renderWordInlineChildren(
       parts.push(rel?.external && /^https?:|^mailto:/i.test(rel.target)
         ? `<a href="${escapeHtml(rel.target)}">${content}</a>`
         : content);
+    } else if (matchesWordTag(child, "del") || matchesWordTag(child, "moveFrom")) {
+      continue;
+    } else if (matchesWordTag(child, "AlternateContent")) {
+      const branch = resolveAlternateContentBranch(child);
+      if (branch) {
+        parts.push(await renderWordInlineChildren(
+          branch,
+          zip,
+          relationships,
+          resolveTarget,
+          wordStyles,
+          paragraphRunProperties,
+          paragraphBaseline,
+        ));
+      }
     } else if (child.localName === "lastRenderedPageBreak" || child.nodeName.toLowerCase().endsWith("lastrenderedpagebreak")) {
-      parts.push('<div data-page-break="true"></div>');
+      continue;
     } else if (child.localName === "br" || child.localName === "cr") {
-      if (wordAttribute(child, "type") === "page") parts.push('<div data-page-break="true"></div>');
+      if (wordAttribute(child, "type") === "page") parts.push('<span data-page-break="true"></span>');
       else parts.push("<br/>");
-    } else if (["sdt", "sdtcontent", "customxml", "smarttag", "ins", "del", "moveto", "movefrom", "dir", "bdo", "fldsimple", "ruby", "rt", "flddata"].includes(child.localName?.toLowerCase() || child.nodeName.replace(/^.*:/, "").toLowerCase())) {
+    } else if (["sdt", "sdtcontent", "customxml", "smarttag", "ins", "moveto", "dir", "bdo", "fldsimple", "ruby", "rt", "flddata"].includes(child.localName?.toLowerCase() || child.nodeName.replace(/^.*:/, "").toLowerCase())) {
       parts.push(await renderWordInlineChildren(
         child,
         zip,
@@ -1980,9 +2264,15 @@ async function renderWordImage(
     if (!(height > 0)) height = toPixels(shapeHeight);
   }
 
-  const styles = ["max-width:100%", "height:auto", "object-fit:contain", "vertical-align:middle"];
-  if (width > 0 && Number.isFinite(width)) styles.push(`width:${width}px`);
-  if (height > 0 && Number.isFinite(height) && !(width > 0)) styles.push(`height:${height}px`);
+  const styles = ["max-width:100%", "object-fit:contain", "vertical-align:middle"];
+  const widthAttr = width > 0 && Number.isFinite(width) ? ` width="${Math.round(width)}"` : "";
+  const heightAttr = height > 0 && Number.isFinite(height) ? ` height="${Math.round(height)}"` : "";
+  if (width > 0 && Number.isFinite(width)) styles.push(`width:${Math.round(width * 100) / 100}px`);
+  if (height > 0 && Number.isFinite(height)) {
+    styles.push(`height:${Math.round(height * 100) / 100}px`);
+  } else {
+    styles.push("height:auto");
+  }
 
   // Floating Word pictures use anchor/wrap elements. Preserve all 7 Word wrapping modes
   // cleanly with data-wrap-mode attributes and matching layout CSS.
@@ -2086,7 +2376,61 @@ async function renderWordImage(
   const properties = drawing.getElementsByTagNameNS("*", "docPr")[0]
     ?? drawing.getElementsByTagNameNS("*", "cNvPr")[0];
   const alt = wordAttribute(properties, "descr") || wordAttribute(properties, "title") || "Imported image";
-  return `<img data-wrap-mode="${wrapMode}" data-wrap-align="${wrapAlign}" src="data:${mime};base64,${data}" alt="${escapeHtml(alt)}" style="${styles.join(";")}"/>`;
+  return `<img data-wrap-mode="${wrapMode}" data-wrap-align="${wrapAlign}"${widthAttr}${heightAttr} src="data:${mime};base64,${data}" alt="${escapeHtml(alt)}" style="${styles.join(";")}"/>`;
+}
+
+function collectDirectWordElements(parent: Element, targetTag: string, stopAtTag: string): Element[] {
+  const result: Element[] = [];
+  for (const child of Array.from(parent.children)) {
+    if (matchesWordTag(child, targetTag)) {
+      result.push(child);
+    } else if (matchesWordTag(child, "AlternateContent")) {
+      const branch = resolveAlternateContentBranch(child);
+      if (branch) {
+        result.push(...collectDirectWordElements(branch, targetTag, stopAtTag));
+      }
+    } else if (!matchesWordTag(child, stopAtTag) && !matchesWordTag(child, "del") && !matchesWordTag(child, "moveFrom")) {
+      result.push(...collectDirectWordElements(child, targetTag, stopAtTag));
+    }
+  }
+  return result;
+}
+
+function parseWordCellBorders(borderContainer: Element | undefined): Partial<Record<"top" | "right" | "bottom" | "left" | "insideH" | "insideV", string>> {
+  const out: Partial<Record<"top" | "right" | "bottom" | "left" | "insideH" | "insideV", string>> = {};
+  if (!borderContainer) return out;
+  for (const side of ["top", "right", "bottom", "left", "insideH", "insideV"] as const) {
+    const b = directChild(borderContainer, side);
+    if (!b) continue;
+    const bType = wordAttribute(b, "val");
+    if (!bType) continue;
+    if (bType === "none" || bType === "nil") {
+      out[side] = "none";
+      continue;
+    }
+    const sz = Number(wordAttribute(b, "sz"));
+    const px = Number.isFinite(sz) && sz > 0 ? Math.max(0.5, sz / 6) : 1;
+    const rawColor = wordAttribute(b, "color");
+    const color = rawColor && /^[0-9a-f]{6}$/i.test(rawColor) ? `#${rawColor}` : "#000000";
+    const cssStyle = bType === "double" ? "double" : bType.includes("dash") ? "dashed" : bType === "dotted" ? "dotted" : "solid";
+    out[side] = `${px}px ${cssStyle} ${color}`;
+  }
+  return out;
+}
+
+function parseWordTableMargins(marEl: Element | undefined): Partial<Record<"top" | "right" | "bottom" | "left", string>> {
+  const out: Partial<Record<"top" | "right" | "bottom" | "left", string>> = {};
+  if (!marEl) return out;
+  for (const side of ["top", "right", "bottom", "left"] as const) {
+    const node = directChild(marEl, side);
+    if (!node) continue;
+    const w = Number(wordAttribute(node, "w"));
+    const type = (wordAttribute(node, "type") || "dxa").toLowerCase();
+    if (Number.isFinite(w) && w >= 0 && (type === "dxa" || type === "")) {
+      out[side] = `${Math.round((w / 20) * 100) / 100}pt`;
+    }
+  }
+  return out;
 }
 
 async function renderWordTable(
@@ -2098,17 +2442,38 @@ async function renderWordTable(
   listCounters: Map<string, number>,
   wordStyles: WordStyleContext,
 ): Promise<string> {
-  const rows: string[] = [];
-  let wordRows = Array.from(table.children).filter((child) => matchesWordTag(child, "tr"));
-  if (wordRows.length === 0) {
-    wordRows = Array.from(table.getElementsByTagNameNS("*", "tr"));
-  }
-  if (wordRows.length === 0) {
-    wordRows = Array.from(table.querySelectorAll("tr"));
-  }
+  const theadRows: string[] = [];
+  const bodyRows: string[] = [];
+  const wordRows = collectDirectWordElements(table, "tr", "tbl");
 
-  // Read grid columns from <w:tblGrid>
-  const gridCols = Array.from(table.getElementsByTagNameNS("*", "gridCol"));
+  // Read outer table properties (<w:tblPr>)
+  const tblPr = directChild(table, "tblPr");
+  const tblWEl = tblPr ? directChild(tblPr, "tblW") : undefined;
+  const tblWVal = Number(wordAttribute(tblWEl, "w"));
+  const tblWType = (wordAttribute(tblWEl, "type") || "dxa").toLowerCase();
+  const tableWidthCss =
+    Number.isFinite(tblWVal) && tblWVal > 0
+      ? tblWType === "pct"
+        ? `${Math.min(100, Math.round((tblWVal / 50) * 100) / 100)}%`
+        : tblWType === "dxa"
+          ? `${Math.round(tblWVal / 15)}px`
+          : "100%"
+      : "100%";
+
+  const tblAlign = wordValue(tblPr, "jc");
+  const tblMarginAlign =
+    tblAlign === "center"
+      ? "margin-left:auto;margin-right:auto;"
+      : tblAlign === "right" || tblAlign === "end"
+        ? "margin-left:auto;margin-right:0;"
+        : "margin-left:0;margin-right:auto;";
+
+  const tblDefaultPad = parseWordTableMargins(tblPr ? directChild(tblPr, "tblCellMar") : undefined);
+  const tblBorders = parseWordCellBorders(tblPr ? directChild(tblPr, "tblBorders") : undefined);
+
+  // Read grid columns strictly from THIS table's direct <w:tblGrid>
+  const tblGrid = directChild(table, "tblGrid");
+  const gridCols = tblGrid ? Array.from(tblGrid.children).filter((c) => matchesWordTag(c, "gridCol")) : [];
   const gridWidthsDxa: number[] = [];
   for (const col of gridCols) {
     const w = Number(wordAttribute(col, "w"));
@@ -2120,15 +2485,24 @@ async function renderWordTable(
   for (const [rowIndex, row] of wordRows.entries()) {
     const cells: string[] = [];
     let columnIndex = 0;
-    let wordCells = Array.from(row.children).filter((child) => matchesWordTag(child, "tc") || matchesWordTag(child, "td") || matchesWordTag(child, "th"));
-    if (wordCells.length === 0) {
-      wordCells = Array.from(row.getElementsByTagNameNS("*", "tc"));
-    }
-    if (wordCells.length === 0) {
-      wordCells = Array.from(row.querySelectorAll("td, th"));
-    }
+    const wordCells = collectDirectWordElements(row, "tc", "tbl");
 
-    for (const cell of wordCells) {
+    const trPr = directChild(row, "trPr");
+    const isHeaderRow = Boolean(trPr && directChild(trPr, "tblHeader"));
+    const cantSplit = Boolean(trPr && directChild(trPr, "cantSplit"));
+    const trHeightEl = trPr ? directChild(trPr, "trHeight") : undefined;
+    const trHeightTwips = Number(wordAttribute(trHeightEl, "val"));
+    const trStyleParts: string[] = [];
+    if (Number.isFinite(trHeightTwips) && trHeightTwips > 0) {
+      trStyleParts.push(`height:${Math.round((trHeightTwips / 15) * 100) / 100}px`);
+    }
+    if (cantSplit) {
+      trStyleParts.push("break-inside:avoid");
+    }
+    const trStyleAttr = trStyleParts.length ? ` style="${trStyleParts.join(";")}"` : "";
+
+    for (let cIdx = 0; cIdx < wordCells.length; cIdx++) {
+      const cell = wordCells[cIdx];
       const cellProperties = directChild(cell, "tcPr");
       const span = Number(wordValue(cellProperties, "gridSpan", "1"));
       const firstColumn = columnIndex;
@@ -2139,13 +2513,7 @@ async function renderWordTable(
       if (verticalMerge) {
         for (let nextRowIndex = rowIndex + 1; nextRowIndex < wordRows.length; nextRowIndex += 1) {
           let nextColumn = 0;
-          let nextCells = Array.from(wordRows[nextRowIndex].children).filter((child) => matchesWordTag(child, "tc") || matchesWordTag(child, "td") || matchesWordTag(child, "th"));
-          if (nextCells.length === 0) {
-            nextCells = Array.from(wordRows[nextRowIndex].getElementsByTagNameNS("*", "tc"));
-          }
-          if (nextCells.length === 0) {
-            nextCells = Array.from(wordRows[nextRowIndex].querySelectorAll("td, th"));
-          }
+          const nextCells = collectDirectWordElements(wordRows[nextRowIndex], "tc", "tbl");
           const continuation = nextCells.find((nextCell) => {
             const nextSpan = Number(wordValue(directChild(nextCell, "tcPr"), "gridSpan", "1"));
             const matchesColumn = nextColumn === firstColumn;
@@ -2162,6 +2530,23 @@ async function renderWordTable(
       const fill = wordValue(cellProperties, "shd");
       const background = /^[0-9a-f]{6}$/i.test(fill) ? `background-color:#${fill};` : "";
 
+      const cellPad = parseWordTableMargins(cellProperties ? directChild(cellProperties, "tcMar") : undefined);
+      const padT = cellPad.top ?? tblDefaultPad.top ?? "4px";
+      const padR = cellPad.right ?? tblDefaultPad.right ?? "8px";
+      const padB = cellPad.bottom ?? tblDefaultPad.bottom ?? "4px";
+      const padL = cellPad.left ?? tblDefaultPad.left ?? "8px";
+      const padCss = `padding-top:${padT};padding-right:${padR};padding-bottom:${padB};padding-left:${padL};`;
+
+      const tcBorders = parseWordCellBorders(cellProperties ? directChild(cellProperties, "tcBorders") : undefined);
+      const bTop = tcBorders.top ?? (rowIndex === 0 ? tblBorders.top : tblBorders.insideH) ?? "1px solid #cbd5e1";
+      const bBottom = tcBorders.bottom ?? (rowIndex + rowSpan >= wordRows.length ? tblBorders.bottom : tblBorders.insideH) ?? "1px solid #cbd5e1";
+      const bLeft = tcBorders.left ?? (firstColumn === 0 ? tblBorders.left : tblBorders.insideV) ?? "1px solid #cbd5e1";
+      const bRight = tcBorders.right ?? (cIdx === wordCells.length - 1 ? tblBorders.right : tblBorders.insideV) ?? "1px solid #cbd5e1";
+      const borderCss = `border-top:${bTop};border-right:${bRight};border-bottom:${bBottom};border-left:${bLeft};`;
+
+      const vAlignRaw = wordValue(cellProperties, "vAlign").toLowerCase();
+      const vAlignCss = vAlignRaw === "center" ? "middle" : vAlignRaw === "bottom" ? "bottom" : "top";
+
       let widthCss = "";
       if (colPercentages.length > 0 && colPercentages[firstColumn]) {
         let spanPercent = 0;
@@ -2173,16 +2558,21 @@ async function renderWordTable(
         }
       }
 
-      const cleanContent = cellContent && cellContent.trim() ? cellContent : "<p style='margin:0;padding:0;line-height:1.25;'><br/></p>";
-      cells.push(`<td${span > 1 ? ` colspan="${span}"` : ""}${rowSpan > 1 ? ` rowspan="${rowSpan}"` : ""} style="border:1px solid #cbd5e1;padding:4px 8px;vertical-align:top;box-sizing:border-box;line-height:1.25;min-width:0px;word-break:break-word;overflow-wrap:anywhere;${widthCss}${background}">${cleanContent}</td>`);
+      const cellTag = isHeaderRow ? "th" : "td";
+      const cleanContent = cellContent && cellContent.trim() ? cellContent : "<p style='margin:0;padding:0;'><br/></p>";
+      cells.push(`<${cellTag}${span > 1 ? ` colspan="${span}"` : ""}${rowSpan > 1 ? ` rowspan="${rowSpan}"` : ""} style="${borderCss}${padCss}vertical-align:${vAlignCss};box-sizing:border-box;min-width:0px;word-break:break-word;overflow-wrap:anywhere;${widthCss}${background}">${cleanContent}</${cellTag}>`);
     }
-    rows.push(`<tr>${cells.join("")}</tr>`);
+    const rowHtml = `<tr${trStyleAttr}>${cells.join("")}</tr>`;
+    if (isHeaderRow) theadRows.push(rowHtml);
+    else bodyRows.push(rowHtml);
   }
   let colgroup = "";
   if (colPercentages.length > 0) {
     colgroup = `<colgroup>${colPercentages.map((pct) => `<col style="width:${pct.toFixed(2)}%;">`).join("")}</colgroup>`;
   }
-  return `<table class="editor-table editor-table-default" data-table="true" data-table-layout="window" style="border-collapse:collapse;margin:8px 0;width:100%;table-layout:fixed;margin-left:0;margin-right:auto;max-width:100%;box-sizing:border-box;" border="1">${colgroup}<tbody>${rows.join("")}</tbody></table><p><br/></p>`;
+  const theadHtml = theadRows.length > 0 ? `<thead>${theadRows.join("")}</thead>` : "";
+  const tbodyHtml = bodyRows.length > 0 ? `<tbody>${bodyRows.join("")}</tbody>` : "";
+  return `<table class="editor-table editor-table-default" data-table="true" data-table-layout="window" style="border-collapse:collapse;margin-top:0pt;margin-bottom:0pt;width:${tableWidthCss};table-layout:fixed;${tblMarginAlign}max-width:100%;box-sizing:border-box;">${colgroup}${theadHtml}${tbodyHtml}</table>`;
 }
 
 function sanitizeImportedHtml(html: string): string {
@@ -2194,6 +2584,8 @@ function sanitizeImportedHtml(html: string): string {
     "data-table", "data-table-layout", "data-active-table", "border", "cellpadding", "cellspacing",
     "valign", "align",
     "data-style", "data-style-name", "data-docx-style-id", "data-docx-style-name",
+    "data-docx-line-rule", "data-continued-paragraph", "data-continued-table", "data-continued-list",
+    "data-list-num-id", "data-list-level",
     "data-heading-level", "data-heading", "data-heading-numbering", "data-footnote", "role", "aria-level",
     "data-wrap-mode", "data-wrap-align", "data-picture-figure", "data-picture-id",
     "data-picture-selected", "data-picture-config", "contenteditable"
@@ -2218,7 +2610,7 @@ function sanitizeImportedHtml(html: string): string {
     }
   });
 
-  // Normalize all tables into native editor tables with full control support
+  // Normalize tables safely while preserving imported Word borders, padding, and paragraph spacing
   doc.body.querySelectorAll("table").forEach((tbl) => {
     tbl.setAttribute("data-table", "true");
     if (!tbl.getAttribute("data-table-layout")) {
@@ -2238,21 +2630,15 @@ function sanitizeImportedHtml(html: string): string {
     }
     tbl.querySelectorAll("td, th").forEach((c) => {
       const cell = c as HTMLElement;
-      if (!cell.style.border) cell.style.border = "1px solid #cbd5e1";
-      if (!cell.style.padding) cell.style.padding = "4px 8px";
-      if (!cell.style.verticalAlign) cell.style.verticalAlign = "top";
+      const cellStyle = cell.getAttribute("style") || "";
+      if (!cellStyle.includes("border")) cell.style.border = "1px solid #cbd5e1";
+      if (!cellStyle.includes("padding")) cell.style.padding = "4px 8px";
+      if (!cellStyle.includes("vertical-align")) cell.style.verticalAlign = "top";
       cell.style.boxSizing = "border-box";
-      cell.style.lineHeight = "1.25";
       cell.style.wordBreak = "break-word";
       cell.style.overflowWrap = "anywhere";
-      cell.querySelectorAll("p").forEach((p) => {
-        const pEl = p as HTMLElement;
-        pEl.style.margin = "0";
-        pEl.style.padding = "0";
-        pEl.style.lineHeight = "1.25";
-      });
       if (!cell.innerHTML.trim()) {
-        cell.innerHTML = "<p style='margin:0;padding:0;line-height:1.25;'><br/></p>";
+        cell.innerHTML = "<p style='margin:0;padding:0;'><br/></p>";
       }
     });
   });

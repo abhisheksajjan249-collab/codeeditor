@@ -286,14 +286,18 @@ function normalizeDoc(doc: DocumentModel): DocumentModel {
       ? doc.sections
       : [createDefaultSection()]
   ).map((sec) => {
-    const rawBorders = sec.pageBorders || sec.pageBordersConfig;
-    const rawColumns = sec.columns || sec.columnsConfig;
-    const rawPaper = sec.paperSize || sec.paperSizeConfig || { name: "Letter", width: 816, height: 1056 };
+    const rawBorders = sec.pageBordersConfig ?? sec.pageBorders;
+    const rawColumns = sec.columnsConfig ?? sec.columns;
+    const rawPaper = sec.paperSizeConfig ?? sec.paperSize ?? { name: "Letter", width: 816, height: 1056 };
+    const normalizedBorders = rawBorders ? normalizeBorderConfig(rawBorders) : undefined;
     return {
       ...sec,
       columns: rawColumns,
+      columnsConfig: rawColumns,
       paperSize: rawPaper,
-      pageBorders: rawBorders ? normalizeBorderConfig(rawBorders) : undefined,
+      paperSizeConfig: rawPaper,
+      pageBorders: normalizedBorders,
+      pageBordersConfig: normalizedBorders,
     };
   });
   const pages = (
@@ -770,6 +774,7 @@ interface DocumentContextType {
     pagesHtml: string[],
     pageLayout?: ImportedPageLayout,
     pageLayouts?: ImportedPageLayout[],
+    pageBreaks?: boolean[],
   ) => DocumentModel;
   resetDocument: () => void;
   refreshHistory: () => void;
@@ -781,6 +786,7 @@ interface DocumentContextType {
       autoEnablePageNumbers?: boolean;
       pageLayout?: ImportedPageLayout;
       pageLayouts?: ImportedPageLayout[];
+      pageBreaks?: boolean[];
     }
   ) => void;
 }
@@ -939,10 +945,7 @@ export function DocumentModelProvider({
           prev.sections[0]?.id ??
           "section_1";
 
-        const isManualBlankOrBreak =
-          options?.manualBreak !== undefined
-            ? options.manualBreak
-            : initialHtml === undefined;
+        const isManualBlankOrBreak = options?.manualBreak === true;
 
         const newPage: PageModel = {
           id: newPageId,
@@ -1030,6 +1033,9 @@ export function DocumentModelProvider({
           prev.sections.find((s) => s.id === prevPage?.sectionId) ??
           prev.sections[0];
 
+        const inheritedPaper = prevSection?.paperSizeConfig ?? prevSection?.paperSize;
+        const inheritedCols = prevSection?.columnsConfig ?? prevSection?.columns;
+        const inheritedBorders = prevSection?.pageBordersConfig ?? prevSection?.pageBorders;
         const section: SectionModel = {
           ...createDefaultSection(sectionId),
           header: prevSection?.header ?? "",
@@ -1047,39 +1053,61 @@ export function DocumentModelProvider({
           differentFirstPage: prevSection?.differentFirstPage ?? false,
           differentOddEven: prevSection?.differentOddEven ?? false,
           linkToPrevious: true,
-          headerTopDistance: prevSection?.headerTopDistance,
-          footerBottomDistance: prevSection?.footerBottomDistance,
+          headerTopDistance: prevSection?.headerTopDistance ?? 48,
+          footerBottomDistance: prevSection?.footerBottomDistance ?? 48,
           orientation: prevSection?.orientation,
           marginPreset: prevSection?.marginPreset,
           marginConfig: prevSection?.marginConfig ? { ...prevSection.marginConfig } : undefined,
-          paperSize: prevSection?.paperSize ? { ...prevSection.paperSize } : undefined,
-          columns: prevSection?.columns ? { ...prevSection.columns } : undefined,
+          gutter: prevSection?.gutter,
+          paperSize: inheritedPaper ? { ...inheritedPaper } : undefined,
+          paperSizeConfig: inheritedPaper ? { ...inheritedPaper } : undefined,
+          columns: inheritedCols ? { ...inheritedCols } : undefined,
+          columnsConfig: inheritedCols ? { ...inheritedCols } : undefined,
           watermark: prevSection?.watermark ? { ...prevSection.watermark } : undefined,
           pageColor: prevSection?.pageColor,
-          pageBorders: prevSection?.pageBorders ? { ...prevSection.pageBorders } : undefined,
+          pageBorders: inheritedBorders ? { ...inheritedBorders } : undefined,
+          pageBordersConfig: inheritedBorders ? { ...inheritedBorders } : undefined,
           pageNumberFormat: prevSection?.pageNumberFormat,
           pageNumberPosition: prevSection?.pageNumberPosition,
           pageNumberAlignment: prevSection?.pageNumberAlignment,
           pageNumberStyle: prevSection?.pageNumberStyle,
+          pageNumberConfig: prevSection?.pageNumberConfig ? { ...prevSection.pageNumberConfig } : undefined,
           showPageNumbers: prevSection?.showPageNumbers ?? false,
         };
 
         const page: PageModel = {
           id: pageId,
           sectionId,
+          manualBreak: true,
         };
+
+        const nextPages = [
+          ...prev.pages.slice(0, insertIndex + 1),
+          page,
+          ...prev.pages.slice(insertIndex + 1),
+        ];
+        const allSecs = [...prev.sections, section];
+        const secMap = new Map(allSecs.map((s) => [s.id, s]));
+        const seenIds = new Set<string>();
+        const orderedSections: SectionModel[] = [];
+        for (const p of nextPages) {
+          const s = secMap.get(p.sectionId);
+          if (s && !seenIds.has(s.id)) {
+            seenIds.add(s.id);
+            orderedSections.push(s);
+          }
+        }
+        for (const s of allSecs) {
+          if (!seenIds.has(s.id)) {
+            seenIds.add(s.id);
+            orderedSections.push(s);
+          }
+        }
 
         return {
           ...prev,
-          sections: [
-            ...prev.sections,
-            section,
-          ],
-          pages: [
-            ...prev.pages.slice(0, insertIndex + 1),
-            page,
-            ...prev.pages.slice(insertIndex + 1),
-          ],
+          sections: orderedSections,
+          pages: nextPages,
           pageHtml: {
             ...prev.pageHtml,
             [pageId]: DEFAULT_HTML,
@@ -1095,6 +1123,26 @@ export function DocumentModelProvider({
   /* ============================================================
      Update Section
   ============================================================ */
+
+  const syncConfigPairPatch = (sec: SectionModel, patch: Partial<SectionModel>): SectionModel => {
+    const merged: SectionModel = { ...sec, ...patch };
+    const resolvedPaper = patch.paperSizeConfig ?? patch.paperSize;
+    if (resolvedPaper !== undefined) {
+      merged.paperSize = resolvedPaper;
+      merged.paperSizeConfig = resolvedPaper;
+    }
+    const resolvedCols = patch.columnsConfig ?? patch.columns;
+    if (resolvedCols !== undefined) {
+      merged.columns = resolvedCols;
+      merged.columnsConfig = resolvedCols;
+    }
+    const resolvedBorders = patch.pageBordersConfig ?? patch.pageBorders;
+    if (resolvedBorders !== undefined) {
+      merged.pageBorders = resolvedBorders;
+      merged.pageBordersConfig = resolvedBorders;
+    }
+    return merged;
+  };
 
   const updateSection = useCallback(
     (
@@ -1123,7 +1171,7 @@ export function DocumentModelProvider({
           return {
             ...prev,
             sections: prev.sections.map((section) =>
-              section.id === sectionId ? { ...section, ...patch } : section
+              section.id === sectionId ? syncConfigPairPatch(section, patch) : section
             ),
           };
         }
@@ -1149,7 +1197,7 @@ export function DocumentModelProvider({
         return {
           ...prev,
           sections: prev.sections.map((sec, idx) =>
-            linkedIndices.has(idx) ? { ...sec, ...patch } : sec
+            linkedIndices.has(idx) ? syncConfigPairPatch(sec, patch) : sec
           ),
         };
       });
@@ -1161,10 +1209,7 @@ export function DocumentModelProvider({
     (patch: Partial<SectionModel>) => {
       setModel((prev) => ({
         ...prev,
-        sections: prev.sections.map((section) => ({
-          ...section,
-          ...patch,
-        })),
+        sections: prev.sections.map((section) => syncConfigPairPatch(section, patch)),
       }));
     },
     []
@@ -1203,7 +1248,7 @@ export function DocumentModelProvider({
           return {
             ...prev,
             sections: prev.sections.map((sec) =>
-              sec.id === targetPage.sectionId ? { ...sec, ...patch } : sec
+              sec.id === targetPage.sectionId ? syncConfigPairPatch(sec, patch) : sec
             ),
           };
         }
@@ -1211,12 +1256,14 @@ export function DocumentModelProvider({
         // Case 2: Target page shares section with other pages
         // Create an isolated section specifically for targetPage
         const newSectionId = "section_" + uid();
-        const newSection: SectionModel = {
-          ...currentSection,
-          ...patch,
-          id: newSectionId,
-          linkToPrevious: currentSection?.linkToPrevious ?? true,
-        };
+        const newSection: SectionModel = syncConfigPairPatch(
+          {
+            ...currentSection,
+            id: newSectionId,
+            linkToPrevious: currentSection?.linkToPrevious ?? true,
+          },
+          patch
+        );
 
         const pagesBefore = prev.pages.slice(0, pageIndex);
         const pagesAfter = prev.pages.slice(pageIndex + 1);
@@ -1664,7 +1711,10 @@ export function DocumentModelProvider({
       pagesHtml: string[],
       pageLayout?: ImportedPageLayout,
       pageLayouts?: ImportedPageLayout[],
+      pageBreaks?: boolean[],
     ): DocumentModel => {
+      const pickNonNeg = (val: unknown, fallback: number): number =>
+        typeof val === "number" && Number.isFinite(val) && val >= 0 ? val : fallback;
       const defaultSection = createDefaultSection("section_1");
       const validPages =
         pagesHtml.length > 0
@@ -1673,8 +1723,15 @@ export function DocumentModelProvider({
 
       const importedSections = new Map<string, SectionModel>();
       const newPages: PageModel[] = validPages.map((_, index) => {
+        const isManualBreak = Boolean(pageBreaks?.[index]);
         const layout = pageLayouts?.[index] ?? pageLayout;
-        if (!layout) return { id: "page_" + uid(), sectionId: defaultSection.id };
+        if (!layout) {
+          return {
+            id: "page_" + uid(),
+            sectionId: defaultSection.id,
+            manualBreak: isManualBreak,
+          };
+        }
 
         const layoutKey = JSON.stringify(layout);
         let section = importedSections.get(layoutKey);
@@ -1682,20 +1739,21 @@ export function DocumentModelProvider({
           const sectionId = `section_${importedSections.size + 1}`;
           const defaultMargin = { top: 96, bottom: 96, left: 96, right: 96 };
           const resolvedMarginConfig = {
-            top: layout.marginConfig?.top && layout.marginConfig.top > 0 ? layout.marginConfig.top : defaultMargin.top,
-            bottom: layout.marginConfig?.bottom && layout.marginConfig.bottom > 0 ? layout.marginConfig.bottom : defaultMargin.bottom,
-            left: layout.marginConfig?.left && layout.marginConfig.left > 0 ? layout.marginConfig.left : defaultMargin.left,
-            right: layout.marginConfig?.right && layout.marginConfig.right > 0 ? layout.marginConfig.right : defaultMargin.right,
+            top: pickNonNeg(layout.marginConfig?.top, defaultMargin.top),
+            bottom: pickNonNeg(layout.marginConfig?.bottom, defaultMargin.bottom),
+            left: pickNonNeg(layout.marginConfig?.left, defaultMargin.left),
+            right: pickNonNeg(layout.marginConfig?.right, defaultMargin.right),
           };
           section = {
             ...defaultSection,
             id: sectionId,
             orientation: layout.orientation,
             paperSize: layout.paperSize,
+            paperSizeConfig: layout.paperSize,
             marginPreset: layout.mirroredMargins ? "mirrored" : "custom",
             importedLayout: true,
             marginConfig: resolvedMarginConfig,
-            gutter: layout.gutter ?? 0,
+            gutter: pickNonNeg(layout.gutter, 0),
             header: layout.headerHtml ?? "",
             footer: layout.footerHtml ?? "",
             headerHtml: layout.headerHtml,
@@ -1711,12 +1769,16 @@ export function DocumentModelProvider({
             differentFirstPage: layout.differentFirstPage ?? false,
             differentOddEven: layout.differentOddEven ?? false,
             showPageNumbers: false,
-            headerTopDistance: layout.headerTopDistance && layout.headerTopDistance > 0 ? layout.headerTopDistance : 48,
-            footerBottomDistance: layout.footerBottomDistance && layout.footerBottomDistance > 0 ? layout.footerBottomDistance : 48,
+            headerTopDistance: pickNonNeg(layout.headerTopDistance, 48),
+            footerBottomDistance: pickNonNeg(layout.footerBottomDistance, 48),
           };
           importedSections.set(layoutKey, section);
         }
-        return { id: "page_" + uid(), sectionId: section.id };
+        return {
+          id: "page_" + uid(),
+          sectionId: section.id,
+          manualBreak: isManualBreak,
+        };
       });
 
       const sections = importedSections.size ? Array.from(importedSections.values()) : [defaultSection];
@@ -2048,9 +2110,12 @@ export function DocumentModelProvider({
         autoEnablePageNumbers?: boolean;
         pageLayout?: ImportedPageLayout;
         pageLayouts?: ImportedPageLayout[];
+        pageBreaks?: boolean[];
       }
     ) => {
       setModel((prev) => {
+        const pickNonNeg = (val: unknown, fallback: number): number =>
+          typeof val === "number" && Number.isFinite(val) && val >= 0 ? val : fallback;
         const defaultSection = prev.sections[0] || createDefaultSection("section_1");
         const validPages =
           pagesHtml.length > 0
@@ -2059,9 +2124,10 @@ export function DocumentModelProvider({
 
         const importedSections = new Map<string, SectionModel>();
         const newPages: PageModel[] = validPages.map((_, index) => {
+          const isManualBreak = Boolean(options?.pageBreaks?.[index]);
           const layout = options?.pageLayouts?.[index] ?? options?.pageLayout;
           if (!layout) {
-            return { id: "page_" + uid(), sectionId: defaultSection.id };
+            return { id: "page_" + uid(), sectionId: defaultSection.id, manualBreak: isManualBreak };
           }
 
           const layoutKey = JSON.stringify(layout);
@@ -2070,20 +2136,21 @@ export function DocumentModelProvider({
             const sectionId = `section_imported_${uid()}`;
             const defaultMargin = { top: 96, bottom: 96, left: 96, right: 96 };
             const resolvedMarginConfig = {
-              top: layout.marginConfig?.top && layout.marginConfig.top > 0 ? layout.marginConfig.top : defaultMargin.top,
-              bottom: layout.marginConfig?.bottom && layout.marginConfig.bottom > 0 ? layout.marginConfig.bottom : defaultMargin.bottom,
-              left: layout.marginConfig?.left && layout.marginConfig.left > 0 ? layout.marginConfig.left : defaultMargin.left,
-              right: layout.marginConfig?.right && layout.marginConfig.right > 0 ? layout.marginConfig.right : defaultMargin.right,
+              top: pickNonNeg(layout.marginConfig?.top, defaultMargin.top),
+              bottom: pickNonNeg(layout.marginConfig?.bottom, defaultMargin.bottom),
+              left: pickNonNeg(layout.marginConfig?.left, defaultMargin.left),
+              right: pickNonNeg(layout.marginConfig?.right, defaultMargin.right),
             };
             section = {
               ...defaultSection,
               id: sectionId,
               orientation: layout.orientation,
               paperSize: layout.paperSize,
+              paperSizeConfig: layout.paperSize,
               marginPreset: layout.mirroredMargins ? "mirrored" : "custom",
               importedLayout: true,
               marginConfig: resolvedMarginConfig,
-              gutter: layout.gutter ?? 0,
+              gutter: pickNonNeg(layout.gutter, 0),
               header: layout.headerHtml ?? "",
               footer: layout.footerHtml ?? "",
               headerHtml: layout.headerHtml,
@@ -2099,12 +2166,12 @@ export function DocumentModelProvider({
               differentFirstPage: layout.differentFirstPage ?? false,
               differentOddEven: layout.differentOddEven ?? false,
               showPageNumbers: options?.autoEnablePageNumbers ?? false,
-              headerTopDistance: layout.headerTopDistance && layout.headerTopDistance > 0 ? layout.headerTopDistance : 48,
-              footerBottomDistance: layout.footerBottomDistance && layout.footerBottomDistance > 0 ? layout.footerBottomDistance : 48,
+              headerTopDistance: pickNonNeg(layout.headerTopDistance, 48),
+              footerBottomDistance: pickNonNeg(layout.footerBottomDistance, 48),
             };
             importedSections.set(layoutKey, section);
           }
-          return { id: "page_" + uid(), sectionId: section.id };
+          return { id: "page_" + uid(), sectionId: section.id, manualBreak: isManualBreak };
         });
 
         const newPageHtml: Record<string, string> = {};
