@@ -205,12 +205,9 @@ export function TableContextMenu({
     }
   }, [savedRange, cell]);
 
-  // Helper: execute text format action with selection preservation.
-  // `listStyleType` (e.g. "disc" | "circle" | "square" | "decimal" | "lower-alpha" |
-  // "lower-roman") is applied to the list element produced by insert(Un)orderedList so
-  // the different bullet/number styles are visually distinct.
+  // Helper: execute a text format command with selection preservation.
   const executeFormatting = useCallback(
-    (command: string, value?: string, listStyleType?: string) => {
+    (command: string, value?: string) => {
       const editable = (
         cell?.closest<HTMLElement>('[contenteditable="true"]') ||
         table?.closest<HTMLElement>('[contenteditable="true"]')
@@ -228,27 +225,75 @@ export function TableContextMenu({
 
       try {
         document.execCommand(command, false, value);
-
-        // Tag the list element that was just created/affected with the chosen style.
-        if (listStyleType) {
-          const sel = window.getSelection();
-          let node: Node | null = sel?.anchorNode ?? null;
-          let listEl: HTMLElement | null = null;
-          while (node && node !== editable) {
-            if (
-              node instanceof HTMLElement &&
-              (node.tagName === "UL" || node.tagName === "OL")
-            ) {
-              listEl = node;
-              break;
-            }
-            node = node.parentNode;
-          }
-          if (listEl) {
-            listEl.style.listStyleType = listStyleType;
-            listEl.style.paddingLeft = listEl.style.paddingLeft || "1.5em";
+        if (editable) {
+          editable.dispatchEvent(new Event("input", { bubbles: true }));
+          if (pageId && setPageHtml) {
+            setPageHtml(pageId, editable.innerHTML);
           }
         }
+      } catch {
+        // ignore
+      }
+      onUpdateTable?.();
+      window.dispatchEvent(new CustomEvent("table:updated"));
+      onClose();
+    },
+    [restoreSelection, cell, table, setPageHtml, onUpdateTable, onClose]
+  );
+
+  // Helper: apply bullet / numbering lists to the current selection. Works for a single
+  // cell AND for a multi-cell selection ("select all values"), where the native
+  // insert(Un)orderedList command does not reach across cell boundaries. We therefore
+  // run the command per intersecting cell and tag each resulting list with its style.
+  const applyListFormatting = useCallback(
+    (ordered: boolean, listStyleType: string) => {
+      const editable = (
+        cell?.closest<HTMLElement>('[contenteditable="true"]') ||
+        table?.closest<HTMLElement>('[contenteditable="true"]')
+      ) as HTMLElement | null;
+      const pageSection = editable?.closest("section[data-page-id]") || editable?.closest("[data-page-id]");
+      const pageId = pageSection?.getAttribute("data-page-id") || editable?.getAttribute("data-page-id");
+
+      if (editable) {
+        editable.focus({ preventScroll: true });
+      }
+      restoreSelection();
+
+      const sel = window.getSelection();
+
+      // Collect every cell that intersects the restored selection.
+      let targetCells: HTMLTableCellElement[] = [];
+      if (sel && sel.rangeCount > 0 && table) {
+        const range = sel.getRangeAt(0);
+        const allCells = Array.from(
+          table.querySelectorAll<HTMLTableCellElement>("td, th")
+        );
+        targetCells = allCells.filter((c) => range.intersectsNode(c));
+      }
+      if (targetCells.length === 0 && cell) {
+        targetCells = [cell];
+      }
+
+      const command = ordered ? "insertOrderedList" : "insertUnorderedList";
+      const listTag = ordered ? "ol" : "ul";
+
+      try {
+        targetCells.forEach((c) => {
+          // Select this cell's contents, then run the native list command on just it.
+          const r = document.createRange();
+          r.selectNodeContents(c);
+          if (sel) {
+            sel.removeAllRanges();
+            sel.addRange(r);
+          }
+          document.execCommand(command, false);
+          // Style every list this cell now contains.
+          c.querySelectorAll<HTMLElement>(listTag).forEach((list) => {
+            list.style.listStyleType = listStyleType;
+            if (!list.style.paddingLeft) list.style.paddingLeft = "1.5em";
+            if (!list.style.margin) list.style.margin = "0.25em 0";
+          });
+        });
 
         if (editable) {
           editable.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1063,7 +1108,7 @@ export function TableContextMenu({
               <button
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => executeFormatting("insertUnorderedList", undefined, "disc")}
+                onClick={() => applyListFormatting(false, "disc")}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted dark:hover:bg-muted/80 cursor-pointer"
               >
                 <span className="font-bold">•</span>
@@ -1072,7 +1117,7 @@ export function TableContextMenu({
               <button
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => executeFormatting("insertUnorderedList", undefined, "circle")}
+                onClick={() => applyListFormatting(false, "circle")}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted dark:hover:bg-muted/80 cursor-pointer"
               >
                 <span className="font-bold">○</span>
@@ -1081,7 +1126,7 @@ export function TableContextMenu({
               <button
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => executeFormatting("insertUnorderedList", undefined, "square")}
+                onClick={() => applyListFormatting(false, "square")}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted dark:hover:bg-muted/80 cursor-pointer"
               >
                 <span className="font-bold">■</span>
@@ -1113,7 +1158,7 @@ export function TableContextMenu({
               <button
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => executeFormatting("insertOrderedList", undefined, "decimal")}
+                onClick={() => applyListFormatting(true, "decimal")}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted dark:hover:bg-muted/80 cursor-pointer"
               >
                 <span className="font-mono font-semibold">1.</span>
@@ -1122,7 +1167,7 @@ export function TableContextMenu({
               <button
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => executeFormatting("insertOrderedList", undefined, "lower-alpha")}
+                onClick={() => applyListFormatting(true, "lower-alpha")}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted dark:hover:bg-muted/80 cursor-pointer"
               >
                 <span className="font-mono font-semibold">a.</span>
@@ -1131,7 +1176,7 @@ export function TableContextMenu({
               <button
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => executeFormatting("insertOrderedList", undefined, "lower-roman")}
+                onClick={() => applyListFormatting(true, "lower-roman")}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted dark:hover:bg-muted/80 cursor-pointer"
               >
                 <span className="font-mono font-semibold">i.</span>

@@ -280,12 +280,18 @@ export default function Workspace() {
             setActivePage(pageId);
           }
 
-          // 3. Preserve text selection range if inside cell
+          // 3. Preserve the text selection range. Keep it when it is inside the
+          //    clicked cell AND when it spans several cells of this table (its common
+          //    ancestor is then the table/row, not a single cell) so multi-cell
+          //    selections survive for actions like bullets/numbering.
           let savedRange: Range | null = null;
           const sel = window.getSelection();
           if (sel && sel.rangeCount > 0) {
             const r = sel.getRangeAt(0);
-            if (cell.contains(r.commonAncestorContainer)) {
+            if (
+              cell.contains(r.commonAncestorContainer) ||
+              table.contains(r.commonAncestorContainer)
+            ) {
               savedRange = r.cloneRange();
             }
           }
