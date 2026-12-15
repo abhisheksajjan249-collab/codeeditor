@@ -329,6 +329,42 @@ export default function Workspace() {
     };
   }, [activePage, setActivePage]);
 
+  // Open hyperlinks clicked inside the document pages. This lives on the always-mounted
+  // Workspace so links open everywhere in the editor, not only while the Links panel is
+  // open (its own handler is in LinksPage). Runs on capture and stops immediate
+  // propagation after handling so the two handlers never open the link twice.
+  useEffect(() => {
+    const handleEditorLinkClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+
+      const link = target.closest("a") as HTMLAnchorElement | null;
+      if (!link) return;
+
+      // Only act on links inside the editable document pages (not sidebar/dialog links).
+      const inEditor =
+        link.closest('[contenteditable="true"]') ||
+        link.closest("section[data-page-id]");
+      if (!inEditor) return;
+
+      const href = link.getAttribute("href");
+      if (!href) return;
+
+      if (/^https?:\/\//i.test(href)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        window.open(href, "_blank", "noopener,noreferrer");
+      } else if (href.startsWith("mailto:")) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        window.location.href = href;
+      }
+    };
+
+    document.addEventListener("click", handleEditorLinkClick, true);
+    return () => document.removeEventListener("click", handleEditorLinkClick, true);
+  }, []);
+
   const activePageObj =
     model.pages.find((p) => p.id === activePage) ?? model.pages[0];
   const activeSection =
