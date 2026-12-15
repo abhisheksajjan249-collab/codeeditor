@@ -280,17 +280,27 @@ export default function Workspace() {
             setActivePage(pageId);
           }
 
-          // 3. Preserve the text selection range. Keep it when it is inside the
-          //    clicked cell AND when it spans several cells of this table (its common
-          //    ancestor is then the table/row, not a single cell) so multi-cell
-          //    selections survive for actions like bullets/numbering.
+          // 3. Preserve the text selection range so actions like bullets/numbering can
+          //    work on it. Keep it in three cases:
+          //      a) the selection is inside the clicked cell (single-cell edit),
+          //      b) its common ancestor is this table/row (multi-cell drag selection),
+          //      c) it merely intersects the table — e.g. "select the whole table",
+          //         where the range boundaries sit OUTSIDE the table so the common
+          //         ancestor is the table's parent section, not the table itself.
           let savedRange: Range | null = null;
           const sel = window.getSelection();
           if (sel && sel.rangeCount > 0) {
             const r = sel.getRangeAt(0);
+            let intersectsTable = false;
+            try {
+              intersectsTable = r.intersectsNode(table);
+            } catch {
+              intersectsTable = false;
+            }
             if (
               cell.contains(r.commonAncestorContainer) ||
-              table.contains(r.commonAncestorContainer)
+              table.contains(r.commonAncestorContainer) ||
+              intersectsTable
             ) {
               savedRange = r.cloneRange();
             }
