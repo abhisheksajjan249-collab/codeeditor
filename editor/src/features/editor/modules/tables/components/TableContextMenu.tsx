@@ -508,14 +508,92 @@ export function TableContextMenu({
   // Hyperlink Action
   // ------------------------------------------------------------------------
   const handleHyperlink = useCallback(() => {
-    restoreSelection();
-    const url = window.prompt("Enter Hyperlink URL (e.g. https://example.com):");
-    if (url && url.trim()) {
-      executeFormatting("createLink", url.trim());
-    } else {
+    const raw = window.prompt("Enter Hyperlink URL (e.g. https://example.com):");
+    if (!raw || !raw.trim()) {
       onClose();
+      return;
     }
-  }, [restoreSelection, executeFormatting, onClose]);
+
+    // Normalize the URL. External links need a protocol: the editor's link-click
+    // handler only opens hrefs matching ^https?://, so a bare "google.com" would become
+    // a relative link (…/editor/google.com) and never open. Leave #anchors, root-relative
+    // paths and mailto: links as-is.
+    let url = raw.trim();
+    if (
+      !/^https?:\/\//i.test(url) &&
+      !url.startsWith("#") &&
+      !url.startsWith("/") &&
+      !url.startsWith("mailto:")
+    ) {
+      url = `https://${url}`;
+    }
+
+    const editable = (
+      cell?.closest<HTMLElement>('[contenteditable="true"]') ||
+      table?.closest<HTMLElement>('[contenteditable="true"]')
+    ) as HTMLElement | null;
+    const pageSection = editable?.closest("section[data-page-id]") || editable?.closest("[data-page-id]");
+    const pageId = pageSection?.getAttribute("data-page-id") || editable?.getAttribute("data-page-id");
+
+    if (editable) {
+      editable.focus({ preventScroll: true });
+    }
+    restoreSelection();
+
+    const anchorClass =
+      "editor-link text-blue-600 underline hover:text-blue-800 font-medium cursor-pointer";
+
+    try {
+      const sel = window.getSelection();
+      let inserted = false;
+
+      if (sel && sel.rangeCount > 0) {
+        const range = sel.getRangeAt(0);
+        if (
+          !range.collapsed &&
+          editable &&
+          editable.contains(range.commonAncestorContainer)
+        ) {
+          // Wrap the selected text (preserving inline formatting) in an anchor.
+          const anchor = document.createElement("a");
+          anchor.href = url;
+          anchor.target = "_blank";
+          anchor.rel = "noopener noreferrer";
+          anchor.title = url;
+          anchor.className = anchorClass;
+          anchor.appendChild(range.extractContents());
+          range.insertNode(anchor);
+
+          // Place the caret after the inserted link.
+          const after = document.createRange();
+          after.setStartAfter(anchor);
+          after.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(after);
+          inserted = true;
+        }
+      }
+
+      if (!inserted) {
+        // No text selected: insert a link whose visible text is the URL itself.
+        const safeUrl = url.replace(/"/g, "&quot;");
+        const html = `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" title="${safeUrl}" class="${anchorClass}">${url}</a>`;
+        document.execCommand("insertHTML", false, html);
+      }
+
+      if (editable) {
+        editable.dispatchEvent(new Event("input", { bubbles: true }));
+        if (pageId && setPageHtml) {
+          setPageHtml(pageId, editable.innerHTML);
+        }
+      }
+    } catch {
+      // ignore
+    }
+    onUpdateTable?.();
+    window.dispatchEvent(new CustomEvent("table:updated"));
+    onClose();
+  }, [restoreSelection, cell, table, setPageHtml, onUpdateTable, onClose]);
 
   // Check if multiple cells are currently selected for Merge Cells
   const isMultipleCellsSelected = useCallback(() => {
