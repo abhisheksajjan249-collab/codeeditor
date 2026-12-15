@@ -277,22 +277,46 @@ export function TableContextMenu({
       const command = ordered ? "insertOrderedList" : "insertUnorderedList";
       const listTag = ordered ? "ol" : "ul";
 
+      const styleList = (list: HTMLElement) => {
+        list.style.listStyleType = listStyleType;
+        if (!list.style.paddingLeft) list.style.paddingLeft = "1.5em";
+        if (!list.style.margin) list.style.margin = "0.25em 0";
+      };
+
       try {
         targetCells.forEach((c) => {
-          // Select this cell's contents, then run the native list command on just it.
-          const r = document.createRange();
-          r.selectNodeContents(c);
-          if (sel) {
-            sel.removeAllRanges();
-            sel.addRange(r);
+          const existingLists = Array.from(
+            c.querySelectorAll<HTMLElement>("ul, ol")
+          );
+
+          if (existingLists.length > 0) {
+            // The cell is already a list. Re-running execCommand here would TOGGLE the
+            // list off (clearing it), which is why switching styles previously needed a
+            // second attempt. Instead, restyle in place — and convert bullet<->number
+            // when the requested list type differs — without touching the selection.
+            existingLists.forEach((list) => {
+              if (list.tagName.toLowerCase() === listTag) {
+                styleList(list);
+              } else {
+                const replacement = document.createElement(listTag);
+                replacement.style.paddingLeft = list.style.paddingLeft || "1.5em";
+                replacement.style.margin = list.style.margin || "0.25em 0";
+                while (list.firstChild) replacement.appendChild(list.firstChild);
+                styleList(replacement);
+                list.replaceWith(replacement);
+              }
+            });
+          } else {
+            // No list yet: create one with the native command, then apply the style.
+            const r = document.createRange();
+            r.selectNodeContents(c);
+            if (sel) {
+              sel.removeAllRanges();
+              sel.addRange(r);
+            }
+            document.execCommand(command, false);
+            c.querySelectorAll<HTMLElement>(listTag).forEach(styleList);
           }
-          document.execCommand(command, false);
-          // Style every list this cell now contains.
-          c.querySelectorAll<HTMLElement>(listTag).forEach((list) => {
-            list.style.listStyleType = listStyleType;
-            if (!list.style.paddingLeft) list.style.paddingLeft = "1.5em";
-            if (!list.style.margin) list.style.margin = "0.25em 0";
-          });
         });
 
         if (editable) {
