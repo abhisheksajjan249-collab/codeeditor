@@ -1137,8 +1137,9 @@ export function EditorProvider({
         subRange.insertNode(span);
       }
 
-      // Remove any conflicting inner font-size declarations so this exact size applies
-      span.querySelectorAll<HTMLElement>("span[style*='font-size'], font[size]").forEach((inner) => {
+      // Remove conflicting inner font-size declarations on ALL descendants (p, h1, li,
+      // span, font, ...) so this exact size applies instead of an inner element's own.
+      span.querySelectorAll<HTMLElement>("[style*='font-size'], font[size]").forEach((inner) => {
         inner.style.fontSize = "";
         if (inner.tagName === "FONT") {
           inner.removeAttribute("size");
