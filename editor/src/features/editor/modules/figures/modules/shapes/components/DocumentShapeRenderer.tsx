@@ -60,6 +60,7 @@ export default function DocumentShapeRenderer({
   const [strokeWidth, setStrokeWidth] = useState<number>(config.strokeWidth || 1.5);
   const [rotate, setRotate] = useState<number>(config.rotate || 0);
   const [text, setText] = useState<string>(config.text || "");
+  const [fontSize, setFontSize] = useState<number | undefined>(config.fontSize);
   const [wrapMode, setWrapMode] = useState<ImageWrapMode>(() =>
     normalizeImageWrapMode(
       config.wrapMode || figureEl.getAttribute("data-wrap-mode"),
@@ -125,6 +126,7 @@ export default function DocumentShapeRenderer({
     if (config.strokeWidth !== undefined) setStrokeWidth(config.strokeWidth);
     if (config.rotate !== undefined) setRotate(config.rotate);
     if (config.text !== undefined) setText(config.text);
+    if (config.fontSize !== undefined) setFontSize(config.fontSize);
     if (config.wrapMode) {
       const normalized = normalizeImageWrapMode(config.wrapMode, "square");
       setWrapMode(normalized);
@@ -144,6 +146,7 @@ export default function DocumentShapeRenderer({
     config.strokeWidth,
     config.rotate,
     config.text,
+    config.fontSize,
     config.wrapMode,
     config.alignment,
   ]);
@@ -252,6 +255,19 @@ export default function DocumentShapeRenderer({
       textInputRef.current.select();
     }
   }, [isEditingText]);
+
+  // Apply a font size chosen from the ribbon while this shape is selected.
+  useEffect(() => {
+    const handleFontSize = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ figureEl?: HTMLElement; fontSize?: number }>).detail;
+      if (!detail || detail.figureEl !== figureEl || typeof detail.fontSize !== "number") return;
+      setFontSize(detail.fontSize);
+      updateDOMConfig({ fontSize: detail.fontSize });
+      notifyDocumentChange();
+    };
+    window.addEventListener("pf-shape-fontsize-change", handleFontSize);
+    return () => window.removeEventListener("pf-shape-fontsize-change", handleFontSize);
+  }, [figureEl]);
 
   const clampAndSyncToPage = () => {
     if (figureEl.hasAttribute("data-dragging-figure")) return;
@@ -902,10 +918,14 @@ export default function DocumentShapeRenderer({
             }}
             onClick={(e) => e.stopPropagation()}
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute inset-x-2 top-1/2 -translate-y-1/2 text-center text-xs font-semibold bg-card/90 dark:bg-[#1f2d3d] text-foreground dark:text-white rounded px-1 py-0.5 border border-primary shadow-xs z-30 outline-hidden pointer-events-auto"
+            style={fontSize ? { fontSize: `${fontSize}pt`, lineHeight: 1.2 } : undefined}
+            className={`absolute inset-x-2 top-1/2 -translate-y-1/2 text-center ${fontSize ? "" : "text-xs"} font-semibold bg-card/90 dark:bg-[#1f2d3d] text-foreground dark:text-white rounded px-1 py-0.5 border border-primary shadow-xs z-30 outline-hidden pointer-events-auto`}
           />
         ) : text ? (
-          <span className="absolute inset-0 flex items-center justify-center text-center leading-tight break-words whitespace-normal text-xs font-semibold text-foreground dark:text-white pointer-events-none px-2 py-1 select-none">
+          <span
+            style={fontSize ? { fontSize: `${fontSize}pt` } : undefined}
+            className={`absolute inset-0 flex items-center justify-center text-center leading-tight break-words whitespace-normal ${fontSize ? "" : "text-xs"} font-semibold text-foreground dark:text-white pointer-events-none px-2 py-1 select-none`}
+          >
             {text}
           </span>
         ) : null}

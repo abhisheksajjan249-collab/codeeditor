@@ -36,6 +36,8 @@ export interface CanvasShape {
   zIndex?: number;
   text?: string;
   textColor?: string;
+  /** Font size of the shape's text, in points. Defaults to 11pt when unset. */
+  fontSize?: number;
   wrapMode?: ImageWrapMode;
   alignment?: "left" | "center" | "right";
   caption?: string;

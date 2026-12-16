@@ -1037,6 +1037,37 @@ export function EditorProvider({
   );
 
   const applyFontSize = useCallback((size: string | number) => {
+    // If one or more shapes are selected, apply the size to the shape text instead of
+    // the document. This keeps the control working for shapes and avoids mutating the
+    // document (which previously could clear the shape's selection/content).
+    const selectedShapes = Array.from(
+      document.querySelectorAll<HTMLElement>('.editor-shape-figure[data-shape-selected="true"]')
+    );
+    if (selectedShapes.length > 0) {
+      const sizeNum = parseFloat(String(size).replace(/pt$/i, "").trim());
+      if (!Number.isNaN(sizeNum)) {
+        selectedShapes.forEach((shapeEl) => {
+          try {
+            const raw = shapeEl.getAttribute("data-shape-config");
+            const cfg = raw ? JSON.parse(decodeURIComponent(raw)) : {};
+            cfg.fontSize = sizeNum;
+            shapeEl.setAttribute("data-shape-config", encodeURIComponent(JSON.stringify(cfg)));
+          } catch {
+            // ignore
+          }
+          window.dispatchEvent(
+            new CustomEvent("pf-shape-fontsize-change", {
+              detail: { figureEl: shapeEl, fontSize: sizeNum },
+            })
+          );
+          shapeEl
+            .closest('[contenteditable="true"]')
+            ?.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      }
+      return;
+    }
+
     if (!hasLiveEditableSelection(window.getSelection())) {
       restoreEditorSelection();
     }
