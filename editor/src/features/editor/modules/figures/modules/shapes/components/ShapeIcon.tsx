@@ -4,6 +4,8 @@ interface ShapeIconProps {
   fill?: string;
   stroke?: string;
   strokeWidth?: number;
+  /** Hide the text-box "A" placeholder glyph (e.g. once the shape has its own text). */
+  hidePlaceholder?: boolean;
 }
 
 export default function ShapeIcon({
@@ -12,6 +14,7 @@ export default function ShapeIcon({
   fill: fillVal = "none",
   stroke = "#000000",
   strokeWidth = 1.5,
+  hidePlaceholder = false,
 }: ShapeIconProps) {
   const t = type.toLowerCase();
 
@@ -253,7 +256,9 @@ export default function ShapeIcon({
     return (
       <svg className={className} viewBox="0 0 24 24" preserveAspectRatio="none" fill={fillVal} stroke={stroke} strokeWidth={strokeWidth}>
         <rect x="1" y="1" width="22" height="22" rx="1" strokeDasharray="3 3" />
-        <text x="12" y="15" textAnchor="middle" fontSize="10" fill={stroke} stroke="none" fontWeight="bold">A</text>
+        {!hidePlaceholder && (
+          <text x="12" y="15" textAnchor="middle" fontSize="10" fill={stroke} stroke="none" fontWeight="bold">A</text>
+        )}
       </svg>
     );
   }

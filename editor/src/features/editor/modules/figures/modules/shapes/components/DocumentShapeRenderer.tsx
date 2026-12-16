@@ -895,6 +895,7 @@ export default function DocumentShapeRenderer({
           fill={fillColor}
           stroke={strokeColor || "#000000"}
           strokeWidth={strokeWidth || 1.5}
+          hidePlaceholder={!!text || isEditingText}
         />
 
         {/* Optional Text inside shape (editable on demand or read-only) */}
