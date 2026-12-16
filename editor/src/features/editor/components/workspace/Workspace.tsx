@@ -1592,15 +1592,29 @@ function DocumentPage({
     const el = localEditorRef.current;
     if (!el) return;
 
+    // Events bubbling up from a form field or a non-editable island (e.g. a shape's
+    // text <input>, which lives in a contenteditable="false" figure) must NOT be treated
+    // as document edits. Otherwise Track Changes cancels the input's own typing and
+    // writes the characters into the document instead. The input's React stopPropagation
+    // cannot block these native, ancestor-level listeners, so guard here.
+    const isFromNonDocumentField = (e: Event) => {
+      const t = e.target as HTMLElement | null;
+      if (!t || typeof t.closest !== "function") return false;
+      return !!(t.closest("input, textarea, select") || t.closest('[contenteditable="false"]'));
+    };
+
     const onNativeBeforeInput = (e: Event) => {
+      if (isFromNonDocumentField(e)) return;
       handleBeforeInput(e as InputEvent, pageId);
     };
 
     const onNativeKeyDown = (e: KeyboardEvent) => {
+      if (isFromNonDocumentField(e)) return;
       handleTcKeyDown(e, pageId);
     };
 
     const onNativeInput = (e: Event) => {
+      if (isFromNonDocumentField(e)) return;
       handleTcInput(e, pageId);
       cleanupEmptyDeletedHeadingAfterInput(e, el);
       cleanupOrphanedNumberSpans(el);
@@ -1608,6 +1622,7 @@ function DocumentPage({
     };
 
     const onNativeClick = (e: MouseEvent) => {
+      if (isFromNonDocumentField(e)) return;
       handleTcClick(e, pageId);
     };
 
