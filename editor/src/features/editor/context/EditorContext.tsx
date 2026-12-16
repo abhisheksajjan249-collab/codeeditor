@@ -1226,7 +1226,8 @@ export function EditorProvider({
     const saved = saveSelectionData(startPageEl, endPageEl, fullRange);
     if (saved) savedSelectionRef.current = saved;
 
-    const fontCss = `${font}, Calibri, sans-serif`;
+    const safeFamily = /\s/.test(font) && !/^["']/.test(font) ? `"${font}"` : font;
+    const fontCss = `${safeFamily}, Calibri, sans-serif`;
 
     if (fullRange.collapsed) {
       const span = document.createElement("span");
@@ -1265,7 +1266,9 @@ export function EditorProvider({
         subRange.insertNode(span);
       }
 
-      span.querySelectorAll<HTMLElement>("span[style*='font-family'], font[face]").forEach((inner) => {
+      // Clear font-family from ALL descendants (p, h1, li, span, font, ...) so the
+      // selection actually adopts the new family instead of an inner element's own font.
+      span.querySelectorAll<HTMLElement>("[style*='font-family'], font[face]").forEach((inner) => {
         inner.style.fontFamily = "";
         if (inner.tagName === "FONT") {
           inner.removeAttribute("face");
