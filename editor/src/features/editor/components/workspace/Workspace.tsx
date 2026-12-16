@@ -3250,9 +3250,11 @@ function DocumentPage({
               ? {
                 columnCount: effectiveColumns.count,
                 columnGap: `${effectiveColumns.gap ?? 32}px`,
-                // columnFill: "auto" ensures sequential top-to-bottom column filling and enables CSS break-after: column
-                columnFill: "auto",
-                WebkitColumnFill: "auto",
+                // "balance" spreads content evenly across all columns. With "auto" and an
+                // indefinite height the browser dumps everything into the first column
+                // (leaving the rest empty) and the block runs off the page.
+                columnFill: "balance",
+                WebkitColumnFill: "balance",
               }
               : {}),
           }}
