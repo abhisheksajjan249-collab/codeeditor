@@ -1426,6 +1426,30 @@ function DocumentPage({
     effectiveFooterHtml = effectiveSection.footerHtml || "";
   }
 
+  // The stored header/footer HTML holds a literal page-number placeholder (e.g. "1").
+  // Substitute the dynamic field(s) with THIS page's number for display, so each page
+  // shows its own sequential number instead of "1" everywhere. The editable copy keeps
+  // the raw placeholder so the field is preserved while editing.
+  const substitutePageNumberFields = (rawHtml: string): string => {
+    if (!rawHtml || !rawHtml.includes("data-field")) return rawHtml;
+    const tmp = document.createElement("div");
+    tmp.innerHTML = rawHtml;
+    const formattedNum = formatPageNumber(pageNumber, pageNumberFormat);
+    const formattedTotal = formatPageNumber(totalPages, pageNumberFormat);
+    tmp.querySelectorAll<HTMLElement>("[data-field]").forEach((field) => {
+      if (field.getAttribute("data-static") === "true") return;
+      const t = field.getAttribute("data-field");
+      if (t === "page-number") field.textContent = formattedNum;
+      else if (t === "page-x") field.textContent = `Page ${formattedNum}`;
+      else if (t === "page-x-of-y") field.textContent = `Page ${formattedNum} of ${formattedTotal}`;
+      else if (t === "x-of-y") field.textContent = `${formattedNum} of ${formattedTotal}`;
+      else if (t === "total-pages") field.textContent = formattedTotal;
+    });
+    return tmp.innerHTML;
+  };
+  const displayHeaderHtml = substitutePageNumberFields(effectiveHeaderHtml);
+  const displayFooterHtml = substitutePageNumberFields(effectiveFooterHtml);
+
   const headerContentRef = useRef<HTMLDivElement | null>(null);
   const footerContentRef = useRef<HTMLDivElement | null>(null);
   const isEditingHeaderRef = useRef(false);
@@ -3110,7 +3134,7 @@ function DocumentPage({
                           className="w-full min-h-5.5 outline-none text-10px cursor-text select-text"
                         />
                       ) : effectiveHeaderHtml ? (
-                        <div className="w-full" dangerouslySetInnerHTML={{ __html: effectiveHeaderHtml }} />
+                        <div className="w-full" dangerouslySetInnerHTML={{ __html: displayHeaderHtml }} />
                       ) : (
                         <span>{effectiveHeaderText}</span>
                       )}
@@ -3134,7 +3158,7 @@ function DocumentPage({
                           className="w-full min-h-5.5 outline-none text-10px cursor-text select-text"
                         />
                       ) : effectiveHeaderHtml ? (
-                        <div className="w-full" dangerouslySetInnerHTML={{ __html: effectiveHeaderHtml }} />
+                        <div className="w-full" dangerouslySetInnerHTML={{ __html: displayHeaderHtml }} />
                       ) : (
                         <span>{effectiveHeaderText}</span>
                       )}
@@ -3162,7 +3186,7 @@ function DocumentPage({
                           className="w-full min-h-5.5 outline-none text-10px cursor-text select-text"
                         />
                       ) : effectiveHeaderHtml ? (
-                        <div className="w-full" dangerouslySetInnerHTML={{ __html: effectiveHeaderHtml }} />
+                        <div className="w-full" dangerouslySetInnerHTML={{ __html: displayHeaderHtml }} />
                       ) : (
                         <span>{effectiveHeaderText}</span>
                       )}
@@ -3190,7 +3214,7 @@ function DocumentPage({
                     className="w-full min-h-5.5 outline-none text-10px cursor-text select-text"
                   />
                 ) : effectiveHeaderHtml ? (
-                  <div className="w-full" dangerouslySetInnerHTML={{ __html: effectiveHeaderHtml }} />
+                  <div className="w-full" dangerouslySetInnerHTML={{ __html: displayHeaderHtml }} />
                 ) : (
                   <span>{effectiveHeaderText}</span>
                 )
@@ -3458,7 +3482,7 @@ function DocumentPage({
                           className="w-full min-h-5.5 outline-none text-10px cursor-text select-text"
                         />
                       ) : effectiveFooterHtml ? (
-                        <div className="w-full" dangerouslySetInnerHTML={{ __html: effectiveFooterHtml }} />
+                        <div className="w-full" dangerouslySetInnerHTML={{ __html: displayFooterHtml }} />
                       ) : (
                         <span>{effectiveFooterText}</span>
                       )}
@@ -3482,7 +3506,7 @@ function DocumentPage({
                           className="w-full min-h-5.5 outline-none text-10px cursor-text select-text"
                         />
                       ) : effectiveFooterHtml ? (
-                        <div className="w-full" dangerouslySetInnerHTML={{ __html: effectiveFooterHtml }} />
+                        <div className="w-full" dangerouslySetInnerHTML={{ __html: displayFooterHtml }} />
                       ) : (
                         <span>{effectiveFooterText}</span>
                       )}
@@ -3510,7 +3534,7 @@ function DocumentPage({
                           className="w-full min-h-5.5 outline-none text-10px cursor-text select-text"
                         />
                       ) : effectiveFooterHtml ? (
-                        <div className="w-full" dangerouslySetInnerHTML={{ __html: effectiveFooterHtml }} />
+                        <div className="w-full" dangerouslySetInnerHTML={{ __html: displayFooterHtml }} />
                       ) : (
                         <span>{effectiveFooterText}</span>
                       )}
@@ -3538,7 +3562,7 @@ function DocumentPage({
                     className="w-full min-h-5.5 outline-none text-10px cursor-text select-text"
                   />
                 ) : effectiveFooterHtml ? (
-                  <div className="w-full" dangerouslySetInnerHTML={{ __html: effectiveFooterHtml }} />
+                  <div className="w-full" dangerouslySetInnerHTML={{ __html: displayFooterHtml }} />
                 ) : (
                   <span>{effectiveFooterText}</span>
                 )
