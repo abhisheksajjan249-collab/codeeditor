@@ -1787,8 +1787,14 @@ function DocumentPage({
       splitIdx = breakIdx + 1;
     } else {
       const hasFlowFigOverflow = elementHasOverflowingFlowFigure(container, maxBottom);
+      // Multi-column overflow is horizontal (extra columns), so the vertical
+      // scrollHeight/offsetHeight stay within contentHeight. Detect the sideways spill
+      // too, otherwise column content that overruns the page is never paginated.
+      const hasColumnOverflow =
+        (effectiveColumns.count ?? 1) > 1 && container.scrollWidth > container.clientWidth + 2;
       if (
         !hasFlowFigOverflow &&
+        !hasColumnOverflow &&
         container.scrollHeight <= contentHeight + 2 &&
         container.offsetHeight <= contentHeight + 2
       ) {
@@ -2118,9 +2124,15 @@ function DocumentPage({
     const elRect = element.getBoundingClientRect();
     const scale = zoom / 100;
     const maxBottom = elRect.top + contentHeight * scale - 2;
+    // In multi-column mode, overflow spills sideways into extra columns (scrollWidth >
+    // clientWidth) while the height stays pinned, so also treat horizontal overflow as
+    // "needs pagination" — otherwise column content runs off the page.
+    const hasColumnOverflow =
+      (effectiveColumns.count ?? 1) > 1 && element.scrollWidth > element.clientWidth + 2;
     if (
       element.scrollHeight > contentHeight + 2 ||
       element.offsetHeight > contentHeight + 2 ||
+      hasColumnOverflow ||
       (elRect.height > 0 && elementHasOverflowingFlowFigure(element, maxBottom))
     ) {
       checkAndPaginateOverflow();
@@ -3261,6 +3273,11 @@ function DocumentPage({
           [&_>_*:first-child]:mt-0
           [&_p:first-child]:mt-0
           [&_p]:break-inside-avoid-column
+          [&_p]:[overflow-wrap:anywhere]
+          [&_li]:[overflow-wrap:anywhere]
+          [&_pre]:whitespace-pre-wrap
+          [&_pre]:[overflow-wrap:anywhere]
+          [&_code]:[overflow-wrap:anywhere]
           [&_table]:break-inside-avoid-column
           [&_h1]:break-after-avoid
           [&_h2]:break-after-avoid
