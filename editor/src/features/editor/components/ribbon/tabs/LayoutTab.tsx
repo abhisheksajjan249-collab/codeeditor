@@ -476,7 +476,7 @@ export default function LayoutTab() {
         {/* z-index keeps the menu above toolbars / sticky headers / dialogs */}
         <DropdownMenuContent align="start" className="z-[100] w-64 text-xs">
           <DropdownMenuItem
-            onSelect={handleApplyNormalMargins}
+            onClick={handleApplyNormalMargins}
             className="flex cursor-pointer items-center justify-between py-1.5"
           >
             <div>
@@ -491,7 +491,7 @@ export default function LayoutTab() {
           </DropdownMenuItem>
 
           <DropdownMenuItem
-            onSelect={handleApplyNarrowMargins}
+            onClick={handleApplyNarrowMargins}
             className="flex cursor-pointer items-center justify-between py-1.5"
           >
             <div>
@@ -506,7 +506,7 @@ export default function LayoutTab() {
           </DropdownMenuItem>
 
           <DropdownMenuItem
-            onSelect={handleApplyModerateMargins}
+            onClick={handleApplyModerateMargins}
             className="flex cursor-pointer items-center justify-between py-1.5"
           >
             <div>
@@ -521,7 +521,7 @@ export default function LayoutTab() {
           </DropdownMenuItem>
 
           <DropdownMenuItem
-            onSelect={handleApplyWideMargins}
+            onClick={handleApplyWideMargins}
             className="flex cursor-pointer items-center justify-between py-1.5"
           >
             <div>
@@ -536,7 +536,7 @@ export default function LayoutTab() {
           </DropdownMenuItem>
 
           <DropdownMenuItem
-            onSelect={handleApplyMirroredMargins}
+            onClick={handleApplyMirroredMargins}
             className="flex cursor-pointer items-center justify-between py-1.5"
           >
             <div>
@@ -553,7 +553,7 @@ export default function LayoutTab() {
           <DropdownMenuSeparator />
 
           <DropdownMenuItem
-            onSelect={() => {
+            onClick={() => {
               // Let the menu finish closing before opening a dialog,
               // otherwise focus handling can swallow the dialog.
               setTimeout(openCustomMarginsDialog, 0);
