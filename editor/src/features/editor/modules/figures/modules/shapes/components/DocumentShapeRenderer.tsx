@@ -902,10 +902,10 @@ export default function DocumentShapeRenderer({
             }}
             onClick={(e) => e.stopPropagation()}
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute inset-x-2 text-center text-xs font-semibold bg-card/90 dark:bg-muted/90 text-foreground dark:text-muted rounded px-1 py-0.5 border border-primary shadow-xs z-30 outline-hidden pointer-events-auto"
+            className="absolute inset-x-2 top-1/2 -translate-y-1/2 text-center text-xs font-semibold bg-card/90 dark:bg-[#1f2d3d] text-foreground dark:text-white rounded px-1 py-0.5 border border-primary shadow-xs z-30 outline-hidden pointer-events-auto"
           />
         ) : text ? (
-          <span className="absolute inset-0 flex items-center justify-center text-xs font-semibold text-foreground dark:text-muted pointer-events-none px-2 select-none">
+          <span className="absolute inset-0 flex items-center justify-center text-center leading-tight break-words whitespace-normal text-xs font-semibold text-foreground dark:text-white pointer-events-none px-2 py-1 select-none">
             {text}
           </span>
         ) : null}
