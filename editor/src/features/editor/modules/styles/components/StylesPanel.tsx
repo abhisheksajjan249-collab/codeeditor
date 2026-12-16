@@ -483,60 +483,66 @@ export function StylesPanel() {
   const clearFormatting =
     useCallback(
       (name: string) => {
-        Object.entries(
-          model.pageHtml,
-        ).forEach(
-          ([pageId, html]) => {
-            const parser =
-              new DOMParser();
+        // Reset a styled block to plain text: a heading's look comes from its TAG
+        // (<h1>..<h6>) plus the container's heading CSS, so removing the inline `style`
+        // alone leaves it looking like a heading. Convert heading tags to <p>, drop the
+        // style attribute, the style metadata, and any inline character formatting on
+        // descendants so the block becomes Normal text.
+        const clearElement = (element: HTMLElement): HTMLElement => {
+          let target = element;
+          if (/^h[1-6]$/i.test(element.tagName)) {
+            const p = (element.ownerDocument || document).createElement("p");
+            while (element.firstChild) p.appendChild(element.firstChild);
+            element.replaceWith(p);
+            target = p;
+          }
+          target.removeAttribute("style");
+          target.removeAttribute("data-style");
+          target.removeAttribute("data-style-name");
+          target.removeAttribute("data-heading-level");
+          target.removeAttribute("data-heading-numbering");
+          target.removeAttribute("data-heading-pending");
+          target.removeAttribute("data-docx-style-id");
+          target.removeAttribute("data-docx-style-name");
+          target.querySelectorAll<HTMLElement>("[style]").forEach((d) => d.removeAttribute("style"));
+          return target;
+        };
 
-            const doc =
-              parser.parseFromString(
-                html,
-                "text/html",
-              );
+        const selector = `[data-style="${CSS.escape(name)}"], [data-style-name="${CSS.escape(name)}"]`;
 
-            doc
-              .querySelectorAll(
-                `[data-style="${CSS.escape(name)}"], [data-style-name="${CSS.escape(name)}"]`,
-              )
-              .forEach(
-                (element) => {
-                  element.removeAttribute(
-                    "style",
-                  );
-                },
-              );
-
-            setPageHtml(
-              pageId,
-              doc.body.innerHTML,
-            );
-          },
-        );
-
-        /*
-         * Update active editor DOM.
-         */
+        // Every page is rendered as a live contenteditable, so clear in the live DOM and
+        // sync each changed page back to the model from its own innerHTML.
         document
-          .querySelectorAll<HTMLElement>(
-            '[data-editor-page][contenteditable="true"]',
-          )
+          .querySelectorAll<HTMLElement>('[data-editor-page][contenteditable="true"]')
           .forEach((pageEl) => {
-            pageEl
-              .querySelectorAll<HTMLElement>(
-                `[data-style="${CSS.escape(name)}"], [data-style-name="${CSS.escape(name)}"]`,
-              )
-              .forEach((element) => {
-                element.removeAttribute("style");
-              });
+            const matches = Array.from(pageEl.querySelectorAll<HTMLElement>(selector));
+            if (matches.length === 0) return;
+            matches.forEach((element) => clearElement(element));
+            const pageId =
+              pageEl.getAttribute("data-page-id") || pageEl.getAttribute("data-editor-page");
+            if (pageId) {
+              setPageHtml(pageId, pageEl.innerHTML);
+            }
+            pageEl.dispatchEvent(new Event("input", { bubbles: true }));
           });
+
+        // Also clear any pages that may only exist in the stored model (not mounted).
+        Object.entries(model.pageHtml).forEach(([pageId, html]) => {
+          if (document.querySelector(`[data-editor-page="${CSS.escape(pageId)}"][contenteditable="true"]`)) {
+            return;
+          }
+          if (!html || (!html.includes("data-style") && !html.includes("data-style-name"))) return;
+          const doc = new DOMParser().parseFromString(html, "text/html");
+          const matches = Array.from(doc.querySelectorAll<HTMLElement>(selector));
+          if (matches.length === 0) return;
+          matches.forEach((element) => clearElement(element));
+          setPageHtml(pageId, doc.body.innerHTML);
+        });
 
         setOpenStyle(null);
       },
       [
         model.pageHtml,
-        editorRef,
         setPageHtml,
         setOpenStyle,
       ],
